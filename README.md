@@ -1,16 +1,44 @@
 # Elsewhere
 
-A native, two-pane SFTP file manager for macOS, Linux and Windows. Elsewhere uses your system’s OpenSSH client, including your SSH config, agent and jump hosts.
+A native, two-pane file manager with built-in SFTP, FTP, explicit FTPS, WebDAV and S3. The desktop and the [command line](docs/automation.md) share the same Rust transfer engine.
 
-![Local and remote folders in Elsewhere](docs/elsewhere.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/elsewhere-dark.png">
+  <img alt="Local and remote folders in Elsewhere" src="docs/elsewhere.png">
+</picture>
 
 ## Open a workspace
 
-Download a [desktop build](https://github.com/killedoxygen/elsewhere/actions/workflows/desktop.yml) or run `cargo run --release --locked` with stable Rust. Make sure `ssh` is on your PATH.
+Download a [desktop build](https://github.com/killedoxygen/elsewhere/actions/workflows/desktop.yml) or run `cargo run --release --locked` with Rust 1.100 or newer. Direct connections work without installing OpenSSH.
 
-In **Where to?**, enter an alias, `user@host:port`, `studio:~/sites/atlas` or `sftp://user@host:2222/srv/data`. To start with the current local folder and a specific remote folder, run `elsewhere . studio:~/sites/atlas`.
+The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, install `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig1 libvulkan1` and your graphics driver. For a software renderer, install `mesa-vulkan-drivers`.
 
-**Show devices** lists Tailscale peers through the local CLI. On Windows, choose a WSL distribution or enter `wsl://Ubuntu/studio` to use its SSH client. The destination must support SFTP.
+Choose the **Local folder** to open on this computer. In **Where to?**, enter an alias, `user@host:port`, `studio:~/sites/atlas` or `sftp://user@host:2222/srv/data`. For separate fields, choose **Enter details** or press Tab, pick a protocol and choose **Use address**. Review the address before connecting.
+
+To start with the current local folder and a specific remote folder, run `elsewhere . studio:~/sites/atlas`.
+
+**Show devices** asks the local Tailscale service for peers over a Unix socket or Windows named pipe. On Windows, choose a WSL distribution or enter `wsl://Ubuntu/studio` for its SSH client.
+
+| Connection | Address example | Behavior |
+| --- | --- | --- |
+| SFTP | `sftp://sam@studio:2222/~/work` | Built-in SSH and verification of the server key |
+| Explicit FTPS | `ftps://sam@studio/work` | TLS on the control and data connections, normally on port 21 |
+| FTP | `ftp://sam@studio/work` | Cleartext, requires confirmation on each connection |
+| WebDAV | `webdavs://sam@studio/remote.php/dav/files/sam/` | HTTPS with Basic authentication or anonymous access |
+| Amazon S3 | `s3://ACCESS_KEY_ID@bucket/work?region=eu-west-1` | Defaults to `us-east-1` |
+| S3-compatible | `s3+https://ACCESS_KEY_ID@studio:9000/bucket/work` | Custom path-style endpoint |
+
+Use **Settings → Saved sites** to add an address or preview imports from FileZilla XML and Cyberduck XML bookmarks. Imports use the account, host, port and name. Passwords and unsupported protocols are skipped. **Mark live** identifies a production account in the remote pane and on delete confirmations. The host menu can also save a site.
+
+## Sign in
+
+For a direct SFTP address, Elsewhere uses built-in SSH. The default port is 22 and the default username is your local account name. Use the sign-in sheet for a password, a private key, an available SSH agent or keyboard-interactive prompts.
+
+Enter passwords and S3 secrets in the sign-in sheet. On protected connections, **Save in keychain** stores the credential with the operating system after the first successful listing. **Use saved** retrieves it. The host menu can forget it. SSH passwords are scoped to the verified server key as well as the account. Key passphrases are never saved. Cleartext connections cannot use saved credentials.
+
+On first use, Elsewhere checks the default `~/.ssh/known_hosts` file. For an unknown server, verify the SHA-256 fingerprint with the administrator before you click **Trust and connect**. Elsewhere remembers the key for that host and port in its configuration folder under `elsewhere/host-keys`, separately from activity history. A changed or revoked key stops sign-in. The host menu shows the active transport and lets you copy the built-in connection’s fingerprint.
+
+Simple SSH aliases with a literal `HostName` and optional `User` and `Port` can use built-in SSH. WSL and aliases requiring additional SSH configuration use system OpenSSH. For wildcard rules, custom trust files, certificates, proxies or managed SSH policies, turn on **Settings → Always use OpenSSH** before connecting. Reconnect existing sessions to apply the change. These routes need the appropriate `ssh` executable. Elsewhere never switches transports automatically after a failure.
 
 ## Work with files
 
@@ -19,19 +47,109 @@ Use Command in place of Ctrl on macOS.
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+K | Open a saved pair, recent folder or another host |
-| Tab · Ctrl+L | Switch panes · Go to a folder |
-| Space · Arrow keys | Preview text and images · Step through files |
+| Tab | Switch panes |
+| Ctrl+L | Go to a folder |
+| Ctrl+F | Filter the current listing |
+| Ctrl+G | Find the selected name in the other pane |
+| Ctrl+Shift+F | Find names recursively with a pattern such as `*.jpg` |
+| Ctrl+H | Toggle hidden files in the active pane |
+| Space | Preview text and images |
+| Arrow keys | Step through files |
 | Ctrl+E | Edit a text file in your preferred editor |
 | Ctrl+Enter | Send the selection to the other pane |
-| Ctrl+C · Ctrl+V | Copy and paste, including between connected hosts |
+| Ctrl+C | Copy selected files |
+| Ctrl+V | Paste files, including from another connected host |
 | Ctrl+J | Review transfers, pause, resume or resolve conflicts |
 | Ctrl+D | Save and link the two open folders |
-| Ctrl+Shift+S | Compare folders, choose a direction and review changes |
+| Ctrl+Shift+S | Compare folders |
+| Ctrl+, | Open Settings |
 
 Drag between panes or drop desktop files onto a remote folder. For the reverse trip, choose **Copy for file manager** and keep Elsewhere open until you paste.
 
 Remote edits use a local working copy. Keep Elsewhere running while you edit. Saves upload automatically, with a review step if the remote file has changed. **Open edits** shows your working copies.
 
-Folder copies include hidden files and skip links and special files. Comparison respects **Show hidden files** and never schedules deletions. Manual deletion is permanent.
+If several files have the same names as files in the destination, **Apply to all** answers all pending conflicts in that folder. New conflicts still ask for a decision.
+
+In **Compare**, expand a folder and tick each file on the side you want to send from. Press Enter to review replacements. You can include both directions in the same transfer. Comparison respects each pane’s hidden file setting and never deletes files.
+
+Regular folder copies include hidden files and skip links and special files. Manual deletion is permanent.
+
+Select multiple entries and right-click **Add prefix** to preview a batch rename. **Permissions** sets a three-digit octal mode on the selected Unix or SFTP entries. Batch operations check the selection before making changes and report where they stop if a later edit fails.
+
+**Settings → Verify copies by reading back** compares the source with the closed staging file before publication. This costs an extra read of both files. Open a completed transfer to see elapsed time, retries, verification count and the SHA-256 digest for a verified single file. **Transfer speed** limits copy payload across new jobs in the window. Zero is unlimited.
 
 **Remember activity** stores recent folder paths and transfer history on this device. Turn it off in **Settings** to clear that history and disable recovery across launches. Saved folder pairs are kept separately.
+
+## Long-distance transfers
+
+For folders of small files, Elsewhere lists sibling directories concurrently. Reads and comparisons can borrow idle SSH connections from an earlier transfer. A folder of small files never triggers extra logins.
+
+Small SFTP uploads use [ordered requests](https://datatracker.ietf.org/doc/html/draft-ietf-secsh-filexfer-02#section-6.1) on one channel to write the temporary file, sync it when supported, close it and check its size. Elsewhere checks every reply and rechecks the source before publishing the file.
+
+On high-latency links, Elsewhere can add three independent SSH connections when a large SFTP transfer stalls. If delays persist with enough data left to transfer, Elsewhere can add three more. Each connection’s queue follows its delivery rate. Up to three delayed reads can be retried in parallel. Upload checkpoints advance only when the server has acknowledged every preceding write.
+
+For a new file on the same SFTP connection, Elsewhere can ask the server to [copy the data directly](https://datatracker.ietf.org/doc/html/draft-ietf-secsh-filexfer-extensions-00#section-7). It checks the source and staged file before renaming, just as for an upload. Optional content verification still reads both files back. Resumes, replacements, bandwidth limits and servers without a compatible channel use the regular transfer path.
+
+Built-in SSH can reuse a private key selected for a single-step login for the life of that session. Each additional connection uses the original address and checks the server fingerprint. On Linux and macOS, system OpenSSH must report a matching endpoint, account, server key and user key for each noninteractive login. Existing OpenSSH control socket settings take precedence. If additional connections are unavailable, the copy continues over the original connection.
+
+After a connection drops, Elsewhere reconnects with increasing delays. A transfer can restart automatically up to three times. If that fails, open **Transfers** to see the reason and retry when the connection is stable. Elsewhere checks the saved portion against the source before reusing it. If the source changed or the bytes disagree, choose **Review** and then **Start over** to discard the partial copy. See [provider limits and recovery](docs/automation.md#provider-limits) for differences between servers.
+
+## Connection checks
+
+`cargo test --locked` runs an encrypted client and server over memory streams with synthetic keys and files. On Linux, run `cargo build --locked` and `tests/builtin-smoke.sh` to drive the desktop against a temporary loopback server with an empty executable search path. This needs Xvfb, xauth, xdotool and Python 3. With the optional OpenSSH test tools installed, `cargo test --locked openssh_ -- --ignored` also exercises an independent server over local pipes.
+
+Run `python3 tests/automation.py` after a debug build for headless automation and interrupted-copy tests. On Linux, `tests/keychain.sh` uses a disposable D-Bus session and GNOME Keyring. The independent loopback servers in `python3 tests/protocols.py` need `pyftpdlib`, `pyOpenSSL`, `wsgidav`, `cheroot` and `moto[server]` in a Python environment. The test creates a short-lived certificate authority and trusts it only inside its test processes.
+
+On Linux, `python3 tests/protocols.py --desktop` also checks an FTPS upload in GPUI and reuses the saved OS credential from a fresh command-line process. Both application processes run with an empty executable search path and a private keyring.
+
+On macOS, set `SFTP_SERVER=/usr/libexec/sftp-server` for the OpenSSH tests. The [Apple Silicon validation report](docs/macos-validation.md) covers the packaged app, native desktop checks and the scope of the FTPS and Keychain tests.
+
+See the [product roadmap](docs/product-roadmap.md) for remaining work and acceptance checks.
+
+## Performance checks
+
+On Linux with OpenSSH and `sshd` installed, run the encrypted workload with
+
+```sh
+cargo test --release --locked --config profile.release.lto=false performance::encrypted -- --ignored --nocapture
+```
+
+This runs both ends of SSH over local pipes with temporary keys and folders. Set `TMPDIR` to a directory on the disk you want to measure. It uploads 1,024 small files, checks a 64 MiB round trip byte for byte, browses 11,025 entries and compares nested folders. It also checks pause, resume, clearing history during transfers and skipping conflicts.
+
+Times are in milliseconds. Browse and refresh include the full operation. Their foreground times cover only the app’s event handling. Sorting, queue checks and comparison ticks each measure 1,000 model operations. Filtering measures 50 typing and backspacing sequences. The test excludes window painting and network latency.
+
+The other local performance checks use Python 3 and the standalone OpenSSH SFTP server. Set `SFTP_SERVER` if it is installed outside `/usr/lib/openssh`. Run them with `cargo test --release --locked --config profile.release.lto=false -- --ignored --nocapture --test-threads=1 performance:: history_save`.
+
+### WAN benchmarks
+
+The Linux runner needs Python 3.9+, OpenSSH client and server, iproute2, unprivileged user and network namespaces, and kernel support for IFB and netem. It uses isolated TCP sockets and temporary keys. The first number is the full-duplex rate limit in Mbps and the second is round-trip delay in milliseconds.
+
+```sh
+tests/performance/wan.sh --netem 1000 40
+tests/performance/wan.sh --netem 10000 80
+ELSEWHERE_WAN_MIB=256 tests/performance/wan.sh --netem 10000 80
+ELSEWHERE_WAN_COLD=1 tests/performance/wan.sh --netem 10000 80
+ELSEWHERE_WAN_VERIFY=1 tests/performance/wan.sh --netem 10000 80
+ELSEWHERE_WAN_FILES=1024 tests/performance/wan.sh --netem 1000 40
+ELSEWHERE_WAN_FILES=128 ELSEWHERE_WAN_DIRS=64 tests/performance/wan.sh --netem 1000 40
+tests/performance/wan.sh --disconnect
+tests/performance/wan.sh --limited
+tests/performance/wan.sh --shared
+tests/performance/wan.sh --loss 17
+tests/performance/wan.sh --loss 17 0.2
+ELSEWHERE_WAN_SERVER_COPY=1 ELSEWHERE_WAN_MIB=48 tests/performance/wan.sh --loss 17 0.2
+```
+
+The runner uses the app’s automatic settings and reports elapsed milliseconds for a 64 MiB upload and download, a folder of 96 small files in both directions, folder verification and resuming a half-finished download. It checks the resulting files and excludes login time. The configured link rate is a ceiling. With `ELSEWHERE_WAN_COLD=1`, the isolated fixture starts with a file already on the server and measures just the first download on a new connection.
+
+Set `ELSEWHERE_WAN_VERIFY=1` to include content verification in transfer times. The runner checks the payload digest and the verified file count for each folder.
+
+Set `ELSEWHERE_WAN_SERVER_COPY=1` to measure a copy between two paths on the same server in the isolated fixture. The runner creates the source before timing and checks both files byte for byte afterward.
+
+Set `ELSEWHERE_WAN_FILES` to time a folder upload, a download and a content comparison on a fresh connection. Each file is 4 KiB. Set `ELSEWHERE_WAN_DIRS` to distribute the files across that many sibling folders. The default puts them all in one folder.
+
+Use `--disconnect` to interrupt copies, `--limited` to restrict the server to one session, or `--shared` for an existing OpenSSH control path. All connections share one rate limit per direction. The runner reports the number of TCP connections as `wan tcp`.
+
+The `--loss` profile takes a seed and an optional percentage of packets to drop in each direction (default 0.05%). It uses `ethtool` to disable packet aggregation inside the test namespace. Its optional seed requires `tc` with netem seed support. Set `ELSEWHERE_WAN_INTERACTIVE=1` to time folder metadata requests during uploads and downloads.
+
+To measure a real connection, run `tests/performance/wan.sh --host my-test-host` with an authorized SSH alias that allows SFTP and noninteractive shell access. This transfers real data and needs space for two local copies plus a partial and one remote copy. The runner creates a new temporary directory under the host’s `/tmp` and removes it on exit.

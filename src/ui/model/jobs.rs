@@ -1,26 +1,26 @@
 //! Reading a transfer: how far along it is and where it lands.
 use crate::{
-    app::{Job, Status},
+    app::{Job, Jobs},
     files::{Kind, Location},
     pane::Side,
     ui::{format, icons::Icon},
 };
 use std::sync::atomic::Ordering::Relaxed;
 
-/// Still to do: running or waiting its turn.
-pub fn pending(job: &Job) -> bool {
-    job.pending()
-}
-
-pub fn running(jobs: &[Job]) -> Option<&Job> {
-    jobs.iter().find(|j| matches!(j.status, Status::Running))
-}
-
 pub struct Pace {
     /// A percentage when the size is known, bytes so far when it is not.
     pub amount: String,
     pub rate: String,
     pub fraction: Option<f32>,
+    pub phase: Option<&'static str>,
+}
+
+pub fn waiting(job: &Job) -> String {
+    if job.interruptions > 0 {
+        format!("Retry {} of {}", job.interruptions, Job::RETRY_LIMIT)
+    } else {
+        "Waiting".into()
+    }
 }
 
 fn rate(job: &Job) -> u64 {
@@ -35,22 +35,27 @@ fn rate(job: &Job) -> u64 {
     (bytes as f64 / elapsed) as u64
 }
 
-pub fn total_rate(jobs: &[Job]) -> Option<String> {
-    let total = jobs
-        .iter()
-        .filter(|j| matches!(j.status, Status::Running))
-        .map(rate)
-        .sum::<u64>();
+pub fn total_rate(jobs: &Jobs) -> Option<String> {
+    let total = jobs.running().map(|i| rate(&jobs[i])).sum::<u64>();
     (total > 0).then(|| format!("{}/s", format::bytes(total)))
 }
 
 pub fn pace(job: &Job) -> Pace {
     let done = job.progress.bytes.load(Relaxed);
     let fraction = match job.progress.source.get() {
-        Some((Kind::File, size)) if *size > 0 => Some((done as f32 / *size as f32).min(1.)),
+        Some(meta) if meta.kind == Kind::File && meta.size > 0 => {
+            Some((done as f32 / meta.size as f32).min(1.))
+        }
         _ => None,
     };
     Pace {
+        phase: if job.progress.checking.load(Relaxed) > 0 {
+            Some("Checking")
+        } else if fraction == Some(1.) {
+            Some("Finishing")
+        } else {
+            None
+        },
         amount: fraction.map_or_else(
             || format::bytes(done),
             |f| format!("{}%", (f * 100.) as u32),
@@ -69,7 +74,7 @@ pub fn icon(job: &Job) -> Icon {
         .progress
         .source
         .get()
-        .map_or(job.task.kind, |&(kind, _)| kind);
+        .map_or(job.task.kind, |meta| meta.kind);
     Icon::for_entry(job.task.to.name(), kind)
 }
 
@@ -83,4 +88,23 @@ pub fn destination(job: &Job) -> (Side, Location) {
         },
         path,
     )
+}
+
+pub fn finished_caption(jobs: &Jobs) -> String {
+    match jobs.destination() {
+        Some((true, host)) => format!("Sent to {host}"),
+        Some((false, host)) => format!("Brought from {host}"),
+        None => "Finished".into(),
+    }
+}
+
+/// A failure said in a few words, for a row. The full text stays in the transfer's sheet.
+pub fn short_reason(error: &str) -> String {
+    let line = error.lines().next().unwrap_or(error);
+    let last = line.rsplit(": ").next().unwrap_or(line).trim();
+    let mut words = last.trim_end_matches('.').to_owned();
+    if let Some(first) = words.get(..1) {
+        words = first.to_lowercase() + &words[1..];
+    }
+    words
 }

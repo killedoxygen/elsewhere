@@ -1,219 +1,438 @@
-//! Questions the window asks, one at a time. Each is a sheet with a footer.
-use super::{compare, connect, details, edits, preview, settings};
-use crate::{
-    files::Edit,
-    ui::{
-        actions::{Action, Cx},
-        model::paths,
-        state::Dialog,
-        theme::face,
-        widgets::{
-            button::Tone,
-            dialog::{self, Footer, Sheet},
-            field::Field,
-            stop::{self, Stop},
-        },
-    },
-};
-use eframe::egui::*;
+use super::*;
+use crate::{files::Edit, workspace::compare::Scope};
 
-/// What a simple prompt says: its title, its answer, and the hint in its field.
-struct Words {
-    heading: &'static str,
-    submit: &'static str,
-    hint: &'static str,
-}
-
-fn words(dialog: &Dialog) -> Words {
-    let (heading, submit, hint) = match dialog {
-        Dialog::GoTo(_) => ("Go to folder", "Open", "Path or ~/folder"),
-        Dialog::NewFolder(_) => ("New folder", "Create", "Folder name"),
-        Dialog::Rename(..) => ("Rename", "Rename", "New name"),
-        Dialog::Delete(..) => ("Delete permanently?", "Delete", ""),
-        Dialog::Quit => ("Close Elsewhere?", "Close", ""),
-        Dialog::Editor => ("Text editor", "Save", "System default"),
-        Dialog::Pin => ("Save folder pair", "Save", "Pair name"),
-        // These draw themselves.
-        Dialog::Connect
-        | Dialog::Compare
-        | Dialog::Preview(..)
-        | Dialog::Edits
-        | Dialog::Settings
-        | Dialog::Transfer(_) => ("", "", ""),
-    };
-    Words {
-        heading,
-        submit,
-        hint,
+impl Desktop {
+    pub(in crate::ui) fn dialog(&self, dialog: Dialog, cx: &Context<Self>) -> Div {
+        let p = self.palette;
+        let switcher = matches!(dialog, Dialog::Connect);
+        let (title, width, body) = match dialog {
+            Dialog::Results(side) => ("Search results".into(), 502., self.search_results(side, cx)),
+            Dialog::Sites => ("Saved sites".into(), 486., self.sites(None, cx)),
+            Dialog::ImportSites(list) => ("Review sites".into(), 486., self.sites(Some(&list), cx)),
+            Dialog::Server(form) => (form.title(), 466., form.view(p, cx)),
+            Dialog::Connect => {
+                let (width, height) = self.switcher_size();
+                (
+                    "Where to?".into(),
+                    width,
+                    self.server_choices(false, &self.candidates(), cx)
+                        .flex_none()
+                        .h(px(height)),
+                )
+            }
+            Dialog::Settings => (
+                "Settings".into(),
+                304.,
+                col().child(
+                    div()
+                        .id("settings-scroll")
+                        .overflow_y_scroll()
+                        .max_h(px(self.layout.height - 116.))
+                        .child(self.settings(cx)),
+                ),
+            ),
+            Dialog::Transfer(id) => self.transfer_details(id, cx),
+            Dialog::Preview(side, _, node) => {
+                (node.name().to_owned(), 760., self.preview(side, node, cx))
+            }
+            Dialog::Versions(entries, active) => (
+                entries[0].name.clone(),
+                1080.,
+                self.versions(&entries, active, cx),
+            ),
+            Dialog::Edits => ("Open edits".into(), 480., self.edits(cx)),
+            Dialog::Review { source, both } => {
+                ("Review changes".into(), 458., self.review(source, both, cx))
+            }
+            other => self.prompt(other, cx),
+        };
+        let sheet = surface(p)
+            .w(px(width.min(self.layout.width - 32.)))
+            .max_h(px(self.layout.height - 36.))
+            .p(px(16.))
+            .gap(px(12.))
+            .on_mouse_down_out(cx.listener(|d, _, _, cx| {
+                if d.menu.is_none() {
+                    d.dismiss();
+                }
+                cx.notify();
+            }))
+            .child(
+                row()
+                    .flex_none()
+                    .child(
+                        label(title)
+                            .font_weight(STRONG)
+                            .text_size(px(14.))
+                            .line_height(px(22.))
+                            .flex_1(),
+                    )
+                    .when(switcher, |r| r.child(self.enter_details(cx)).gap(px(6.)))
+                    .child(control(Icon::Close, p).tap("close-sheet", cx, Self::dismiss)),
+            )
+            .child(body);
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .justify_center()
+            .items_center()
+            .occlude()
+            .bg(rgba(if self.dark { 0x00000066 } else { 0x25151738 }))
+            .child(sheet)
     }
-}
 
-pub fn show(ctx: &Context, cx: &mut Cx) {
-    let Some(dialog) = cx.view.dialog.clone() else {
-        return;
-    };
-    match &dialog {
-        Dialog::Compare => return compare::show(ctx, cx),
-        Dialog::Preview(side, index, file) => return preview::show(ctx, cx, *side, *index, file),
-        Dialog::Edits => return edits::show(ctx, cx),
-        Dialog::Transfer(id) => return details::show(ctx, cx, *id),
-        Dialog::Connect => return choose_host(ctx, cx),
-        Dialog::Settings => return all_settings(ctx, cx),
-        _ => (),
-    }
-    let words = words(&dialog);
-    let mut accept = false;
-    let mut close = false;
-    let dismissed = Sheet::new("prompt", words.heading).show(ctx, |ui| {
-        ui.add_space(10.);
-        let mut field = true;
-        match &dialog {
-            Dialog::Delete(_, name, _) => {
-                dialog::sentence(ui, &format!("Delete “{name}”? This can’t be undone."));
-                field = false;
+    fn prompt(&self, dialog: Dialog, cx: &Context<Self>) -> (String, f32, Div) {
+        let p = self.palette;
+        let mut body = col().gap(px(10.));
+        let confirm = matches!(
+            dialog,
+            Dialog::Quit | Dialog::Delete(..) | Dialog::ForgetSite(_)
+        );
+        let (title, submit) = match dialog {
+            Dialog::Find(side) => {
+                body=body.child(detail(self.app.node(side).label(),p.ink_2))
+                    .child("Search this folder and its subfolders. Use * for any text and ? for one character.");
+                ("Find by name".into(), "Find")
+            }
+            Dialog::Permissions(items) => {
+                body=body.child(detail(items.root.label(),p.ink_2))
+                    .child(format!("Set permissions on {}. Enter three octal digits, such as 640. Subfolder contents stay unchanged.",items.description()));
+                ("Permissions".into(), "Apply")
+            }
+            Dialog::Prefix(items) => {
+                body = body
+                    .child(detail(items.root.label(), p.ink_2))
+                    .child(format!("Add the same prefix to {}.", items.description()));
+                for name in items.names.iter().take(3) {
+                    body = body.child(label(format!("{}{name}", self.app.view.prompt)));
+                }
+                ("Add prefix".into(), "Rename")
+            }
+            Dialog::SiteAddress(_) => {
+                body=body.child("Enter user@host or a server URL. Sign-in details belong in your system keychain.");
+                ("Site address".into(), "Next")
+            }
+            Dialog::SiteName(_, address) => {
+                body = body.child(detail(address, p.ink_2));
+                ("Name this site".into(), "Save")
+            }
+            Dialog::ForgetSite(id) => {
+                let name = self
+                    .app
+                    .book
+                    .sites
+                    .iter()
+                    .find(|s| s.id == id)
+                    .map_or("this site", |s| s.name.as_str());
+                body = body.child(format!(
+                    "Remove {name} from saved sites? This leaves files and keychain entries alone."
+                ));
+                ("Remove site?".into(), "Remove")
+            }
+            Dialog::Bandwidth => {
+                body=body.child("Set a shared limit in KiB/s for new transfers in this window. Enter 0 for unlimited.");
+                ("Transfer speed".into(), "Save")
+            }
+            Dialog::GoTo(_) => ("Go to folder".into(), "Open"),
+            Dialog::Rename(..) => ("Rename".into(), "Rename"),
+            Dialog::NewFolder(_) => ("New folder".into(), "Create"),
+            Dialog::Delete(side, name, _) => {
+                if side == Side::Remote
+                    && let Some(site) = self.app.book.production_site(&self.app.target)
+                {
+                    body = body.child(
+                        label(format!("Production  /  {}", site.name))
+                            .text_color(p.danger)
+                            .font_weight(STRONG),
+                    );
+                }
+                let place = if side == Side::Local {
+                    "this computer"
+                } else {
+                    &self.app.target
+                };
+                body = body.child(div().child(format!(
+                    "“{name}” will be removed from {place}. This can’t be undone."
+                )));
+                ("Delete this item?".into(), "Delete")
             }
             Dialog::Quit => {
-                // Say only what closing will actually interrupt.
-                if cx.app.busy() {
-                    dialog::sentence(
-                        ui,
-                        if cx.app.book.private {
-                            "Activity history is off, so unfinished transfers will be canceled."
-                        } else {
-                            "Transfers will pause. Resume them from Transfers when you come back."
-                        },
+                if self.app.busy() {
+                    body = body.child(if self.app.book.private {
+                        "Activity history is off. Unfinished transfers will be canceled."
+                    } else {
+                        "Transfers will pause. You can resume them from Transfers when you return."
+                    });
+                }
+                if !self.app.edits.is_empty() {
+                    body = body.child(
+                        "Editor uploads will stop. Unsent copies stay in the local editing folder.",
                     );
                 }
-                if !cx.app.edits.is_empty() {
-                    dialog::sentence(
-                        ui,
-                        "Editor uploads will stop. Copies that were not uploaded stay in the local editing folder.",
-                    );
-                }
-                field = false;
+                ("Close Elsewhere?".into(), "Close")
             }
             Dialog::Editor => {
-                dialog::sentence(
-                    ui,
-                    "An application path or a command. Leave it empty for the default editor.",
-                );
-                ui.add_space(12.);
+                body=body.child("Enter an application path or command. Leave it empty to use the default editor.");
+                ("Text editor".into(), "Save")
             }
             Dialog::Pin => {
-                // Which two folders the name will stand for.
-                if let Some(pair) = cx.app.pair() {
-                    let (here, there) = paths::of_pair(cx.app, &pair);
-                    for place in [here, there] {
-                        stop::show(
-                            ui,
-                            &Stop {
-                                host: place.host.as_deref(),
-                                path: &place.path,
-                            },
-                            false,
-                        );
-                    }
-                    ui.add_space(10.);
+                if let Some(pair) = self.app.pair() {
+                    let (local, remote) = paths::of_pair(&self.app, &pair);
+                    body = body.child(self.place(local)).child(self.place(remote));
                 }
+                ("Save folder pair".into(), "Save")
             }
-            _ => (),
-        }
-        if field {
-            let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.), Sense::hover());
-            let focus = std::mem::take(&mut cx.view.focus_prompt);
-            accept |= Field::new(&mut cx.view.prompt, words.hint, face::body())
-                .focus(focus)
-                .salt(words.heading)
-                .show(ui, area)
-                .submitted;
-        }
-        let mut footer = Footer::new(ui);
-        let tone = if matches!(dialog, Dialog::Delete(..) | Dialog::Quit) {
-            Tone::Danger
-        } else {
-            Tone::Primary
+            _ => unreachable!("specialized dialog"),
         };
-        accept |= footer.action(ui, words.submit, tone);
-        let stay = if matches!(dialog, Dialog::Quit) {
-            "Keep going"
-        } else {
-            "Cancel"
-        };
-        close = footer.action(ui, stay, Tone::Quiet);
-    });
-    if dismissed || close {
-        cx.view.dialog = None;
-        return;
-    }
-    if accept {
-        submit(dialog, cx);
-    }
-}
-
-/// Every setting in one sheet, for windows with no sidebar to hang a menu on.
-fn all_settings(ctx: &Context, cx: &mut Cx) {
-    let dismissed = Sheet::new("settings", "Settings")
-        .width(280.)
-        .close_button()
-        .show(ctx, |ui| {
-            ui.add_space(10.);
-            settings::options(ui, cx);
-        });
-    if dismissed {
-        cx.view.dialog = None;
-    }
-}
-
-/// "Where to?" as a sheet, for changing host while connected.
-fn choose_host(ctx: &Context, cx: &mut Cx) {
-    let dismissed = Sheet::new("where", "Where to?")
-        .width(460.)
-        .close_button()
-        .show(ctx, |ui| {
-            ui.add_space(10.);
-            let limit = (ctx.content_rect().height() - 160.).clamp(160., 360.);
-            let (area, _) =
-                ui.allocate_exact_size(vec2(ui.available_width(), limit), Sense::hover());
-            connect::in_dialog(ui, area, cx);
-        });
-    if dismissed {
-        cx.view.dialog = None;
-    }
-}
-
-fn submit(dialog: Dialog, cx: &mut Cx) {
-    let value = cx.view.prompt.clone();
-    if let Dialog::NewFolder(side) | Dialog::Rename(side, _) = &dialog
-        && let Err(err) = cx.app.pane(*side).path.validate_child(&value)
-    {
-        // Leave the dialog open so the name can be fixed.
-        cx.emit(Action::Notice(err.to_string()));
-        return;
-    }
-    cx.view.dialog = None;
-    match dialog {
-        Dialog::Editor => cx.emit(Action::SetEditor(value)),
-        Dialog::Pin => cx.emit(Action::Pin(value)),
-        Dialog::GoTo(side) => {
-            let pane = cx.app.pane(side);
-            cx.emit(Action::Navigate(
-                side,
-                pane.path.resolve(&value, &pane.home),
-            ));
+        if !confirm {
+            body = body.child(field(p).child(self.input.clone()));
         }
-        Dialog::NewFolder(side) => cx.emit(Action::Edit(side, Edit::NewFolder(value))),
-        Dialog::Rename(side, old) => {
-            if value != old {
-                cx.emit(Action::Edit(side, Edit::Rename(old, value)));
+        (
+            title,
+            372.,
+            body.child(self.footer("Cancel", submit, confirm, cx)),
+        )
+    }
+    pub(super) fn place(&self, place: paths::Place) -> Div {
+        let p = self.palette;
+        row()
+            .gap(px(8.))
+            .child(glyph(
+                if place.host.is_some() {
+                    Icon::Host
+                } else {
+                    Icon::Laptop
+                },
+                p.ink_3,
+            ))
+            .child(detail(
+                place.host.unwrap_or_else(|| "This computer".into()),
+                p.ink_2,
+            ))
+            .child(label(place.path).flex_1())
+    }
+    pub(super) fn footer(
+        &self,
+        cancel: &'static str,
+        action: &'static str,
+        danger: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let p = self.palette;
+        row()
+            .flex_none()
+            .pt(px(6.))
+            .justify_end()
+            .gap(px(6.))
+            .child(button(cancel, p).tap("back", cx, Self::dismiss))
+            .child(
+                primary(action, p)
+                    .when(danger, |s| s.bg(p.danger).text_color(p.on_danger))
+                    .tap("submit", cx, Self::submit),
+            )
+    }
+    fn review(&self, source: Side, both: bool, cx: &Context<Self>) -> Div {
+        let p = self.palette;
+        let table = &self.app.view.table;
+        let mut body = col().gap(px(8.));
+        let verb = |s| {
+            if s == Side::Local {
+                "Upload"
+            } else {
+                "Download"
             }
+        };
+        for s in [source, source.opposite()] {
+            let t = table.totals(s);
+            if t.count == 0 {
+                continue;
+            }
+            let option = s != source;
+            let line = row()
+                .gap(px(8.))
+                .h(px(26.))
+                .when(option, |r| r.child(tick(both, false, p)))
+                .child(
+                    label(format!(
+                        "{} {}",
+                        verb(s),
+                        format::count(t.count, "item", "items")
+                    ))
+                    .flex_1(),
+                )
+                .child(detail(format::bytes(t.bytes()), p.ink_2));
+            body = if option {
+                body.child(line.tap("include-other", cx, move |d| {
+                    d.app.view.dialog = Some(Dialog::Review {
+                        source,
+                        both: !both,
+                    })
+                }))
+            } else {
+                body.child(line)
+            };
         }
-        Dialog::Delete(side, name, kind) => cx.emit(Action::Edit(side, Edit::Delete(name, kind))),
-        Dialog::Quit => cx.emit(Action::Quit),
-        Dialog::Preview(..)
-        | Dialog::Edits
-        | Dialog::Compare
-        | Dialog::Connect
-        | Dialog::Settings
-        | Dialog::Transfer(_) => (),
+        let first = table.totals(source).replacements.len();
+        let count = first
+            + if both {
+                table.totals(source.opposite()).replacements.len()
+            } else {
+                0
+            };
+        if count == 0 {
+            body = body.child(detail("No files will be replaced or deleted.", p.ink_2));
+        } else {
+            let height = (count as f32 * 26.)
+                .min(214.)
+                .min(self.layout.height - 262.);
+            body = body
+                .child(div().text_color(p.ink_2).child(format!(
+                    "{} will be replaced. Nothing will be deleted.",
+                    format::count(count, "file", "files")
+                )))
+                .child(
+                    uniform_list(
+                        "replacements",
+                        count,
+                        cx.processor(move |this, range: std::ops::Range<usize>, _, _| {
+                            let Comparison::Ready(plan) = &this.app.comparison else {
+                                return Vec::new();
+                            };
+                            range
+                                .map(|i| {
+                                    let (s, k) = if i < first {
+                                        (source, i)
+                                    } else {
+                                        (source.opposite(), i - first)
+                                    };
+                                    let index = this
+                                        .app
+                                        .view
+                                        .table
+                                        .totals(s)
+                                        .replacements
+                                        .get(k)
+                                        .expect("replacement row");
+                                    row()
+                                        .gap(px(8.))
+                                        .h(px(26.))
+                                        .child(glyph(
+                                            if s == Side::Local {
+                                                Icon::ArrowRight
+                                            } else {
+                                                Icon::ArrowLeft
+                                            },
+                                            p.ink_2,
+                                        ))
+                                        .child(label(plan.rows[index].relative.clone()))
+                                })
+                                .collect()
+                        }),
+                    )
+                    .h(px(height)),
+                );
+        }
+        body.child(self.footer(
+            "Back",
+            if both { "Send both ways" } else { verb(source) },
+            false,
+            cx,
+        ))
+    }
+
+    pub(super) fn submit(&mut self) {
+        let Some(dialog) = self.app.view.dialog.clone() else {
+            return;
+        };
+        let value = self.app.view.prompt.clone();
+        if let Dialog::NewFolder(s) | Dialog::Rename(s, _) = &dialog
+            && let Err(error) = self.app.pane(*s).path.validate_child(&value)
+        {
+            self.app.apply(Action::Notice(error.to_string()));
+            return;
+        }
+        let action = match dialog {
+            Dialog::Find(side) => {
+                if value.is_empty() {
+                    return self.app.notice("Enter a name or pattern.");
+                }
+                let Ok(pattern) = glob::Pattern::new(&value) else {
+                    return self.app.notice("Check the search pattern.");
+                };
+                self.ask(Dialog::Results(side), "");
+                return self.app.find(side, pattern);
+            }
+            Dialog::Permissions(items) => {
+                let mode = match crate::transfer::permission_mode(&value) {
+                    Ok(mode) => mode,
+                    Err(e) => return self.app.notice(e.to_string()),
+                };
+                self.app
+                    .edit_many(items, crate::app::BatchEdit::Permissions(mode));
+                return self.dismiss();
+            }
+            Dialog::Prefix(items) => {
+                if value.is_empty()
+                    || items
+                        .names
+                        .iter()
+                        .any(|n| items.root.child(&format!("{value}{n}")).is_err())
+                {
+                    return self.app.notice("Enter a valid filename prefix.");
+                }
+                self.app
+                    .edit_many(items, crate::app::BatchEdit::Prefix(value));
+                return self.dismiss();
+            }
+            Dialog::SiteAddress(_)
+            | Dialog::SiteName(..)
+            | Dialog::ForgetSite(_)
+            | Dialog::ImportSites(_) => return self.edit_site(dialog, value),
+            Dialog::Bandwidth => {
+                let Ok(kib) = value.trim().parse::<u64>() else {
+                    return self.app.notice("Enter a nonnegative whole number.");
+                };
+                self.app.limit(kib);
+                return self.dismiss();
+            }
+            Dialog::Editor => Action::SetEditor(value),
+            Dialog::Pin => Action::Pin(value),
+            Dialog::GoTo(s) => {
+                let pane = self.app.pane(s);
+                Action::Navigate(s, pane.path.resolve(&value, &pane.home))
+            }
+            Dialog::NewFolder(s) => Action::Edit(s, Edit::NewFolder(value)),
+            Dialog::Rename(s, old) => {
+                if value == old {
+                    return self.dismiss();
+                }
+                Action::Edit(s, Edit::Rename(old, value))
+            }
+            Dialog::Delete(s, name, kind) => Action::Edit(s, Edit::Delete(name, kind)),
+            Dialog::Quit => Action::Quit,
+            Dialog::Review { source, both } => Action::Sync(if both {
+                Scope::Both
+            } else {
+                Scope::From(source)
+            }),
+            Dialog::Transfer(id) => {
+                let Some((index, job)) = self
+                    .app
+                    .jobs
+                    .find(id)
+                    .filter(|(_, j)| matches!(j.status, Status::Conflict(_)))
+                else {
+                    return;
+                };
+                if value == job.task.to.name() || job.task.to.parent().child(&value).is_err() {
+                    return;
+                }
+                Action::Resolve(index, Policy::Ask, Some(value))
+            }
+            _ => return,
+        };
+        self.dismiss();
+        self.app.apply(action);
     }
 }

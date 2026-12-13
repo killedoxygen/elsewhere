@@ -1,13 +1,22 @@
 use super::*;
+type Compared = Result<Box<(crate::workspace::compare::Plan, crate::ui::Table)>>;
+type Listed = Result<(Location, Option<Box<Listing>>)>;
 pub(super) enum Event {
     Hosts(u64, Vec<hosts::Host>),
     Tailnet(Devices),
+    SignIn(u64, crate::remote::native::Challenge),
     Connected(String, u64, Result<Opened>),
     Lost(String, std::sync::Weak<Remote>),
-    Listed(Side, u64, Nav, bool, Result<(Location, Vec<Entry>)>),
+    Listed(Side, u64, Nav, bool, Listed),
     Edited(Side, String, Location, Result<()>),
-    Finished(u64, Result<()>, Vec<(String, std::sync::Weak<Remote>)>),
-    Compared(u64, Result<crate::workspace::compare::Plan>),
+    Found(u64, Result<Vec<(Node, Kind)>>),
+    Finished {
+        index: usize,
+        id: u64,
+        result: Result<()>,
+        stale: Vec<(String, std::sync::Weak<Remote>)>,
+    },
+    Compared(u64, Compared),
     Preview(u64, Result<crate::workspace::preview::Content>),
     OpenedEditor(Result<crate::workspace::editor::WorkingCopy>),
     Saved(u64, crate::transfer::Fingerprint),
@@ -20,11 +29,15 @@ pub(super) enum Event {
 }
 
 #[derive(Clone)]
-pub(super) struct Sender(pub egui::Context, pub mpsc::Sender<Event>);
+pub(super) struct Sender {
+    pub events: mpsc::Sender<Event>,
+    // A single outstanding wakeup is enough. The UI drains all events together.
+    pub wake: async_channel::Sender<()>,
+}
 impl Sender {
     pub fn send(&self, event: Event) {
-        let _ = self.1.send(event);
-        self.0.request_repaint();
+        let _ = self.events.send(event);
+        let _ = self.wake.try_send(());
     }
     pub fn report(&self) -> impl Fn(String) + Send + 'static + use<> {
         let tx = self.clone();
@@ -33,16 +46,16 @@ impl Sender {
 }
 impl App {
     pub fn update(&mut self) {
-        if self
-            .send
-            .0
-            .input(|i| i.events.contains(&egui::Event::WindowFocused(true)))
-        {
-            self.reload_hosts();
-        }
         let mut finished = false;
         while let Ok(event) = self.events.try_recv() {
             match event {
+                Event::SignIn(id, challenge) => {
+                    if self.attempts.values().any(|attempt| attempt.id == id)
+                        && !challenge.respond.is_closed()
+                    {
+                        self.sign_in.push_back((id, challenge));
+                    }
+                }
                 Event::Hosts(id, list) => {
                     if id == self.host_revision {
                         self.hosts = list;
@@ -62,7 +75,11 @@ impl App {
                     if matches!(self.comparison, Comparison::Loading { token: t, .. } if token == t)
                     {
                         self.comparison = match result {
-                            Ok(plan) => Comparison::Ready(plan),
+                            Ok(result) => {
+                                let (plan, table) = *result;
+                                self.view.table = table;
+                                Comparison::Ready(plan)
+                            }
                             Err(e) => Comparison::Error(format!("{e:#}")),
                         };
                     }
@@ -80,18 +97,29 @@ impl App {
                     }
                     Err(e) => self.notice(e.to_string()),
                 },
-                Event::Finished(id, result, stale) => {
+                Event::Finished {
+                    index,
+                    id,
+                    result,
+                    stale,
+                } => {
+                    let interrupted = !stale.is_empty();
                     for (host, session) in stale {
                         self.lost(host, session);
                     }
-                    self.finished(id, result);
+                    self.finished(index, id, result, interrupted);
                     finished = true;
+                }
+                Event::Found(id, result) => {
+                    if let Some(search) = self.search.as_mut().filter(|s| s.id == id) {
+                        search.result = Some(result)
+                    }
                 }
                 Event::Edited(side, owner, path, result) => {
                     if let Err(e) = result {
                         self.notice(format!("{e:#}"))
-                    } else if (side == Side::Local || self.target == owner)
-                        && self.pane(side).path == path
+                    }
+                    if (side == Side::Local || self.target == owner) && self.pane(side).path == path
                     {
                         self.mark_changed(side);
                     }
@@ -100,14 +128,22 @@ impl App {
                     if self.pane(side).generation != generation {
                         continue;
                     }
-                    let hidden = self.show_hidden;
                     let pane = self.pane_mut(side);
                     pane.loading = false;
+                    let reveal = pane.reveal.take();
                     let dirty = std::mem::take(&mut pane.dirty);
                     match result {
                         Ok((path, entries)) => {
                             let changed = pane.path != path && !matches!(nav, Nav::Refresh);
-                            pane.loaded(nav, path, entries, hidden);
+                            pane.install(nav, path, entries);
+                            if let Some((request, name)) = reveal
+                                && request == generation
+                                && let Some(i) =
+                                    (0..pane.visible.len()).find(|&i| pane.at(i).name == name)
+                            {
+                                pane.select(i, false, false);
+                                pane.scroll_to = Some(i);
+                            }
                             if changed {
                                 self.view.folder_opened(side);
                             }
@@ -125,13 +161,10 @@ impl App {
             }
         }
         if finished {
-            self.save_jobs();
+            // Refill all available slots in one scan, after processing the batch.
+            self.start_next();
         }
+        self.flush_completions(finished);
         self.retry_due();
-        if self.busy() {
-            self.send
-                .0
-                .request_repaint_after(Duration::from_millis(100));
-        }
     }
 }

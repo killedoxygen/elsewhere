@@ -20,7 +20,7 @@ impl Pair {
         }
     }
     pub fn label(&self) -> String {
-        format!("{}:{}", self.host, self.remote)
+        crate::destination::service::format_address(&self.host, &self.remote)
     }
     pub fn same(&self, other: &Self) -> bool {
         self.local == other.local && self.host == other.host && self.remote == other.remote
@@ -57,6 +57,7 @@ impl Pair {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Book {
+    pub sites: Vec<super::sites::Site>,
     pub pairs: Vec<Pair>,
     pub recent: Vec<Pair>,
     pub private: bool,
@@ -64,6 +65,61 @@ pub struct Book {
 }
 
 impl Book {
+    /// Apply changes since this window's last save to the latest shared copy.
+    pub fn merge(&mut self, previous: &Self, next: &Self, clear: bool) {
+        if next.sites != previous.sites {
+            self.sites.retain(|s| {
+                !previous.sites.iter().any(|old| old.id == s.id)
+                    || next.sites.iter().any(|new| new.id == s.id)
+            });
+            for site in next
+                .sites
+                .iter()
+                .rev()
+                .filter(|s| !previous.sites.contains(s))
+            {
+                self.sites.retain(|s| s.id != site.id);
+                self.sites.insert(0, site.clone());
+            }
+        }
+        if next.editor != previous.editor {
+            self.editor.clone_from(&next.editor);
+        }
+        if next.private != previous.private {
+            self.private = next.private;
+        }
+        if next.pairs != previous.pairs {
+            for removed in previous
+                .pairs
+                .iter()
+                .filter(|p| !next.pairs.iter().any(|q| p.same(q)))
+            {
+                self.pairs.retain(|pair| !pair.same(removed));
+            }
+            for pair in next
+                .pairs
+                .iter()
+                .rev()
+                .filter(|p| !previous.pairs.contains(p))
+            {
+                self.pin(pair.clone());
+            }
+        }
+        if self.private || clear {
+            self.recent.clear();
+        }
+        if !self.private && next.recent != previous.recent {
+            let changed = next
+                .recent
+                .iter()
+                .position(|p| Some(p) == previous.recent.first())
+                .unwrap_or(next.recent.len());
+            for pair in next.recent[..changed].iter().rev() {
+                self.remember(pair.clone());
+            }
+        }
+    }
+
     pub fn remember(&mut self, where_to: Pair) {
         if self.private {
             return;

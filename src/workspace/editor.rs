@@ -107,7 +107,7 @@ pub fn launch(path: &Path, preference: Option<&str>) -> Result<()> {
                 return Ok(());
             }
         }
-        anyhow::bail!("Choose an editor in Settings → Text editor.")
+        anyhow::bail!("Choose a text editor in Settings.")
     }
 }
 

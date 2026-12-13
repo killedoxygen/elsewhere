@@ -35,7 +35,7 @@ impl App {
                 next: Instant::now() + delay,
             },
         );
-        self.send.0.request_repaint_after(delay);
+        self.wake_after(delay);
     }
     pub(in crate::app) fn retry_due(&mut self) {
         if self.connecting() {
@@ -51,9 +51,6 @@ impl App {
             return;
         };
         if when > Instant::now() {
-            self.send
-                .0
-                .request_repaint_after(when.saturating_duration_since(Instant::now()));
             return;
         }
         self.reopen(&host, host == self.target && self.connection.is_none());

@@ -79,3 +79,56 @@ fn aliases_are_literal_sorted_deduplicated_and_cycle_safe() {
         ["ci", "Dev", "qa"]
     );
 }
+
+#[test]
+fn names_a_tool_installed_are_not_offered_as_machines() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let base = home.join(".ssh");
+    std::fs::create_dir(&base).unwrap();
+    std::fs::write(
+        base.join("config"),
+        "Host .host machine/.host\n  ProxyCommand none\nHost studio\n",
+    )
+    .unwrap();
+    let names: Vec<_> = discover_at(home, &home.join("nowhere"))
+        .into_iter()
+        .map(|h| h.alias)
+        .collect();
+    assert_eq!(names, ["studio"]);
+}
+
+#[test]
+fn literal_routes_honor_overrides_and_keep_managed_routes_intact() -> Result<()> {
+    use crate::remote::Transport;
+    let temp = tempfile::tempdir()?;
+    let base = temp.path().join(".ssh");
+    std::fs::create_dir(&base)?;
+    std::fs::write(
+        base.join("config"),
+        "Host studio\n  HostName internal.invalid\n  User sam\n  Port 2222\nHost gated\n  HostName private.invalid\n  ProxyJump office\n",
+    )?;
+    let hosts = discover_at(temp.path(), &temp.path().join("etc"));
+    let entry = hosts.iter().find(|h| h.alias == "studio").unwrap();
+    assert_eq!(
+        entry.resolve(&Destination::parse("studio")?),
+        Some(Destination::parse("sam@internal.invalid:2222")?)
+    );
+    assert_eq!(
+        entry.resolve(&Destination::parse("lee@studio:2200")?),
+        Some(Destination::parse("lee@internal.invalid:2200")?)
+    );
+    assert_eq!(
+        Transport::choose("studio", false, &hosts),
+        Transport::BuiltIn
+    );
+    assert_eq!(
+        Transport::choose("gated", false, &hosts),
+        Transport::OpenSsh
+    );
+    assert_eq!(
+        Transport::choose("studio", true, &hosts),
+        Transport::OpenSsh
+    );
+    Ok(())
+}

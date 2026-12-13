@@ -2,11 +2,14 @@
   <!-- Elsewhere: one form in two places. Here stays put, elsewhere has moved on. -->
   <defs>
     <linearGradient id="ink" x1="0" x2="0" y1="0" y2="1">
-      <stop offset="0" stop-color="#1E2027"/><stop offset="1" stop-color="#0C0D10"/>
+      <stop offset="0" stop-color="#2B2728"/><stop offset="1" stop-color="#131112"/>
+    </linearGradient>
+    <linearGradient id="ember" x1="0" x2="0.35" y1="0" y2="1">
+      <stop offset="0" stop-color="#FF9C8C"/><stop offset="1" stop-color="#EB5560"/>
     </linearGradient>
   </defs>
   <rect x="8" y="8" width="240" height="240" rx="62" fill="url(#ink)"/>
   <rect x="9.5" y="9.5" width="237" height="237" rx="60.5" fill="none" stroke="#fff" stroke-opacity=".09" stroke-width="3"/>
-  <path d="M108 86H112Q121 86 121 95V203Q121 212 112 212H108A52 52 0 0 1 56 160V138A52 52 0 0 1 108 86Z" fill="#fff"/>
-  <path d="M144 44H148A52 52 0 0 1 200 96V118A52 52 0 0 1 148 170H144Q135 170 135 161V53Q135 44 144 44Z" fill="#6F8DFF"/>
+  <path d="M108 86H112Q121 86 121 95V203Q121 212 112 212H108A52 52 0 0 1 56 160V138A52 52 0 0 1 108 86Z" fill="#F7F5F4"/>
+  <path d="M144 44H148A52 52 0 0 1 200 96V118A52 52 0 0 1 148 170H144Q135 170 135 161V53Q135 44 144 44Z" fill="url(#ember)"/>
 </svg>

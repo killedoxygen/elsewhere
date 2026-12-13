@@ -32,7 +32,9 @@ impl App {
         }
     }
     pub fn save_book(&self) {
-        self.book_writer.save(self.book.clone());
+        if let Some(history) = &self.history {
+            history.save(|pending| pending.book = Some(self.book.clone()));
+        }
     }
     pub fn pin(&mut self, name: String) {
         if let Some(mut pair) = self.pair() {

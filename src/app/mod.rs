@@ -1,4 +1,6 @@
 mod browser;
+mod operations;
+pub use operations::{BatchEdit, MAX_RESULTS, Search, Selection};
 mod clipboard;
 mod editing;
 mod preview;
@@ -10,14 +12,15 @@ mod discovery;
 mod events;
 mod jobs;
 mod pairs;
+mod persistence;
 mod queue;
-pub use queue::Batch;
+pub use queue::{Answer, Batch, copy_name};
 
 use crate::{
     destination::{Launch, Request},
-    files::{Entry, Kind, Location},
+    files::{Kind, Location},
     hosts,
-    pane::{Nav, Pane, Side},
+    pane::{Listing, Nav, Pane, Prepare, Side},
     remote::Remote,
     tailscale::Devices,
     transfer::{Conflict, Engine, Node, PARALLEL_FILES, Policy, Pool, Progress, Transfer},
@@ -26,9 +29,8 @@ use crate::{
 };
 use anyhow::Result;
 use connections::{Attempt, Opened, Retry};
-use eframe::egui;
 use events::{Event, Sender};
-pub use jobs::{Job, Status};
+pub use jobs::{Group, Job, Jobs, Status};
 use std::{
     collections::BTreeMap,
     path::PathBuf,
@@ -56,41 +58,39 @@ pub struct App {
     pub pool: Pool,
     pub visited: BTreeMap<String, Pair>,
     attempts: BTreeMap<String, Attempt>,
+    sign_in: std::collections::VecDeque<(u64, crate::remote::native::Challenge)>,
     retries: BTreeMap<String, Retry>,
     pub opening: Option<String>,
     pub book: Book,
     pub comparison: Comparison,
-    pub preview: Preview,
+    pub preview: [Preview; 2],
+    pub search: Option<Search>,
     clipboard: clipboard::Clipboard,
     pub edits: BTreeMap<u64, editing::EditSession>,
     pub linked: Option<Pair>,
-    book_writer: store::Writer<Book>,
-    pub show_hidden: bool,
-    pub jobs: Vec<Job>,
-    history: store::Writer<Vec<Job>>,
+    pub jobs: Jobs,
+    checkpoint: Option<Instant>,
+    changed: [bool; 2],
+    history: Option<store::Writer<persistence::Snapshot>>,
     slots: Arc<Semaphore>,
+    bandwidth: Option<Arc<crate::transfer::Bandwidth>>,
     pub view: View,
 }
 
 impl App {
-    pub fn new(ctx: &egui::Context, start: Launch) -> Result<Self> {
+    pub fn new(start: Launch, wake: async_channel::Sender<()>) -> Result<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(3)
             .enable_all()
             .build()?;
         let (send, events) = mpsc::channel();
-        let send = Sender(ctx.clone(), send);
+        let send = Sender { events: send, wake };
         let home = dirs::home_dir().unwrap_or(std::env::current_dir()?);
         let mut local = Pane::new(Location::Local(home));
         if let Some(path) = start.folder {
             local.path = Location::Local(dunce::canonicalize(path)?);
         }
-        let book: Book = store::load("places.json");
-        let jobs = if book.private {
-            vec![]
-        } else {
-            jobs::restore()
-        };
+        let (book, jobs, history) = persistence::open(send.report());
         let mut app = Self {
             runtime,
             events,
@@ -109,23 +109,30 @@ impl App {
             pool: Pool::new(),
             visited: BTreeMap::new(),
             attempts: BTreeMap::new(),
+            sign_in: Default::default(),
             retries: BTreeMap::new(),
             opening: None,
             book,
             comparison: Comparison::Closed,
-            preview: Preview::Closed,
+            preview: Default::default(),
+            search: None,
             clipboard: clipboard::Clipboard::default(),
             edits: BTreeMap::new(),
             linked: None,
-            book_writer: store::Writer::new("places.json", send.report()),
-            history: store::Writer::new("transfers.json", send.report()),
-            show_hidden: false,
-            jobs,
+            history,
+            jobs: jobs.into(),
+            checkpoint: None,
+            changed: [false; 2],
             slots: Arc::new(Semaphore::new(PARALLEL_FILES)),
-            view: View::new(ctx),
+            bandwidth: None,
+            view: View::new(),
             send,
         };
+        app.bandwidth = crate::transfer::Bandwidth::new(app.view.preferences.bandwidth_kib);
         app.reload_hosts();
+        if app.view.preferences.tailnet {
+            app.reload_devices();
+        }
         app.refresh(Side::Local);
         app.view.connection_error = start.error;
         if let Some(target) = start.remote {
@@ -135,7 +142,14 @@ impl App {
     }
     pub fn notice(&mut self, message: impl Into<String>) {
         self.view.notice = Some((message.into(), Instant::now()));
-        self.send.0.request_repaint_after(Duration::from_secs(8));
+        self.wake_after(Duration::from_secs(6));
+    }
+    fn wake_after(&self, delay: Duration) {
+        let wake = self.send.wake.clone();
+        self.runtime.spawn(async move {
+            tokio::time::sleep(delay).await;
+            let _ = wake.try_send(());
+        });
     }
     pub fn node(&self, side: Side) -> Node {
         Node::from_location(&self.pane(side).path, &self.target)
@@ -146,8 +160,13 @@ impl App {
             slots: self.slots.clone(),
         }
     }
+    pub fn limit(&mut self, kib: u64) {
+        self.bandwidth = crate::transfer::Bandwidth::new(kib);
+        self.view.preferences.bandwidth_kib = kib;
+        self.view.preferences.save();
+    }
     pub fn busy(&self) -> bool {
-        self.jobs.iter().any(Job::pending)
+        !self.jobs.group(Group::Active).is_empty()
     }
     pub fn connecting(&self) -> bool {
         self.opening.is_some()

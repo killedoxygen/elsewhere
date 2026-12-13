@@ -4,6 +4,7 @@ use crate::{hosts::Host, tailscale::Device};
 /// Where a candidate came from. Shown as the caption above its group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
+    Site,
     Saved(usize),
     Recent(usize),
     Config,
@@ -16,7 +17,7 @@ pub enum Source {
 pub struct Candidate {
     pub name: String,
     pub address: String,
-    /// What OpenSSH is given, before any typed login is put in front.
+    /// The destination to open, before any typed login is put in front.
     pub destination: String,
     pub online: bool,
     pub source: Source,
@@ -38,7 +39,7 @@ pub fn candidates(hosts: &[Host], devices: Option<&[Device]>, raw: &str) -> Vec<
     let needle = query.to_lowercase();
     let matches = |s: &str| needle.is_empty() || s.to_lowercase().contains(&needle);
     // A name that starts with what was typed outranks one that merely contains it.
-    let rank = |name: &str| !name.to_lowercase().starts_with(&needle);
+    let rank = |name: &str| !needle.is_empty() && !name.to_lowercase().starts_with(&needle);
     let mut rows: Vec<Candidate> = hosts
         .iter()
         .filter_map(|host| {
@@ -52,7 +53,9 @@ pub fn candidates(hosts: &[Host], devices: Option<&[Device]>, raw: &str) -> Vec<
             })
         })
         .collect();
-    rows.sort_by_key(|row| rank(&row.name));
+    if !needle.is_empty() {
+        rows.sort_by_cached_key(|row| rank(&row.name));
+    }
     let configured_rows = rows.len();
     rows.extend(
         devices
@@ -71,14 +74,14 @@ pub fn candidates(hosts: &[Host], devices: Option<&[Device]>, raw: &str) -> Vec<
                 source: Source::Tailnet,
             }),
     );
-    rows[configured_rows..].sort_by_key(|row| (!row.online, rank(&row.name)));
+    rows[configured_rows..].sort_by_cached_key(|row| (!row.online, rank(&row.name)));
     let configured = rows
         .iter()
         .any(|r| r.source == Source::Config && r.destination == query);
     if !raw.is_empty() && !configured {
         rows.push(Candidate {
             name: raw.to_owned(),
-            address: "Connect to this address".to_owned(),
+            address: "SFTP".to_owned(),
             destination: raw.to_owned(),
             online: true,
             source: Source::Typed,
@@ -96,6 +99,19 @@ pub fn with_places(
 ) -> Vec<Candidate> {
     let needle = raw.trim().to_lowercase();
     let mut list = Vec::new();
+    for site in &book.sites {
+        if site.name.to_lowercase().contains(&needle)
+            || site.address.to_lowercase().contains(&needle)
+        {
+            list.push(Candidate {
+                name: site.name.clone(),
+                address: site.address.clone(),
+                destination: site.address.clone(),
+                online: true,
+                source: Source::Site,
+            });
+        }
+    }
     for (saved, places) in [(true, &book.pairs), (false, &book.recent)] {
         for (index, pair) in places.iter().enumerate() {
             if !saved && book.pairs.iter().any(|p| p.same(pair)) {
@@ -114,7 +130,7 @@ pub fn with_places(
             }
             list.push(Candidate {
                 name: pair.name.clone(),
-                address: pair.label(),
+                address: format!("{} on {}", pair.remote, pair.host),
                 destination: pair.label(),
                 online: true,
                 source: if saved {
@@ -152,7 +168,7 @@ pub fn default_cursor(rows: &[Candidate], raw: &str) -> Option<usize> {
     }
 }
 
-/// What to hand OpenSSH for the highlighted row. A login typed before the `@` is kept,
+/// The address to open for the highlighted row. A login typed before the `@` is kept,
 /// so `alex@stu` on the row for studio connects as alex.
 pub fn resolve(rows: &[Candidate], cursor: Option<usize>, raw: &str) -> Option<String> {
     let raw = raw.trim();
@@ -163,7 +179,7 @@ pub fn resolve(rows: &[Candidate], cursor: Option<usize>, raw: &str) -> Option<S
         return None;
     }
     Some(match row.source {
-        Source::Typed => row.destination.clone(),
+        Source::Typed | Source::Site => row.destination.clone(),
         _ => format!("{}{}", split_login(raw).0, row.destination),
     })
 }
@@ -250,6 +266,7 @@ mod tests {
             hostname: None,
             port: None,
             user: None,
+            ..Default::default()
         }];
         let rows = candidates(&hosts, None, "studio");
         assert_eq!(rows.len(), 1);

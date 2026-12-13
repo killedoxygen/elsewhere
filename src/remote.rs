@@ -1,113 +1,268 @@
+//! Session ownership and SFTP tuning are shared by both SSH transports.
+pub mod channels;
+pub mod native;
+mod openssh;
+pub mod storage;
+pub mod vault;
+use crate::destination::service::{Address, Protocol};
+enum Backend {
+    Sftp(SftpSession),
+    Storage(Box<storage::Storage>),
+}
 use crate::hosts::Destination;
-use anyhow::{Context, Result, bail};
+use anyhow::Result;
 use russh_sftp::client::{Config, SftpSession};
-use std::process::Stdio;
 use std::time::Duration;
-use tokio::io::AsyncReadExt;
-use tokio::process::Command;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 pub struct Remote {
-    pub sftp: SftpSession,
-    // Dropping the last session reference wakes the process owner.
-    _shutdown: oneshot::Sender<()>,
+    pub channels: Option<channels::Channels>,
+    backend: Backend,
+    pub account: Option<String>,
+    pending: std::sync::Mutex<Option<vault::Pending>>,
+    /// Only the built-in SSH handshake exposes the verified server key.
+    pub fingerprint: Option<String>,
+    round_trip: std::sync::OnceLock<Duration>,
+    pub large_files: tokio::sync::Semaphore,
+    /// Bound traversal and speculative metadata across concurrent folder jobs.
+    pub folder_lookups: tokio::sync::Semaphore,
+    pub folder_files: tokio::sync::Semaphore,
+    // Dropping the last reference wakes the transport owner.
+    shutdown: watch::Sender<bool>,
 }
 
 impl Remote {
+    /// Time the home lookup already needed for browsing. Authentication
+    /// and interactive prompts must not count toward network latency.
+    pub async fn home(&self) -> Result<String> {
+        let start = std::time::Instant::now();
+        let path = match &self.backend {
+            Backend::Sftp(s) => s.canonicalize(".").await?,
+            Backend::Storage(s) => s.home.clone(),
+        };
+        let _ = self.round_trip.set(start.elapsed());
+        Ok(path)
+    }
+
+    pub fn sftp(&self) -> Result<&SftpSession> {
+        match &self.backend {
+            Backend::Sftp(s) => Ok(s),
+            _ => anyhow::bail!("This operation requires SFTP."),
+        }
+    }
+
+    pub fn storage(&self) -> Option<&storage::Storage> {
+        match &self.backend {
+            Backend::Storage(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    pub async fn confirm_login(&self) -> Result<()> {
+        let pending = self.pending.lock().unwrap().take();
+        if let Some(save) = pending {
+            save.commit().await?
+        }
+        Ok(())
+    }
+
+    pub fn latency(&self) -> Duration {
+        self.round_trip.get().copied().unwrap_or_default()
+    }
+
+    pub fn transport(&self) -> Transport {
+        if let Some(s) = self.storage() {
+            Transport::Storage(s.protocol)
+        } else if self.fingerprint.is_some() {
+            Transport::BuiltIn
+        } else {
+            Transport::OpenSsh
+        }
+    }
+
     pub fn closed(&self) -> bool {
-        self._shutdown.is_closed()
+        *self.shutdown.borrow() || self.shutdown.is_closed()
     }
 
-    pub async fn connect(target: &str) -> Result<(Self, oneshot::Receiver<()>)> {
-        let (prefix, target) = crate::destination::wsl::split(target)?;
-        let target = Destination::parse(target)?;
-        let mut ssh = crate::destination::wsl::command(prefix)?;
-        ssh.args([
-            "-T",
-            "-oClearAllForwardings=yes",
-            "-oRemoteCommand=none",
-            "-oForwardAgent=no",
-            "-oServerAliveInterval=15",
-            "-oServerAliveCountMax=2",
-        ]);
-        if let Some(port) = target.port {
-            ssh.arg("-p").arg(port.to_string());
+    /// Stop this transport and notify users of the disconnected session.
+    pub fn abort(&self) {
+        if let Some(pool) = &self.channels {
+            pool.shutdown();
         }
-        ssh.args(["-s", "--", &target.host, "sftp"]);
-        // Reserve stdin/stdout exclusively for SFTP. Honor a configured prompt
-        // helper, otherwise let this executable answer OpenSSH's askpass calls.
-        if std::env::var_os("SSH_ASKPASS").is_none() {
-            ssh.env("SSH_ASKPASS", std::env::current_exe()?)
-                .env("ELSEWHERE_ASKPASS", "1");
-        }
-        if std::env::var_os("SSH_ASKPASS_REQUIRE").is_none() {
-            ssh.env("SSH_ASKPASS_REQUIRE", "force");
-        }
-        #[cfg(windows)]
-        ssh.creation_flags(0x08000000); // CREATE_NO_WINDOW
-        Self::start(ssh).await
+        self.shutdown.send_replace(true);
     }
 
-    pub(crate) async fn start(mut command: Command) -> Result<(Self, oneshot::Receiver<()>)> {
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .context("Could not start OpenSSH. Check that ssh is installed and on PATH")?;
-        let stream = tokio::io::join(child.stdout.take().unwrap(), child.stdin.take().unwrap());
-        let mut stderr = child.stderr.take().unwrap();
-        let errors = tokio::spawn(async move {
-            let mut last = Vec::new();
-            let mut buf = [0; 4096];
-            while let Ok(n) = stderr.read(&mut buf).await {
-                if n == 0 {
-                    break;
-                }
-                last.extend_from_slice(&buf[..n]);
-                if last.len() > 8192 {
-                    last.drain(..last.len() - 8192);
-                }
-            }
-            String::from_utf8_lossy(&last).trim().to_owned()
-        });
-        let config = Config {
-            request_timeout_secs: 120,
-            ..Default::default()
-        };
-        let session = tokio::select! {
-            result = SftpSession::new_with_config(stream, config) => result.context("SFTP handshake failed"),
-            _ = child.wait() => Err(anyhow::anyhow!("SSH closed the connection")),
-        };
-        let sftp = match session {
-            Ok(session) => session,
-            Err(err) => {
-                let _ = child.start_kill();
-                if let Ok(Ok(message)) =
-                    tokio::time::timeout(Duration::from_millis(300), errors).await
-                    && !message.is_empty()
-                {
-                    bail!("{message}");
-                }
-                return Err(err);
-            }
-        };
+    fn session(sftp: SftpSession, fingerprint: Option<String>) -> (Self, watch::Receiver<bool>) {
         sftp.set_timeout(30);
-        let (shutdown, stop) = oneshot::channel();
-        let (notify, exited) = oneshot::channel();
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = stop => { let _ = child.kill().await; }
-                _ = child.wait() => { let _ = notify.send(()); }
-            }
-        });
-        Ok((
+        Self::with_backend(Backend::Sftp(sftp), fingerprint)
+    }
+
+    fn with_backend(
+        backend: Backend,
+        fingerprint: Option<String>,
+    ) -> (Self, watch::Receiver<bool>) {
+        let (shutdown, stop) = watch::channel(false);
+        (
             Self {
-                sftp,
-                _shutdown: shutdown,
+                fingerprint,
+                backend,
+                account: None,
+                pending: Default::default(),
+                round_trip: Default::default(),
+                large_files: tokio::sync::Semaphore::new(4),
+                folder_lookups: tokio::sync::Semaphore::new(crate::transfer::PARALLEL_FILES),
+                folder_files: tokio::sync::Semaphore::new(crate::transfer::MAX_PENDING_FILES),
+                channels: None,
+                shutdown,
             },
-            exited,
-        ))
+            stop,
+        )
+    }
+}
+
+fn sftp_config() -> Config {
+    Config {
+        request_timeout_secs: 120,
+        // Keep several MiB in flight on a high-latency connection. Leave
+        // room for framing so a 128 KiB buffer fits in one WRITE when the
+        // server permits it. The client also enforces negotiated limits.
+        max_write_packet_len: 128 * 1024 + 256,
+        max_concurrent_writes: 64,
+        max_concurrent_reads: 32,
+        ..Default::default()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Transport {
+    BuiltIn,
+    OpenSsh,
+    Storage(Protocol),
+}
+
+impl Transport {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::BuiltIn => "Built-in SSH",
+            Self::OpenSsh => "System OpenSSH",
+            Self::Storage(p) => p.label(),
+        }
+    }
+
+    pub fn choose(address: &str, system: bool, aliases: &[crate::hosts::Host]) -> Self {
+        if let Some(p) = Protocol::from_address(address) {
+            return Self::Storage(p);
+        }
+        if system || address.starts_with("wsl://") {
+            return Self::OpenSsh;
+        }
+        if let Ok(target) = Destination::parse(address)
+            && let Some(alias) = alias_for(&target, aliases)
+            && alias.resolve(&target).is_none()
+        {
+            return Self::OpenSsh;
+        }
+        Self::BuiltIn
+    }
+}
+
+fn alias_for<'a>(
+    target: &Destination,
+    aliases: &'a [crate::hosts::Host],
+) -> Option<&'a crate::hosts::Host> {
+    let name = target.host.rsplit('@').next()?;
+    aliases.iter().find(|h| h.alias.eq_ignore_ascii_case(name))
+}
+
+impl Remote {
+    /// Select a transport once, before dialing. Never change identity policy
+    /// after a failed connection. CLI startup can precede picker discovery.
+    pub async fn open(
+        address: &str,
+        system: bool,
+        ui: native::Prompt,
+    ) -> Result<(Self, oneshot::Receiver<()>)> {
+        Self::open_with_policy(address, system, ui, true).await
+    }
+
+    pub async fn open_native(
+        address: &str,
+        ui: native::Prompt,
+    ) -> Result<(Self, oneshot::Receiver<()>)> {
+        Self::open_with_policy(address, false, ui, false).await
+    }
+
+    async fn open_with_policy(
+        address: &str,
+        system: bool,
+        ui: native::Prompt,
+        allow_system: bool,
+    ) -> Result<(Self, oneshot::Receiver<()>)> {
+        let aliases = if Protocol::from_address(address).is_some() || system {
+            Vec::new()
+        } else {
+            tokio::task::spawn_blocking(crate::hosts::discover).await?
+        };
+        match Transport::choose(address, system, &aliases) {
+            Transport::BuiltIn => {
+                let target = Destination::parse(address)?;
+                let target = alias_for(&target, &aliases)
+                    .and_then(|alias| alias.resolve(&target))
+                    .unwrap_or(target);
+                native::connect(target, ui).await
+            }
+            Transport::Storage(_) => {
+                let a = Address::parse(address)?;
+                let (storage, pending) = storage::Storage::connect(&a, ui).await?;
+                let (mut session, mut stop) =
+                    Self::with_backend(Backend::Storage(Box::new(storage)), None);
+                if !a.cleartext && !a.user.is_empty() {
+                    session.account = Some(a.session)
+                }
+                session.pending = std::sync::Mutex::new(pending);
+                let (notify, exit) = oneshot::channel();
+                tokio::spawn(async move {
+                    let _ = stop.changed().await;
+                    let _ = notify.send(());
+                });
+                Ok((session, exit))
+            }
+            Transport::OpenSsh if allow_system => Self::connect(address).await,
+            Transport::OpenSsh => anyhow::bail!(
+                "This route needs system OpenSSH. Use a direct address for unattended transfers."
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn direct_connections_do_not_require_an_executable() {
+        let aliases = [crate::hosts::Host {
+            alias: "studio".into(),
+            ..Default::default()
+        }];
+        assert_eq!(
+            Transport::choose("example.test", false, &aliases),
+            Transport::BuiltIn
+        );
+        assert_eq!(
+            Transport::choose("::1", false, &aliases),
+            Transport::BuiltIn
+        );
+        assert_eq!(
+            Transport::choose("alice@Studio:2200", false, &aliases),
+            Transport::OpenSsh
+        );
+        assert_eq!(
+            Transport::choose("wsl://Distro/studio", false, &[]),
+            Transport::OpenSsh
+        );
+        assert_eq!(
+            Transport::choose("example.test", true, &[]),
+            Transport::OpenSsh
+        );
     }
 }

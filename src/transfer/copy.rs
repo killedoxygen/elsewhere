@@ -1,4 +1,4 @@
-use super::{Conflict, Engine, Node, Policy, Pool, Progress, Stamp, Transfer};
+use super::{Conflict, Node, Policy, Pool, Progress, Stamp, Transfer};
 use crate::files::Kind;
 use anyhow::{Result, bail, ensure};
 use sha2::{Digest, Sha256};
@@ -13,22 +13,29 @@ impl Transfer {
             .child(&format!(".elsewhere-{:016x}-{hash:016x}.part", self.id))
     }
 
-    pub(super) async fn copy(
+    pub(super) async fn copy_with_slot(
         &self,
-        engine: &Engine,
+        pool: &Pool,
         progress: &Progress,
         source: Stamp,
+        slot: super::slots::Slot<'_>,
+        existing: Option<Stamp>,
     ) -> Result<()> {
-        let _slot = engine.slots.acquire().await?;
         progress.check()?;
-        let pool = &engine.pool;
-        let existing = self.to.stamp(pool).await?;
         if let Some(old) = &existing {
             let conflict = || Conflict {
                 current: None,
                 existing: old.clone(),
                 incoming: source.clone(),
             };
+            // A successful rename may have lost its reply. Never issue a
+            // second replacement just because the prior transfer timed out.
+            if self.resume && self.publish_pending && self.partial()?.stamp(pool).await?.is_none() {
+                if self.already_published(pool, &source, old, progress).await? {
+                    return Ok(());
+                }
+                return Err(conflict().into());
+            }
             match self.policy {
                 Policy::SkipExisting => {
                     progress.skipped.fetch_add(1, Relaxed);
@@ -41,14 +48,10 @@ impl Transfer {
                         return Err(conflict().into());
                     }
                 }
-                Policy::Continue if old.kind == Kind::File && old.size == source.size => {
-                    let (a, b) = tokio::try_join!(self.from.digest(pool), self.to.digest(pool))?;
-                    if a == b {
-                        progress.reused.fetch_add(old.size, Relaxed);
-                        progress.bytes.fetch_add(old.size, Relaxed);
-                        return Ok(());
-                    }
-                    return Err(conflict().into());
+                Policy::Continue
+                    if self.already_published(pool, &source, old, progress).await? =>
+                {
+                    return Ok(());
                 }
                 _ => return Err(conflict().into()),
             }
@@ -57,32 +60,78 @@ impl Transfer {
         let mut owned = false;
         let mut filled = false;
         let result = async {
-            let mut reader = self.from.reader(pool).await?;
-            let offset = if self.resume {
-                temp.resume_offset(pool, &mut reader, progress).await?
+            let mode = existing.as_ref().and_then(|m| m.mode);
+            let (size, saved) = self
+                .stage(
+                    pool,
+                    progress,
+                    &temp,
+                    super::stage::Staging {
+                        size: source.size,
+                        mode,
+                        offset: None,
+                    },
+                    &mut owned,
+                    slot.lane(),
+                )
+                .await
+                .inspect_err(|error| {
+                    if slot.lane().is_some_and(|lane| lane.failed(error)) {
+                        progress
+                            .channel_failure
+                            .get_or_init(Default::default)
+                            .store(true, Relaxed);
+                    }
+                })?;
+            filled = true;
+            // Let the next file start while the server verifies and
+            // publishes this one. Guarded copies may still need readers.
+            let verify = progress.verify.load(Relaxed);
+            let held = (verify
+                || self
+                    .guard
+                    .as_ref()
+                    .is_some_and(super::Guard::needs_readback))
+            .then_some(slot);
+            progress.check()?;
+            // A successful write only accounts for bytes the client submitted.
+            // Verify the closed file before letting it replace a user's copy.
+            let (current, written) = match saved {
+                Some(stamp) => (self.from.file(pool).await?, stamp),
+                None => tokio::try_join!(self.from.file(pool), temp.file(pool))?,
+            };
+            ensure!(
+                size == source.size && current == source,
+                "Source changed during transfer. Retry to copy the new version."
+            );
+            ensure!(
+                written.kind == Kind::File && written.size == size,
+                "The saved file has an unexpected length. The destination was left untouched."
+            );
+            let verified = if verify {
+                Some(
+                    progress
+                        .verify_copy(
+                            &self.from,
+                            &temp,
+                            pool,
+                            &source,
+                            &written,
+                            held.as_ref().and_then(|s| s.lane()),
+                        )
+                        .await?,
+                )
             } else {
                 None
             };
-            let size = temp
-                .fill(
-                    pool,
-                    &mut reader,
-                    offset,
-                    progress,
-                    existing.as_ref().and_then(|m| m.mode),
-                    &mut owned,
-                )
-                .await?;
-            filled = true;
-            progress.check()?;
-            ensure!(
-                size == source.size && self.from.file(pool).await? == source,
-                "Source changed during transfer. Retry to copy the new version."
-            );
             if let Some(guard) = &self.guard {
                 if let Some(hash) = guard.source {
+                    let actual = match verified {
+                        Some(h) => h,
+                        None => temp.digest(pool).await?,
+                    };
                     ensure!(
-                        temp.digest(pool).await? == hash,
+                        actual == hash,
                         "The source has changed since review. Compare again."
                     );
                 }
@@ -109,7 +158,14 @@ impl Transfer {
                 );
             }
             progress.check()?;
-            temp.publish(&self.to, pool, existing.is_some()).await
+            if self.upload() && self.kind == Kind::File {
+                progress.publishing.store(true, Relaxed);
+            }
+            temp.publish(&self.to, pool, existing.is_some()).await?;
+            if let Some(hash) = verified {
+                progress.record_verified(hash);
+            }
+            Ok(())
         }
         .await;
         if result.is_err()
@@ -136,6 +192,9 @@ impl Node {
                 }
             }
             (Self::Remote(_, temp), Self::Remote(_, dest)) => {
+                if let Some(provider) = self.storage(pool) {
+                    return provider.rename(temp, dest, replace).await;
+                }
                 let fs = self.fs(pool)?;
                 if replace {
                     ensure!(

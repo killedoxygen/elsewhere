@@ -1,4 +1,6 @@
 mod batch;
+mod conflicts;
+pub use conflicts::{Answer, copy_name};
 mod scheduler;
 use super::*;
 pub use batch::Batch;
@@ -47,17 +49,28 @@ impl App {
         self.send_to(entries, self.node(Side::Remote));
     }
     pub(super) fn add_tasks(&mut self, tasks: Vec<Transfer>) {
-        self.jobs.extend(tasks.into_iter().map(Job::new));
+        self.jobs.extend(tasks.into_iter().map(|task| {
+            let mut job = Job::new(task);
+            job.route = job.task.route(&self.pool);
+            job
+        }));
         self.start_next();
         self.save_jobs();
     }
     pub fn cancel(&mut self, index: usize) {
-        let Some(job) = self.jobs.get_mut(index) else {
+        self.cancel_job(index);
+        self.save_jobs();
+    }
+
+    fn cancel_job(&mut self, index: usize) {
+        let Some(mut change) = self.jobs.edit(index) else {
             return;
         };
+        let job = &mut *change;
         job.progress.cancel.store(true, Relaxed);
         if !matches!(job.status, Status::Running) {
             if job.task.resume
+                && job.same_route(&self.pool)
                 && let Ok(temp) = job.task.partial()
             {
                 let pool = self.pool.clone();
@@ -67,23 +80,26 @@ impl App {
             }
             job.task.resume = false;
             job.status = Status::Canceled;
+            drop(change);
             self.uploaded_edit(index);
-            self.save_jobs();
         }
     }
     pub fn pause(&mut self, index: usize) {
-        let Some(job) = self.jobs.get_mut(index) else {
+        let Some(mut change) = self.jobs.edit(index) else {
             return;
         };
+        let job = &mut *change;
         match job.status {
             Status::Waiting => job.status = Status::Paused,
             Status::Running => job.progress.pause.store(true, Relaxed),
             _ => return,
         }
+        drop(change);
         self.save_jobs();
     }
     pub(super) fn pause_waiting(&mut self, host: &str) {
-        for job in &mut self.jobs {
+        for i in self.jobs.group(Group::Active).iter().collect::<Vec<_>>() {
+            let mut job = self.jobs.edit(i).unwrap();
             if matches!(job.status, Status::Waiting) && job.task.hosts().any(|h| h == host) {
                 job.status = Status::Paused;
             }
@@ -91,14 +107,22 @@ impl App {
         self.save_jobs();
     }
     pub fn retry(&mut self, index: usize, restart: bool) {
-        let Some(job) = self.jobs.get_mut(index) else {
+        self.requeue(index, restart);
+        self.start_next();
+        self.save_jobs();
+    }
+
+    fn requeue(&mut self, index: usize, restart: bool) {
+        let Some(mut change) = self.jobs.edit(index) else {
             return;
         };
+        let job = &mut *change;
         if job.pending() {
             return;
         }
         if restart {
             if job.task.resume
+                && job.same_route(&self.pool)
                 && let Ok(temp) = job.task.partial()
             {
                 let pool = self.pool.clone();
@@ -107,6 +131,9 @@ impl App {
                 });
             }
             job.task.id = fastrand::u64(..);
+            job.task.confirmed = None;
+            job.task.publish_pending = false;
+            job.task.interrupted_source = None;
             job.task.resume = false;
         }
         if let Some(session) = job.edit.and_then(|id| self.edits.get_mut(&id)) {
@@ -124,77 +151,132 @@ impl App {
             .filter(|h| !self.pool.contains_key(*h) && !self.attempts.contains_key(*h))
             .map(str::to_string)
             .collect();
+        drop(change);
         for host in missing {
             self.reopen(&host, self.connection.is_none() && !self.connecting());
         }
+    }
+    pub fn resolve(&mut self, index: usize, policy: Policy, name: Option<String>) {
+        self.answer(index, policy, name);
         self.start_next();
         self.save_jobs();
     }
-    pub fn resolve(&mut self, index: usize, policy: Policy, name: Option<String>) {
-        let Some(job) = self.jobs.get_mut(index) else {
+
+    fn answer(&mut self, index: usize, policy: Policy, name: Option<String>) {
+        let Some(mut change) = self.jobs.edit(index) else {
+            return;
+        };
+        let job = &mut *change;
+        let Status::Conflict(info) = &job.status else {
             return;
         };
         if let Some(name) = name {
             match job.task.to.parent().child(&name) {
                 Ok(to) => job.task.to = to,
                 Err(err) => {
+                    drop(change);
                     self.notice(err.to_string());
                     return;
                 }
             }
         }
-        let Status::Conflict(info) = &job.status else {
-            return;
-        };
         job.task.resolve(info, policy);
-        self.retry(index, false);
+        drop(change);
+        self.requeue(index, false);
     }
 
-    pub(super) fn finished(&mut self, id: u64, result: Result<()>) {
-        let Some(index) = self.jobs.iter().position(|j| j.task.id == id) else {
+    pub(super) fn finished(
+        &mut self,
+        index: usize,
+        id: u64,
+        result: Result<()>,
+        interrupted: bool,
+    ) {
+        // Clearing history or closing an edit can shift a live job's row.
+        let index = if self.jobs.get(index).is_some_and(|job| job.task.id == id) {
+            index
+        } else if let Some((moved, _)) = self.jobs.find(id) {
+            moved
+        } else {
             return;
         };
-        let job = &mut self.jobs[index];
+        let mut change = self.jobs.edit(index).unwrap();
+        let job = &mut *change;
         let destination = job.task.to.parent();
         let root = job.task.root.clone();
-        if let Some((kind, _)) = job.progress.source.get() {
-            job.task.kind = *kind;
+        job.checkpoint();
+        if let Some(start) = job.started.take() {
+            job.elapsed_ms = job
+                .elapsed_ms
+                .saturating_add(start.elapsed().as_millis() as u64);
+        }
+        if job.task.kind == Kind::File
+            && !job.progress.cancel.load(Relaxed)
+            && result.as_ref().is_err_and(|e| !e.is::<Conflict>())
+        {
+            job.task.resume = true;
         }
         let disconnected = job.task.hosts().any(|h| !self.pool.contains_key(h));
-        job.transferred = job.progress.bytes.load(Relaxed);
-        job.skipped = job.progress.skipped.load(Relaxed);
         job.status = match result {
-            Ok(()) => Status::Done,
-            Err(_) if job.progress.cancel.load(Relaxed) => Status::Canceled,
-            Err(_) if job.progress.pause.load(Relaxed) => {
-                job.task.resume = true;
-                Status::Paused
+            Ok(()) => {
+                job.route = None;
+                job.task.resume = false;
+                job.task.publish_pending = false;
+                job.task.interrupted_source = None;
+                job.task.confirmed = None;
+                Status::Done
             }
-            Err(e) if disconnected => {
-                job.task.resume = true;
-                job.progress = Arc::default();
-                if job.task.hosts().any(|h| self.retries.contains_key(h)) {
-                    Status::Waiting
+            Err(_) if job.progress.cancel.load(Relaxed) => Status::Canceled,
+            Err(e) if e.is::<crate::transfer::RestartRequired>() && job.task.kind == Kind::File => {
+                job.restart_required = true;
+                Status::Failed(format!("{e:#}"))
+            }
+            Err(_) if job.progress.pause.load(Relaxed) => Status::Paused,
+            Err(e)
+                if (interrupted || disconnected || job.progress.lost_channel())
+                    && !e.is::<Conflict>() =>
+            {
+                let recoverable = job.task.hosts().all(|h| {
+                    self.pool.contains_key(h)
+                        || self.retries.contains_key(h)
+                        || self.attempts.contains_key(h)
+                });
+                if recoverable {
+                    job.interrupted(&e)
                 } else {
-                    Status::Failed(e.to_string())
+                    Status::Failed(format!("{e:#}"))
                 }
             }
             Err(e) => {
-                self.view.transfers = true;
+                // A compact queue floats over the file rows. Leave the answer visible.
+                if self.view.has_sidebar()
+                    && (job.edit.is_some() || !matches!(self.comparison, Comparison::Closed))
+                {
+                    self.view.transfers = true;
+                }
                 if let Some(conflict) = e.downcast_ref::<Conflict>() {
                     Status::Conflict(conflict.clone())
                 } else {
-                    job.task.resume = true;
                     Status::Failed(format!("{e:#}"))
                 }
             }
         };
+        let landed = matches!(job.status, Status::Done).then(|| job.task.to.name().to_owned());
+        let changed = landed.is_some() || job.task.kind == Kind::Folder || root.is_some();
+        drop(change);
         self.uploaded_edit(index);
-        self.start_next();
+        if !changed {
+            return;
+        }
         for side in [Side::Local, Side::Remote] {
             let folder = self.node(side);
+            if folder == destination
+                && let Some(name) = &landed
+            {
+                self.view.arrived(side, name);
+            }
             if folder == destination || root.as_ref() == Some(&folder) {
-                self.mark_changed(side);
+                self.changed[side as usize] = true;
             }
         }
     }

@@ -20,19 +20,21 @@ impl Transfer {
             current = parent;
         }
         for folder in missing.iter().rev() {
-            if folder.stamp(pool).await?.is_none() {
-                let result = folder.create_dir(pool).await;
-                if let Err(e) = result
-                    && folder.stamp(pool).await?.is_none()
-                {
-                    return Err(e);
+            let stamp = match folder.stamp(pool).await? {
+                Some(stamp) => stamp,
+                None => {
+                    let result = folder.create_dir(pool).await;
+                    match folder.stamp(pool).await? {
+                        Some(stamp) => stamp,
+                        None => {
+                            result?;
+                            anyhow::bail!("Folder disappeared: {}", folder.label());
+                        }
+                    }
                 }
-            }
+            };
             ensure!(
-                folder
-                    .stamp(pool)
-                    .await?
-                    .is_some_and(|s| s.kind == Kind::Folder),
+                stamp.kind == Kind::Folder,
                 "Not a directory: {}",
                 folder.label()
             );

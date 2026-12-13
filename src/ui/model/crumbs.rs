@@ -6,20 +6,21 @@ pub struct Crumb {
     pub location: Location,
 }
 
-/// Steps from `home` (shown as `~`) or the root down to `path`.
+/// Steps from `home` or the root down to `path`.
 pub fn trail(path: &Location, home: &Location) -> Vec<Crumb> {
     let mut steps = Vec::new();
     let mut next = Some(path.clone());
     while let Some(location) = next {
         let name = if &location == home {
-            "~".to_owned()
+            "Home".to_owned()
         } else {
             match &location {
+                Location::Local(p) if p == std::path::Path::new("/") => "Root".to_owned(),
                 Location::Local(p) => p
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_else(|| p.display().to_string()),
-                Location::Remote(p) if p == "/" => p.clone(),
+                Location::Remote(p) if p == "/" => "Root".to_owned(),
                 Location::Remote(p) => p.rsplit('/').next().unwrap_or(p).to_owned(),
             }
         };
@@ -47,8 +48,8 @@ mod tests {
                 .map(|c| c.name)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(names("/home/demo/sites/atlas"), ["~", "sites", "atlas"]);
-        assert_eq!(names("/var/www"), ["/", "var", "www"]);
-        assert_eq!(names("/home/demo"), ["~"]);
+        assert_eq!(names("/home/demo/sites/atlas"), ["Home", "sites", "atlas"]);
+        assert_eq!(names("/var/www"), ["Root", "var", "www"]);
+        assert_eq!(names("/home/demo"), ["Home"]);
     }
 }

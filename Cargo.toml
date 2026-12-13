@@ -2,30 +2,55 @@
 name = "elsewhere"
 version = "0.0.1-dev"
 edition = "2024"
-rust-version = "1.95"
-description = "A native SFTP file manager for your existing SSH setup"
+rust-version = "1.100"
+description = "Native two-pane file manager with built-in SFTP"
 publish = false
 
 [dependencies]
 anyhow = "1"
 arboard = { version = "3.7", default-features = false }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
-percent-encoding = "2"
-sha2 = "0.10"
+async-channel = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4.6", features = ["derive"] }
 dirs = "6"
 dunce = "1"
-eframe = { version = "0.38", default-features = false, features = ["clipboard", "default_fonts", "glow", "system_fonts", "wayland", "x11"] }
 fastrand = "2"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 glob = "0.3"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["x11", "wayland", "font-kit", "runtime_shaders"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+keyring = "4.2"
+notify = "8.2"
 open = "5"
+opendal = {version = "0.60", default-features = false, features = ["http-transport-reqwest-rustls", "executors-tokio", "services-s3", "reqsign-rustcrypto"] }
+reqwest = {version = "0.13", default-features = false, features = ["rustls", "stream"] }
+roxmltree = "0.21"
+rustls-platform-verifier = "0.7"
+suppaftp = {version = "13.1", default-features = false, features = ["tokio-rustls-aws-lc-rs"] }
+url = "2"
+percent-encoding = "2"
 renamore = "0.3"
+ring = "0.17"
+russh = { version = "0.66.1", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption"] }
 russh-sftp = "4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 shlex = "1"
 tempfile = "3"
-tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["io", "compat"] }
+unicode-segmentation = "1"
+whoami = "2"
+zeroize = "1"
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31", features = ["fs"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Load Fontconfig at runtime so Linux builds can use the installed desktop libraries.
+zed-font-kit = { version = "0.3.0", features = ["source-fontconfig-dlopen"] }
 
 [build-dependencies]
 embed-resource = "3"

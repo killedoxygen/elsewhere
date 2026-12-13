@@ -1,14 +1,15 @@
 Name: elsewhere
 Version: %{app_version}
 Release: 1
-Summary: Two-pane SFTP file manager for OpenSSH
+Summary: Two-pane file manager with built-in SFTP
 License: NOASSERTION
 URL: https://github.com/killedoxygen/elsewhere
-Requires: openssh-clients, libxkbcommon-x11, libX11, libXcursor, libXi, libXrandr
-Requires: libglvnd-glx, libglvnd-egl, wayland-libs, xdg-utils
+Suggests: openssh-clients
+Requires: libxkbcommon-x11, libX11, libXcursor, libXi, libXrandr
+Requires: fontconfig, vulkan-loader, libglvnd-glx, libglvnd-egl, wayland-libs, xdg-utils
 
 %description
-Browse local and remote folders using your existing OpenSSH configuration.
+Browse local and remote folders using built-in SSH or your OpenSSH configuration.
 
 %install
 mkdir -p "%{buildroot}"

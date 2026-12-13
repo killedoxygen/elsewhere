@@ -1,137 +1,120 @@
-//! An OpenSSH askpass helper. Runs only as a separate child of ssh, never
-//! routes prompt replies through the main window, preferences, or logs.
-use eframe::egui::{self, Button, Key, RichText, vec2};
+//! OpenSSH invokes this window in a separate process. Only an explicit
+//! acceptance writes a reply to the pipe. Closing the window cancels it.
+use crate::ui::{self, input::Input, theme::Palette, widgets::*};
+use gpui::{prelude::*, *};
 use std::io::Write;
 
 struct Prompt {
-    prompt: String,
+    question: String,
     confirm: bool,
-    answer: String,
-    focus: bool,
-    icon: egui::TextureHandle,
+    input: Entity<Input>,
+    focus: FocusHandle,
 }
-
-impl eframe::App for Prompt {
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
-        let mut accept = false;
-        let mut cancel = ui.input(|i| i.key_pressed(Key::Escape));
-        egui::Frame::NONE
-            .inner_margin(16)
-            .fill(ui.visuals().window_fill)
-            .show(ui, |ui| {
-                ui.set_min_size(ui.available_size());
-                ui.spacing_mut().item_spacing.y = 10.0;
-                let heading = if self.confirm {
+impl Prompt {
+    fn accept(&self, cx: &App) -> ! {
+        let answer = if self.confirm {
+            "yes"
+        } else {
+            self.input.read(cx).value.as_str()
+        };
+        let mut out = std::io::stdout().lock();
+        let written = writeln!(out, "{answer}").and_then(|_| out.flush());
+        std::process::exit(if written.is_ok() { 0 } else { 1 })
+    }
+}
+impl Render for Prompt {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::of(ui::system_dark(w));
+        if self.input.read(cx).palette.ink != p.ink {
+            self.input.update(cx, |input, cx| {
+                input.palette = p;
+                cx.notify();
+            });
+        }
+        base(p)
+            .track_focus(&self.focus)
+            .p(px(16.))
+            .gap(px(8.))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.prefer_character_input || this.input.read(cx).composing() {
+                    return;
+                }
+                match event.keystroke.key.as_str() {
+                    "escape" => std::process::exit(1),
+                    "enter" if !this.confirm => this.accept(cx),
+                    _ => {}
+                }
+            }))
+            .child(
+                label(if self.confirm {
                     "Confirm SSH connection"
                 } else {
                     "SSH authentication"
-                };
-                ui.horizontal(|ui| {
-                    ui.image((self.icon.id(), vec2(24., 24.)));
-                    ui.label(RichText::new(heading).strong().size(15.));
-                });
-                let reserved = if self.confirm { 42. } else { 86. };
-                egui::ScrollArea::vertical()
-                    .max_height((ui.available_height() - reserved).max(28.))
-                    .show(ui, |ui| {
-                        ui.label(&self.prompt);
-                    });
-                if !self.confirm {
-                    let response = ui.add(
-                        egui::TextEdit::singleline(&mut self.answer)
-                            .password(true)
-                            .desired_width(f32::INFINITY)
-                            .margin(8),
-                    );
-                    if self.focus {
-                        response.request_focus();
-                        self.focus = false;
-                    }
-                    accept = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                }
-                ui.add_space((ui.available_height() - 32.).max(0.));
-                let fill = ui.visuals().text_color();
-                let stroke = ui.visuals().window_stroke;
-                let bg = ui.visuals().window_fill;
-                let submit = if self.confirm { "Confirm" } else { "Continue" };
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                    accept |= ui
-                        .add_sized(
-                            [98., 32.],
-                            Button::new(RichText::new(submit).color(bg))
-                                .fill(fill)
-                                .stroke(egui::Stroke::NONE)
-                                .corner_radius(8),
-                        )
-                        .clicked();
-                    cancel |= ui
-                        .add_sized(
-                            [90., 32.],
-                            Button::new("Cancel")
-                                .fill(bg)
-                                .stroke(stroke)
-                                .corner_radius(8),
-                        )
-                        .clicked();
-                });
-            });
-        if cancel {
-            std::process::exit(1);
-        }
-        if accept {
-            let reply = if self.confirm {
-                "yes"
-            } else {
-                self.answer.as_str()
-            };
-            let mut out = std::io::stdout().lock();
-            let written = writeln!(out, "{reply}").and_then(|_| out.flush());
-            std::process::exit(if written.is_ok() { 0 } else { 1 });
-        }
+                })
+                .font_weight(STRONG)
+                .text_size(px(15.)),
+            )
+            .child(
+                div()
+                    .id("question")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .child(self.question.clone()),
+            )
+            .when(!self.confirm, |s| {
+                s.child(field(p).child(self.input.clone()))
+            })
+            .child(
+                row()
+                    .justify_end()
+                    .gap(px(6.))
+                    .child(
+                        button("Cancel", p)
+                            .id("cancel")
+                            .cursor_pointer()
+                            .on_click(|_, _, _| std::process::exit(1)),
+                    )
+                    .child(
+                        primary(if self.confirm { "Confirm" } else { "Continue" }, p)
+                            .id("accept")
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| this.accept(cx))),
+                    ),
+            )
     }
 }
-
 pub fn run() -> ! {
-    let prompt = std::env::args_os()
+    let question = std::env::args_os()
         .nth(1)
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
     let confirm = std::env::var("SSH_ASKPASS_PROMPT").is_ok_and(|s| s == "confirm")
-        || prompt.contains("(yes/no");
-    let rows = prompt
+        || question.contains("(yes/no");
+    let rows = question
         .lines()
-        .map(|s| s.chars().count().div_ceil(54).max(1))
+        .map(|line| line.chars().count().div_ceil(54).max(1))
         .sum::<usize>();
-    let height = (if confirm { 112. } else { 154. }) + 18. * rows.clamp(1, 9) as f32;
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_icon(crate::app_icon())
-            .with_inner_size([510., height])
-            .with_min_inner_size([400., if confirm { 130. } else { 172. }]),
-        centered: true,
-        ..Default::default()
-    };
-    let _ = eframe::run_native(
-        "Elsewhere — OpenSSH",
-        options,
-        Box::new(move |cc| {
-            crate::ui::install(&cc.egui_ctx);
-            let icon = crate::app_icon();
-            let pixels = egui::ColorImage::from_rgba_unmultiplied(
-                [icon.width as usize, icon.height as usize],
-                &icon.rgba,
-            );
-            Ok(Box::new(Prompt {
-                icon: cc
-                    .egui_ctx
-                    .load_texture("Elsewhere", pixels, egui::TextureOptions::LINEAR),
-                prompt,
+    let height = (if confirm { 128. } else { 170. }) + 18. * rows.clamp(1, 9) as f32;
+    ui::launch(
+        "OpenSSH for Elsewhere",
+        [510., height],
+        [400., if confirm { 146. } else { 188. }],
+        move |w, cx| {
+            let focus = cx.focus_handle();
+            let input = cx.new(|cx| Input::new(true, Palette::of(ui::system_dark(w)), cx));
+            if confirm {
+                focus.focus(w, cx)
+            } else {
+                input.read(cx).focus.clone().focus(w, cx)
+            }
+            Prompt {
+                question,
                 confirm,
-                answer: String::new(),
-                focus: true,
-            }))
-        }),
+                input,
+                focus,
+            }
+        },
     );
     std::process::exit(1)
 }

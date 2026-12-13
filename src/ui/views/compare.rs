@@ -1,273 +1,282 @@
-//! Two folders side by side: what differs, and which way to copy it.
+use super::*;
 use crate::{
-    app::Comparison,
-    files::Kind,
-    ui::{
-        actions::{Action, Cx},
-        format,
-        icons::{self, Icon},
-        model::paths,
-        theme::{Palette, face, metric},
-        widgets::{
-            button::Tone,
-            check,
-            dialog::{self, Footer, Sheet},
-            menu, progress, row,
-            stop::{self, Stop},
-            text,
-        },
-    },
-    workspace::compare::{Change, Difference, Plan},
+    ui::model::sides::Line,
+    workspace::compare::{Change, Difference},
 };
-use eframe::egui::*;
+use std::ops::Range;
 
-pub fn show(ctx: &Context, cx: &mut Cx) {
-    let mut close = matches!(cx.app.comparison, Comparison::Closed);
-    let dismissed = Sheet::new("compare", "Compare folders")
-        .width(620.)
-        .show(ctx, |ui| {
-            let p = Palette::get(ui);
-            ui.add_space(10.);
-            let mut send = None;
-            match &cx.app.comparison {
-                Comparison::Closed => (),
-                Comparison::Loading { .. } => {
-                    dialog::sentence(ui, "Comparing names and contents…");
-                    ui.add_space(10.);
-                    let (track, _) = ui.allocate_exact_size(vec2(180., 3.), Sense::hover());
-                    progress::meter(ui, track, None);
-                }
-                Comparison::Error(error) => dialog::sentence_in(ui, error, p.danger),
-                Comparison::Ready(plan) => send = review(ui, plan, cx),
-            }
-            let mut footer = Footer::new(ui);
-            // Return answers with the default, the way it does in every other sheet.
-            // A focused control owns Return. Ignore key repeat so opening a
-            // comparison cannot immediately submit it as well.
-            let enter = ui.memory(|m| m.focused().is_none())
-                && ui.input(|i| {
-                    i.events.iter().any(|e| {
-                        matches!(
-                            e,
-                            Event::Key {
-                                key: Key::Enter,
-                                pressed: true,
-                                repeat: false,
-                                ..
-                            }
-                        )
-                    })
-                });
-            if let Some((label, upload)) = send
-                && (footer.action(ui, &label, Tone::Primary) || enter)
-            {
-                cx.emit(Action::Sync(upload));
-                close = true;
-            }
-            close |= footer.action(ui, "Cancel", Tone::Quiet);
-        });
-    if close || dismissed {
-        cx.view.dialog = None;
-        cx.emit(Action::CloseCompare);
-    }
-}
-
-/// The differences, ready to tick. Returns the label and direction of the send button, if any row is ticked.
-fn review(ui: &mut Ui, plan: &Plan, cx: &mut Cx) -> Option<(String, bool)> {
-    let p = Palette::get(ui);
-    if let Some(index) = menu::switch(
-        ui,
-        &["Upload", "Download"],
-        usize::from(cx.view.sync_download),
-    ) {
-        cx.view.sync_download = index == 1;
-    }
-    let upload = !cx.view.sync_download;
-    ui.add_space(10.);
-    // Source first, then where it is going. The destination is the one in ink.
-    let (from, to) = if upload {
-        (&plan.local, &plan.remote)
-    } else {
-        (&plan.remote, &plan.local)
-    };
-    for (node, strong) in [(from, false), (to, true)] {
-        let place = paths::of(cx.app, node);
-        stop::show(
-            ui,
-            &Stop {
-                host: place.host.as_deref(),
-                path: &place.path,
-            },
-            strong,
-        );
-    }
-
-    let rows = &plan.rows;
-    let available = rows.iter().filter(|r| r.available(upload)).count();
-    let ticked = rows
-        .iter()
-        .filter(|r| r.available(upload) && r.checked)
-        .count();
-    let (title, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
-    row::caption(
-        ui,
-        title.translate(vec2(-8., 0.)),
-        &format!(
-            "{} · {} the same",
-            format::count(rows.len(), "difference", "differences"),
-            plan.identical
-        ),
-    );
-    if available > 0 {
-        let all = ticked == available;
-        if row::caption_action(ui, title, if all { "Select none" } else { "Select all" }).clicked()
+// One virtual list owns both columns. Their scroll positions cannot drift apart.
+impl Desktop {
+    pub(super) fn compare(&self, cx: &Context<Self>) -> Div {
+        let p = self.palette;
+        let mut list = col().flex_1();
+        let Comparison::Ready(plan) = &self.app.comparison else {
+            let (message, button_text) = match &self.app.comparison {
+                Comparison::Error(e) => (e.clone(), "Done"),
+                _ => (String::from("Comparing names and contents…"), "Stop"),
+            };
+            return list.child(
+                row()
+                    .h(px(34.))
+                    .px(px(12.))
+                    .child(label(message).flex_1())
+                    .child(button(button_text, p).action("stop-compare", cx, Action::CloseCompare)),
+            );
+        };
+        let shown = |s| !self.layout.compact || s == self.app.active;
+        let mut header = row()
+            .gap(px(self.layout.gutter))
+            .h(px(34.))
+            .flex_none()
+            .border_b_1()
+            .border_color(p.line);
+        for s in [Side::Local, Side::Remote]
+            .into_iter()
+            .filter(|&s| shown(s))
         {
-            cx.emit(Action::CheckChange(None, !all));
+            let total = self.app.view.table.totals(s);
+            let n = total.count;
+            let all = n == total.offered.len();
+            let width = self.layout.pane(s);
+            let narrow = width < 410.;
+            let text = if plan.rows.is_empty() {
+                "Folders match".into()
+            } else if narrow {
+                format!("{n} selected")
+            } else if s == Side::Local {
+                format!("{n} to upload")
+            } else {
+                format!("{n} to download")
+            };
+            let mut section = row()
+                .w(px(width))
+                .px(px(10.))
+                .gap(px(if narrow { 6. } else { 10. }));
+            if !total.offered.is_empty() {
+                section = section.child(tick(n > 0, n > 0 && !all, p).tap(
+                    ("all", s as usize),
+                    cx,
+                    move |d| {
+                        d.app.apply(Action::Tick {
+                            rows: d.app.view.table.totals(s).offered.iter().collect(),
+                            source: s,
+                            on: !all,
+                        })
+                    },
+                ));
+            }
+            section = section
+                .child(label(text).font_weight(STRONG).text_size(px(12.5)))
+                .when(n > 0 && !narrow, |r| {
+                    r.child(detail(format::bytes(total.bytes()), p.ink_2))
+                })
+                .child(div().flex_1());
+            if n > 0 {
+                let direction = if s == Side::Local {
+                    "Upload"
+                } else {
+                    "Download"
+                };
+                let review = if narrow {
+                    format!("{direction}…")
+                } else {
+                    format!("{direction} {n}…")
+                };
+                section = section.child(primary(review, p).h(px(22.)).px(px(8.)).action(
+                    ("review", s as usize),
+                    cx,
+                    Action::Review(s),
+                ));
+            }
+            if self.layout.compact || s == Side::Remote {
+                section = section.child(button("Done", p).px(px(4.)).action(
+                    "compare-done",
+                    cx,
+                    Action::CloseCompare,
+                ));
+            }
+            header = header.child(section);
+        }
+        list = list.child(header).child(div().h(px(4.)).flex_none());
+        let n = self.app.view.table.lines.len();
+        if n > 0 {
+            list = list.child(
+                uniform_list(
+                    "comparison",
+                    n,
+                    cx.processor(|this, range: Range<usize>, _, cx| {
+                        range
+                            .map(|i| {
+                                let mut line = row()
+                                    .h(px(metric::ROW))
+                                    .w_full()
+                                    .gap(px(this.layout.gutter));
+                                for s in [Side::Local, Side::Remote] {
+                                    if !this.layout.compact || s == this.app.active {
+                                        line = line.child(this.compare_cell(i, s, cx));
+                                    }
+                                }
+                                line
+                            })
+                            .collect()
+                    }),
+                )
+                .track_scroll(&self.comparison)
+                .flex_1()
+                .w_full(),
+            );
+        }
+        list
+    }
+    pub(super) fn toggle_comparison(&mut self, side: Side, index: usize, expand: bool) {
+        let Comparison::Ready(plan) = &self.app.comparison else {
+            return;
+        };
+        let table = &mut self.app.view.table;
+        let Some(&line) = table.lines.get(index) else {
+            return;
+        };
+        self.app.active = side;
+        table.cursor = Some(index);
+        if expand && let Some(group) = line.group(plan) {
+            table.expand(plan, group);
+        } else {
+            let rows = line.choices(plan, side);
+            let on = rows.iter().any(|&r| plan.rows[r].source != Some(side));
+            self.app.apply(Action::Tick {
+                rows,
+                source: side,
+                on,
+            });
         }
     }
-    if rows.is_empty() {
-        ui.add_space(8.);
-        dialog::sentence(ui, "Both folders hold the same files.");
-    }
-    let limit = (ui.ctx().content_rect().height() - 330.).clamp(84., 364.);
-    ScrollArea::vertical()
-        .max_height(limit)
-        .auto_shrink([false, true])
-        .show_rows(ui, metric::ROW, rows.len(), |ui, range| {
-            for index in range {
-                let change = &rows[index];
-                if difference(ui, change, upload) {
-                    cx.emit(Action::CheckChange(Some(index), !change.checked));
-                }
-            }
-        });
-    ui.add_space(10.);
-    let replaced = rows
-        .iter()
-        .filter(|r| r.checked && r.available(upload) && r.difference == Difference::Modified)
-        .count();
-    let mut note = String::from("Nothing is deleted.");
-    if replaced > 0 {
-        note.push_str(&format!(
-            " {} will be replaced.",
-            format::count(replaced, "file", "files")
-        ));
-    }
-    note.push_str(if plan.hidden {
-        " Hidden files are included."
-    } else {
-        " Hidden files are left out."
-    });
-    dialog::sentence_in(ui, &note, p.ink_3);
-    (ticked > 0).then(|| {
-        let verb = if upload { "Upload" } else { "Download" };
-        (
-            format!("{verb} {}", format::count(ticked, "item", "items")),
-            upload,
-        )
-    })
-}
 
-/// One difference. True when its tick box was toggled.
-fn difference(ui: &mut Ui, change: &Change, upload: bool) -> bool {
-    let p = Palette::get(ui);
-    let enabled = change.available(upload);
-    let (area, response) = ui.allocate_exact_size(
-        vec2(ui.available_width(), metric::ROW),
-        if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
-    );
-    if enabled && response.hovered() {
-        row::fill(ui, area, row::Fill::Hover, false);
-    }
-    check::paint(
-        ui,
-        area.left_center() + vec2(14., 0.),
-        change.checked,
-        enabled,
-    );
-    let kind = change
-        .local
-        .as_ref()
-        .or(change.remote.as_ref())
-        .map_or(Kind::File, |entry| entry.kind);
-    icons::paint_object(
-        ui,
-        area.left_center() + vec2(40., 0.),
-        Icon::for_entry(&change.relative, kind),
-        if enabled { 1. } else { 0.5 },
-    );
-    let (words, ink) = match change.difference {
-        Difference::Unsupported => ("Can’t be copied".to_owned(), p.ink_3),
-        Difference::Modified if change.checked => ("Replace".to_owned(), p.accent),
-        Difference::Modified => ("Different".to_owned(), p.ink_3),
-        _ if !enabled && upload => ("Remote only".into(), p.ink_3),
-        _ if !enabled => ("Local only".into(), p.ink_3),
-        _ => ("New".to_owned(), p.ink_3),
-    };
-    let label = text::label(
-        ui,
-        area.right_center() - vec2(10., 0.),
-        Align2::RIGHT_CENTER,
-        &words,
-        face::detail(),
-        ink,
-    );
-    // How big each side is, where there is room to say so.
-    let mut right = label.left() - 12.;
-    if area.width() >= 510. {
-        let size = |entry: &Option<crate::files::Entry>| match entry {
-            Some(entry) if entry.kind == Kind::Folder => "Folder".to_owned(),
-            Some(entry) => format::bytes(entry.size),
-            None => String::new(),
+    fn compare_cell(&self, i: usize, s: Side, cx: &Context<Self>) -> Div {
+        let mut cell = row()
+            .h_full()
+            .w(px(self.layout.pane(s)))
+            .px(px(6.))
+            .flex_none();
+        let Comparison::Ready(plan) = &self.app.comparison else {
+            return cell;
         };
-        let (from, to) = if upload {
-            (&change.local, &change.remote)
-        } else {
-            (&change.remote, &change.local)
+        let table = &self.app.view.table;
+        let Some(&line) = table.lines.get(i) else {
+            return cell;
         };
-        let words = if change.difference == Difference::Modified {
-            format!("{}  →  {}", size(to), size(from))
-        } else if from.is_some() {
-            size(from)
-        } else {
-            size(to)
+        let p = self.palette;
+        let entry = |side| match line {
+            Line::Root(i) => plan.roots[i].entry(side),
+            Line::Child(i) => plan.rows[i].entry(side),
         };
-        text::label(
-            ui,
-            pos2(area.right() - 124., area.center().y),
-            Align2::RIGHT_CENTER,
-            &words,
-            face::detail(),
-            p.ink_3,
+        let Some(e) = entry(s) else {
+            if self.layout.compact
+                && let Some(other) = entry(s.opposite())
+            {
+                cell = cell.child(
+                    row()
+                        .gap(px(8.))
+                        .child(glyph(Icon::Swap, p.ink_3))
+                        .child(label(other.name.clone()).text_color(p.ink_3))
+                        .action(("other", i), cx, Action::Focus(s.opposite())),
+                );
+            }
+            return cell;
+        };
+        let direct = line.direct(plan).map(|id| &plan.rows[id]);
+        let group = line.group(plan);
+        let coverage = table.coverage(plan, line, s);
+        let selected = coverage.selected > 0;
+        let receiving = direct.is_some_and(|r| r.source == Some(s.opposite()));
+        let same = direct.is_none() && group.is_none();
+        let focus = table.cursor == Some(i) && s == self.app.active;
+        let description = match (direct, group) {
+            (Some(change), _) => note(change, s),
+            (_, Some(root)) => {
+                format::count(plan.roots[root].changes.len(), "difference", "differences")
+            }
+            _ => String::new(),
+        };
+        let key = i * 2 + s as usize;
+        let mut body = row()
+            .group("comparison-cell")
+            .h_full()
+            .w_full()
+            .rounded(px(7.))
+            .pl(px(if matches!(line, Line::Child(_)) {
+                22.
+            } else {
+                4.
+            }))
+            .pr(px(8.))
+            .gap(px(8.))
+            .when(same, |r| r.opacity(0.44))
+            .when(!same, |r| r.hover(move |h| h.bg(p.hover)))
+            .when(focus, |r| r.bg(p.hover));
+        let check = div()
+            .flex_none()
+            .size(px(16.))
+            .when(coverage.total > 0, |r| {
+                r.child(
+                    tick(selected, selected && coverage.selected < coverage.total, p)
+                        .when(receiving && !focus, |c| {
+                            c.opacity(0.)
+                                .group_hover("comparison-cell", |h| h.opacity(1.))
+                        })
+                        .tap(("tick", key), cx, move |d| d.toggle_comparison(s, i, false)),
+                )
+            });
+        body = body.child(check);
+        if let Some(root) = group {
+            body = body.child(
+                glyph(
+                    if table.expanded.contains(&root) {
+                        Icon::ChevronDown
+                    } else {
+                        Icon::Forward
+                    },
+                    p.ink_3,
+                )
+                .size(px(15.)),
+            )
+        }
+        body = body.child(object(Icon::for_entry(&e.name, e.kind))).child(
+            row()
+                .flex_1()
+                .gap(px(5.))
+                .child(label(e.name.clone()))
+                .when(!description.is_empty(), |r| {
+                    r.child(label(description).text_color(p.ink_3))
+                }),
         );
-        right = area.right() - 260.;
+        body = self.metadata(body, s, e);
+        if coverage.total == 0 && group.is_none() {
+            cell.child(body)
+        } else {
+            cell.child(body.tap(("cell", key), cx, move |d| d.toggle_comparison(s, i, true)))
+        }
     }
-    text::clipped_head(
-        ui,
-        Rect::from_min_max(
-            pos2(area.left() + 58., area.top()),
-            pos2(right, area.bottom()),
-        ),
-        &change.relative,
-        face::body(),
-        if enabled { p.ink } else { p.ink_3 },
-    );
-    let stamp = |entry: &Option<crate::files::Entry>| {
-        entry.as_ref().map_or_else(
-            || "not there".to_owned(),
-            |e| format!("{}, {}", format::bytes(e.size), format::date(e.modified)),
-        )
-    };
-    response
-        .on_hover_text(format!(
-            "{}\nLocal   {}\nRemote   {}",
-            change.relative,
-            stamp(&change.local),
-            stamp(&change.remote)
-        ))
-        .clicked()
+}
+fn note(row: &Change, side: Side) -> String {
+    match row.difference {
+        Difference::Unsupported => if row.entry(side).is_some_and(|e| e.kind == Kind::Link) {
+            "link skipped"
+        } else {
+            "can’t be copied"
+        }
+        .into(),
+        Difference::Local | Difference::Remote => "only here".into(),
+        Difference::Modified => {
+            let replacing = row.source == Some(side.opposite());
+            match (row.newer(), replacing) {
+                (Some(s), true) if s == side => "replacing newer copy",
+                (Some(_), true) => "replacing older copy",
+                (None, true) => "will be replaced",
+                (Some(s), false) if s == side => "newer",
+                (Some(_), false) => "older",
+                (None, false) => "different",
+            }
+            .into()
+        }
+    }
 }

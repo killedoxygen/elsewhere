@@ -1,54 +1,58 @@
-//! Whole regions of the window. Each reads the app, changes only view state,
-//! and asks for everything else through an action.
+mod activity;
+mod arrivals;
 mod compare;
-mod connect;
+pub(super) mod connect;
 mod details;
 mod dialogs;
-mod edits;
-mod file_list;
+mod files;
+mod keyboard;
 mod menus;
-mod pane;
-mod preview;
-mod settings;
-mod shortcuts;
+mod operations;
+mod queue_view;
 mod sidebar;
-mod toast;
-mod transfers;
-mod workspace;
-#[cfg(windows)]
-mod wsl;
+mod sign_in;
+mod sites;
+mod versions;
+pub(super) mod workspace;
 
-use super::{
-    actions::{Action, Cx},
-    theme::Palette,
+use super::*;
+use crate::{
+    app::{Answer, Batch, Comparison, Status},
+    files::{Kind, Location},
+    pane::{Column, Nav, Side},
+    transfer::{Node, Policy},
 };
-use eframe::egui::*;
+use icons::{Icon, glyph, object};
+use model::{jobs, paths, picker, queue};
 
-pub fn show(ui: &mut Ui, cx: &mut Cx) {
-    let ctx = ui.ctx().clone();
-    let bounds = ui.max_rect();
-    ui.painter()
-        .rect_filled(bounds, 0, Palette::get(ui).surface);
-    cx.view.drop_folder = None;
-    shortcuts::handle(&ctx, cx);
-    if cx.connected() {
-        workspace::show(ui, bounds, cx);
-    } else {
-        connect::page(ui, bounds, cx);
+impl Desktop {
+    // The topmost field owns the native input handler. Keep a covered field's
+    // text visible when a second editor opens in a sheet above it.
+    fn editor(&self, field: Field, value: &str) -> Div {
+        let area = row().flex_1().h_full().overflow_hidden();
+        if self.editing == Some(field) {
+            area.child(self.input.clone())
+        } else {
+            area.child(label(value.to_owned()))
+        }
     }
-    // Files dropped from outside always go to the app. It knows whether there is anywhere to put them.
-    let dropped: Vec<_> = ctx.input(|i| {
-        i.raw
-            .dropped_files
-            .iter()
-            .map(|f| f.path().to_owned())
-            .collect()
-    });
-    if !dropped.is_empty() && cx.view.dialog.is_none() {
-        cx.emit(Action::Drop(dropped, cx.view.drop_folder.clone()));
+
+    fn open_menu(&mut self, menu: Menu, pos: Point<Pixels>) {
+        self.menu = Some((menu, pos));
     }
-    if cx.view.dialog.is_none() {
-        toast::show(ui, bounds, cx);
+    fn menu_button(
+        &self,
+        item: Div,
+        id: &'static str,
+        menu: Menu,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        item.id(id)
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.open_menu(menu, e.position());
+                cx.notify();
+            }))
     }
-    dialogs::show(&ctx, cx);
 }

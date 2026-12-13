@@ -1,4 +1,3 @@
-use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -6,8 +5,17 @@ use std::path::PathBuf;
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
+    pub dark: Option<bool>,
     pub welcomed: bool,
     pub reduce_motion: bool,
+    pub verify_copies: bool,
+    pub bandwidth_kib: u64,
+    /// Also use the system client for direct addresses. Config aliases and WSL
+    /// always delegate to the program that understands their configuration.
+    pub system_ssh: bool,
+    /// The user asked to see tailnet devices. Nothing is read from Tailscale before that,
+    /// and nothing after it is turned off again.
+    pub tailnet: bool,
 }
 
 impl Preferences {
@@ -38,12 +46,5 @@ impl Preferences {
             self.welcomed = true;
             self.save();
         }
-    }
-
-    pub fn apply_motion(&self, ctx: &egui::Context) {
-        ctx.clear_animations();
-        ctx.all_styles_mut(|s| {
-            s.animation_time = if self.reduce_motion { 0. } else { 0.11 };
-        });
     }
 }

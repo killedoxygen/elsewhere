@@ -1,5 +1,5 @@
-//! Discover literal names for the picker only. OpenSSH resolves the actual
-//! connection, including Match conditions, wildcard defaults and jump hosts.
+//! Resolve literal HostName, User and Port directives for built-in SSH.
+//! Leave dynamic routes, policy directives and jump hosts to OpenSSH.
 use anyhow::{Result, bail, ensure};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -91,9 +91,29 @@ pub struct Host {
     pub hostname: Option<String>,
     pub port: Option<u16>,
     pub user: Option<String>,
+    pub managed: bool,
 }
 
 impl Host {
+    pub fn resolve(&self, typed: &Destination) -> Option<Destination> {
+        if self.managed {
+            return None;
+        }
+        let name = self.hostname.as_ref()?;
+        let login = typed
+            .host
+            .split_once('@')
+            .map(|(user, _)| user)
+            .or(self.user.as_deref());
+        let target = login.map_or_else(|| name.clone(), |user| format!("{user}@{name}"));
+        let mut parsed = Destination::parse(&target).ok()?;
+        if parsed.port.is_some() || name.contains('@') {
+            return None;
+        }
+        parsed.port = typed.port.or(self.port);
+        Some(parsed)
+    }
+
     pub fn detail(&self) -> String {
         if self.hostname.is_none() && self.user.is_none() && self.port.is_none() {
             return String::new();
@@ -129,13 +149,20 @@ pub fn discover_at(home: &Path, system: &Path) -> Vec<Host> {
     let mut list = Aliases::default();
     list.visit(&user.join("config"), &user, home, 0);
     list.visit(&system.join("ssh_config"), system, home, 0);
-    list.names.into_values().collect()
+    list.names
+        .into_values()
+        .map(|mut host| {
+            host.managed |= list.managed;
+            host
+        })
+        .collect()
 }
 
 #[derive(Default)]
 struct Aliases {
     names: BTreeMap<String, Host>,
     visited: HashSet<PathBuf>,
+    managed: bool,
 }
 
 impl Aliases {
@@ -147,6 +174,7 @@ impl Aliases {
             return;
         };
         let mut block = Vec::new();
+        let mut wildcard = true;
         for line in text.lines() {
             let line = line.trim_start();
             let Some((key, rest)) = line.split_once(|c: char| c.is_whitespace() || c == '=') else {
@@ -155,8 +183,12 @@ impl Aliases {
             let rest = rest.trim_start().trim_start_matches('=');
             if key.eq_ignore_ascii_case("host") {
                 block.clear();
+                wildcard = false;
                 for name in shlex::split(rest).unwrap_or_default() {
-                    if Destination::parse(&name).is_ok() {
+                    wildcard |= name.contains(['*', '?', '!']);
+                    // A name that starts with a dot is a rule some tool installed
+                    // (systemd ships `.host`), not a machine anyone connects to.
+                    if !name.starts_with('.') && Destination::parse(&name).is_ok() {
                         let key = name.to_lowercase();
                         block.push(key.clone());
                         self.names.entry(key).or_insert_with(|| Host {
@@ -166,6 +198,7 @@ impl Aliases {
                     }
                 }
             } else if key.eq_ignore_ascii_case("match") {
+                self.managed = true;
                 block.clear();
             } else if key.eq_ignore_ascii_case("include") {
                 // Preserve Windows path separators through shell-style tokenization.
@@ -188,15 +221,31 @@ impl Aliases {
                     }
                 }
                 block.clear();
-            } else if !block.is_empty() {
+            } else if !key.starts_with('#') {
                 let key = key.to_ascii_lowercase();
-                if !matches!(key.as_str(), "user" | "hostname" | "port") {
-                    continue;
+                // Do not partially apply a route containing policy or dynamic rules.
+                let value = shlex::split(rest)
+                    .and_then(|v| v.into_iter().next())
+                    .unwrap_or_default();
+                if wildcard
+                    && (base == home.join(".ssh")
+                        || !matches!(
+                            key.as_str(),
+                            "sendenv" | "hashknownhosts" | "gssapiauthentication"
+                        ))
+                {
+                    self.managed = true;
                 }
-                let Some(value) = shlex::split(rest).and_then(|v| v.into_iter().next()) else {
-                    continue;
-                };
-                if value.contains(['%', '$']) {
+                if value.is_empty()
+                    || value.contains(['%', '$'])
+                    || !matches!(key.as_str(), "user" | "hostname" | "port")
+                    || (key == "port" && !value.parse::<u16>().is_ok_and(|p| p > 0))
+                {
+                    for alias in &block {
+                        if let Some(host) = self.names.get_mut(alias) {
+                            host.managed = true;
+                        }
+                    }
                     continue;
                 }
                 for alias in &block {

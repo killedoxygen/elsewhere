@@ -46,7 +46,7 @@ async fn openssh_round_trip() -> Result<()> {
     );
     let p = Arc::new(Progress::default());
     upload.run(engine.clone(), p.clone()).await?;
-    assert_eq!(p.source.get().unwrap().0, Kind::Folder);
+    assert_eq!(p.source.get().unwrap().kind, Kind::Folder);
     assert_eq!(p.bytes.load(Relaxed), payload.len() as u64);
     let mut task = Transfer::new(incoming, Node::Local(root.join("My files")), Kind::Folder);
     task.run(engine.clone(), Arc::default()).await?;
@@ -76,7 +76,7 @@ async fn openssh_round_trip() -> Result<()> {
     assert!(task.run(engine.clone(), Arc::default()).await.is_err());
     assert!(
         remote
-            .sftp
+            .sftp()?
             .read(dest.child("new").label())
             .await?
             .is_empty()
@@ -104,5 +104,69 @@ async fn openssh_round_trip() -> Result<()> {
     assert_eq!(std::fs::read(root.join("copy.bin"))?, payload);
     assert!(!std::path::Path::new(&part).exists());
     edit(&dest, Some(&remote), Edit::Delete("new".into(), Kind::File)).await?;
+    Ok(())
+}
+
+// Break only the local test server's input partway through a replacement.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "requires openssh-sftp-server"]
+async fn openssh_interrupted_replacement_is_resumable() -> Result<()> {
+    use std::{fs, time::Duration};
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let server =
+        std::env::var_os("SFTP_SERVER").unwrap_or_else(|| "/usr/lib/openssh/sftp-server".into());
+    let local = root.join("source");
+    let remote = root.join("destination");
+    let mut bytes = vec![0; 3 * 1024 * 1024 + 29];
+    fastrand::Rng::with_seed(73).fill(&mut bytes);
+    fs::write(&local, &bytes)?;
+    fs::write(&remote, b"original")?;
+    let mut task = Transfer::new(
+        Node::Local(local),
+        Node::Remote("studio".into(), remote.to_str().unwrap().into()),
+        Kind::File,
+    );
+    task.policy = Policy::Replace;
+    let engine = |remote| Engine {
+        pool: Pool::from([("studio".to_owned(), Arc::new(remote))]),
+        slots: Arc::new(Semaphore::new(PARALLEL_FILES)),
+    };
+    let mut limited = Command::new("sh");
+    // BSD dd buffers until a block is full. Forward even the nine-byte
+    // SFTP handshake immediately, then cut the stream during the upload.
+    limited
+        .args([
+            "-c",
+            r#"dd bs=1 count=638976 2>/dev/null | "$1""#,
+            "fixture",
+        ])
+        .arg(&server)
+        .current_dir(root);
+    let (interrupted, _) =
+        tokio::time::timeout(Duration::from_secs(8), Remote::start(limited)).await??;
+    let result = tokio::time::timeout(
+        Duration::from_secs(8),
+        task.run(engine(interrupted), Arc::default()),
+    )
+    .await?;
+    assert!(result.is_err());
+    assert_eq!(fs::read(&remote)?, b"original");
+    let Node::Remote(_, part) = task.partial()? else {
+        unreachable!()
+    };
+    let prefix = fs::read(&part)?;
+    assert!(!prefix.is_empty() && prefix.len() < bytes.len());
+    assert_eq!(prefix, bytes[..prefix.len()]);
+    let mut fresh = Command::new(server);
+    fresh.current_dir(root);
+    let (connected, _) = Remote::start(fresh).await?;
+    task.resume = true;
+    let progress = Arc::new(Progress::default());
+    task.run(engine(connected), progress.clone()).await?;
+    assert_eq!(progress.reused.load(Relaxed), prefix.len() as u64);
+    assert_eq!(fs::read(&remote)?, bytes);
+    assert!(!std::path::Path::new(&part).exists());
     Ok(())
 }

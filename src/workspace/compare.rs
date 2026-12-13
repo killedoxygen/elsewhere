@@ -1,13 +1,13 @@
 //! Build a read-only comparison. Only checked rows can become transfer jobs.
 #[cfg(test)]
 mod tests;
+use crate::pane::Side;
 use crate::{
     files::{Entry, Kind},
     transfer::{Fingerprint, Guard, Node, Policy, Pool, Transfer},
 };
-use anyhow::{Result, ensure};
-use std::collections::BTreeMap;
-use tokio::task::JoinSet;
+mod scan;
+pub use scan::{Visibility, scan, scan_filtered};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Difference {
@@ -25,29 +25,45 @@ pub struct Change {
     left: Node,
     right: Node,
     hashes: Option<(Fingerprint, Fingerprint)>,
-    pub checked: bool,
+    /// A single origin makes sending the same path both ways impossible.
+    pub source: Option<Side>,
 }
 
 impl Change {
-    pub fn available(&self, upload: bool) -> bool {
-        match self.difference {
-            Difference::Local => upload,
-            Difference::Remote => !upload,
-            Difference::Modified => true,
-            Difference::Unsupported => false,
+    pub fn can_send(&self, source: Side) -> bool {
+        matches!(
+            (self.difference, source),
+            (Difference::Modified, _)
+                | (Difference::Local, Side::Local)
+                | (Difference::Remote, Side::Remote)
+        )
+    }
+    /// A bulk action must never reverse the direction of an individual file.
+    pub fn offered(&self, source: Side) -> bool {
+        self.can_send(source) && self.source.is_none_or(|s| s == source)
+    }
+
+    pub fn newer(&self) -> Option<Side> {
+        let a = self.local.as_ref()?.modified?;
+        let b = self.remote.as_ref()?.modified?;
+        (a != b).then_some(if a > b { Side::Local } else { Side::Remote })
+    }
+    pub fn entry(&self, side: Side) -> Option<&Entry> {
+        match side {
+            Side::Local => self.local.as_ref(),
+            Side::Remote => self.remote.as_ref(),
         }
     }
-    fn transfer(&self, upload: bool) -> Option<Transfer> {
-        if !self.available(upload) || !self.checked {
-            return None;
-        }
-        let (source, destination, meta) = if upload {
-            (&self.left, &self.right, &self.local)
+
+    fn transfer(&self, source: Side) -> Option<Transfer> {
+        let upload = source == Side::Local;
+        let (from, to) = if upload {
+            (&self.left, &self.right)
         } else {
-            (&self.right, &self.left, &self.remote)
+            (&self.right, &self.left)
         };
-        let meta = meta.as_ref()?;
-        let mut task = Transfer::new(source.clone(), destination.clone(), meta.kind);
+        let meta = self.entry(source)?;
+        let mut task = Transfer::new(from.clone(), to.clone(), meta.kind);
         if let Some((a, b)) = self.hashes {
             task.policy = Policy::Replace;
             let (src, dst) = if upload { (a, b) } else { (b, a) };
@@ -65,20 +81,96 @@ impl Change {
         Some(task)
     }
 }
+
+/// Top-level entries from the scan, including matches. Their children refer to
+/// the exact files we compared, even if a pane refreshes during review.
+pub struct Root {
+    pub local: Option<Entry>,
+    pub remote: Option<Entry>,
+    pub changes: Vec<usize>,
+}
+impl Root {
+    pub fn entry(&self, side: Side) -> Option<&Entry> {
+        match side {
+            Side::Local => self.local.as_ref(),
+            Side::Remote => self.remote.as_ref(),
+        }
+    }
+    pub fn nested(&self, plan: &Plan) -> bool {
+        self.changes
+            .first()
+            .is_some_and(|&i| plan.rows[i].relative.contains('/'))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    From(Side),
+    Both,
+}
+
+impl Scope {
+    pub fn contains(self, source: Side) -> bool {
+        self == Self::Both || self == Self::From(source)
+    }
+}
+
 pub struct Plan {
     pub local: Node,
     pub remote: Node,
     pub rows: Vec<Change>,
-    pub identical: usize,
-    pub hidden: bool,
+    pub roots: Vec<Root>,
+    /// Count unchanged entries at the same level as the pane captions.
+    pub matching_roots: usize,
 }
+
 impl Plan {
-    pub fn jobs(&self, upload: bool) -> Vec<Transfer> {
-        self.rows
-            .iter()
-            .filter_map(|row| {
-                let mut task = row.transfer(upload)?;
-                task.root = Some(if upload {
+    fn index(&mut self) {
+        let mut roots: std::collections::HashMap<_, _> = self
+            .roots
+            .iter_mut()
+            .map(|root| {
+                root.changes.clear();
+                let entry = root.local.as_ref().or(root.remote.as_ref()).unwrap();
+                (entry.name.as_str(), &mut root.changes)
+            })
+            .collect();
+        for (i, change) in self.rows.iter().enumerate() {
+            let name = change.relative.split('/').next().unwrap();
+            roots
+                .get_mut(name)
+                .expect("a scanned path has a root")
+                .push(i);
+        }
+        self.matching_roots = roots.values().filter(|entries| entries.is_empty()).count();
+    }
+
+    pub fn tick(&mut self, rows: &[usize], source: Side, on: bool) {
+        for &index in rows {
+            if let Some(row) = self.rows.get_mut(index)
+                && row.can_send(source)
+            {
+                if on {
+                    row.source = Some(source);
+                } else if row.source == Some(source) {
+                    row.source = None;
+                }
+            }
+        }
+    }
+
+    pub fn selected(&self, scope: Scope) -> impl Iterator<Item = (&Change, Side)> {
+        self.rows.iter().filter_map(move |row| {
+            let side = row.source?;
+            scope.contains(side).then_some((row, side))
+        })
+    }
+
+    pub fn jobs(&self, scope: Scope) -> Vec<Transfer> {
+        self.selected(scope)
+            .filter_map(|(row, source)| {
+                let mut task = row.transfer(source)?;
+                task.root = Some(if source == Side::Local {
                     self.remote.clone()
                 } else {
                     self.local.clone()
@@ -87,131 +179,17 @@ impl Plan {
             })
             .collect()
     }
-    fn accept(&mut self, change: Option<Change>) {
-        if let Some(row) = change {
-            self.rows.push(row)
-        } else {
-            self.identical += 1
-        }
-    }
-}
-struct Folder {
-    left: Node,
-    right: Node,
-    exists: (bool, bool),
-    prefix: String,
-}
-async fn entries(folder: &Node, exists: bool, pool: &Pool) -> Result<Vec<Entry>> {
-    if exists {
-        folder.list(pool).await
-    } else {
-        Ok(vec![])
-    }
-}
 
-pub async fn scan(local: Node, remote: Node, pool: Pool, hidden: bool) -> Result<Plan> {
-    let mut todo = vec![Folder {
-        left: local.clone(),
-        right: remote.clone(),
-        exists: (true, true),
-        prefix: String::new(),
-    }];
-    let mut plan = Plan {
-        local,
-        remote,
-        rows: Vec::new(),
-        identical: 0,
-        hidden,
-    };
-    let mut checks = JoinSet::<Result<Option<Change>>>::new();
-    while let Some(folder) = todo.pop() {
-        let (left, right) = tokio::try_join!(
-            entries(&folder.left, folder.exists.0, &pool),
-            entries(&folder.right, folder.exists.1, &pool)
-        )?;
-        let mut files = BTreeMap::<String, (Option<Entry>, Option<Entry>)>::new();
-        for entry in left {
-            let key = entry.name.clone();
-            files.entry(key).or_default().0 = Some(entry);
-        }
-        for entry in right {
-            let key = entry.name.clone();
-            files.entry(key).or_default().1 = Some(entry);
-        }
-        for (name, (a, b)) in files {
-            let sides = [a.as_ref(), b.as_ref()];
-            if !hidden && sides.iter().flatten().any(|e| e.hidden) {
-                continue;
-            }
-            let left = folder.left.child(&name)?;
-            let right = folder.right.child(&name)?;
-            let relative = format!("{}{name}", folder.prefix);
-            let dir = sides.iter().flatten().all(|e| e.kind == Kind::Folder);
-            let file = sides.iter().flatten().all(|e| e.kind == Kind::File);
-            if dir {
-                ensure!(
-                    relative.matches('/').count() < 128,
-                    "Folder tree exceeds 128 levels"
-                );
-                todo.push(Folder {
-                    left: left.clone(),
-                    right: right.clone(),
-                    exists: (a.is_some(), b.is_some()),
-                    prefix: format!("{relative}/"),
-                });
-                if a.is_some() && b.is_some() {
-                    continue;
-                }
-            }
-            let difference = if !dir && !file {
-                Difference::Unsupported
-            } else if b.is_none() {
-                Difference::Local
-            } else if a.is_none() {
-                Difference::Remote
-            } else {
-                Difference::Modified
-            };
-            let mut row = Change {
-                relative,
-                local: a,
-                remote: b,
-                left,
-                right,
-                difference,
-                hashes: None,
-                checked: difference != Difference::Unsupported,
-            };
-            if difference == Difference::Modified {
-                if checks.len() >= 6 {
-                    plan.accept(checks.join_next().await.unwrap()??);
-                }
-                let sessions = pool.clone();
-                checks.spawn(async move {
-                    let (a, b) =
-                        tokio::try_join!(row.left.digest(&sessions), row.right.digest(&sessions))?;
-                    if a == b {
-                        return Ok(None);
-                    }
-                    row.hashes = Some((a, b));
-                    Ok(Some(row))
-                });
-            } else {
-                plan.rows.push(row);
-            }
-        }
+    pub fn sent(&mut self, scope: Scope) {
+        self.roots.retain(|root| {
+            root.changes.is_empty()
+                || root
+                    .changes
+                    .iter()
+                    .any(|&i| !self.rows[i].source.is_some_and(|s| scope.contains(s)))
+        });
+        self.rows
+            .retain(|row| !row.source.is_some_and(|s| scope.contains(s)));
+        self.index();
     }
-    while let Some(result) = checks.join_next().await {
-        plan.accept(result??);
-    }
-    plan.rows.sort_by(|a, b| a.relative.cmp(&b.relative));
-    // Children carry their own parent chain. Show empty directories separately.
-    let mut parents = std::collections::HashSet::new();
-    for row in &plan.rows {
-        if let Some((parent, _)) = row.relative.rsplit_once('/') {
-            parents.insert(parent.to_owned());
-        }
-    }
-    plan.rows.retain(|row| !parents.contains(&row.relative));
-    Ok(plan)
 }

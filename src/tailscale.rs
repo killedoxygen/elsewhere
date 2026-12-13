@@ -1,9 +1,8 @@
 //! An opt-in view of the local Tailscale client's device list.
-//! The selected IP still goes through the normal OpenSSH connection path.
+//! Read only the local daemon's status endpoint over OS IPC.
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
-use std::{collections::HashMap, net::IpAddr, process::Stdio, time::Duration};
-use tokio::process::Command;
+use std::{collections::HashMap, net::IpAddr, time::Duration};
 
 #[derive(Default)]
 pub enum Devices {
@@ -85,41 +84,41 @@ fn devices(output: &[u8]) -> Result<Vec<Device>> {
     Ok(devices)
 }
 
-fn cli() -> Command {
-    #[cfg(target_os = "macos")]
-    {
-        let app = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
-        if std::path::Path::new(app).is_file() {
-            return Command::new(app);
-        }
-    }
-    Command::new("tailscale")
-}
-
 pub async fn discover() -> Result<Vec<Device>> {
-    let mut cmd = cli();
+    let builder = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(4));
+    #[cfg(unix)]
+    let builder = {
+        let default = if cfg!(target_os = "macos") {
+            "/var/run/tailscaled.socket"
+        } else {
+            "/var/run/tailscale/tailscaled.sock"
+        };
+        let path = std::env::var_os("ELSEWHERE_TAILSCALE_SOCKET").unwrap_or_else(|| default.into());
+        builder.unix_socket(std::path::PathBuf::from(path))
+    };
     #[cfg(windows)]
-    cmd.creation_flags(0x08000000);
-    let output = tokio::time::timeout(
-        Duration::from_secs(4),
-        cmd.args(["status", "--json"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    .context("Tailscale took too long to respond.")?
-    .map_err(|err| match err.kind() {
-        std::io::ErrorKind::NotFound => {
-            anyhow::anyhow!("Install the Tailscale CLI to list devices.")
-        }
-        _ => anyhow::anyhow!("Unable to start the Tailscale CLI."),
-    })?;
-    if !output.status.success() && output.stdout.is_empty() {
-        bail!("Start Tailscale, then refresh.");
+    let builder =
+        builder.windows_named_pipe(r"\\.\pipe\ProtectedPrefix\Administrators\Tailscale\tailscaled");
+    let mut response = builder
+        .build()?
+        .get("http://local-tailscaled.sock/localapi/v0/status")
+        .send()
+        .await
+        .context("Couldn’t reach the local Tailscale service. Check that it’s running.")?
+        .error_for_status()
+        .context("Tailscale didn’t allow device discovery.")?;
+    let mut body = Vec::new();
+    while let Some(data) = response.chunk().await? {
+        anyhow::ensure!(
+            body.len() + data.len() <= 16 * 1024 * 1024,
+            "Tailscale returned too much data."
+        );
+        body.extend_from_slice(&data);
     }
-    devices(&output.stdout)
+    devices(&body)
 }
 
 #[cfg(test)]

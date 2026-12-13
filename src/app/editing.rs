@@ -107,10 +107,10 @@ impl App {
         };
         session.unsynced = hash != session.copy.saved;
         if let Some(id) = session.uploading
-            && let Some(job) = self.jobs.iter_mut().find(|job| job.task.id == id)
+            && let Some((i, job)) = self.jobs.find(id)
             && matches!(job.status, Status::Failed(_))
         {
-            job.status = Status::Canceled;
+            self.jobs.edit(i).unwrap().status = Status::Canceled;
             session.uploading = None;
         }
         if session.uploading.is_some()

@@ -1,4 +1,5 @@
 use super::*;
+use crate::remote::native::{Answer as LoginAnswer, Challenge, LoginStopped};
 use tokio::task::JoinHandle;
 
 pub(super) struct Attempt {
@@ -10,7 +11,7 @@ pub(super) struct Opened {
     session: Arc<Remote>,
     home: Location,
     path: Location,
-    entries: Vec<Entry>,
+    entries: Option<Box<Listing>>,
 }
 pub(super) struct Retry {
     tries: u8,
@@ -18,6 +19,43 @@ pub(super) struct Retry {
 }
 
 impl App {
+    pub fn login(&self) -> Option<&Challenge> {
+        self.sign_in.front().map(|(_, question)| question)
+    }
+
+    /// Ignore stale file picker results, including a selection made for a
+    /// previous login to the very same host.
+    pub fn answer_login(&mut self, ticket: u64, answer: Option<LoginAnswer>) {
+        let Some((id, question)) = self.sign_in.pop_front_if(|(_, q)| q.id == ticket) else {
+            return;
+        };
+        if let Some(value) = answer {
+            let _ = question.respond.send(value);
+            return;
+        }
+        // Cancel only the attempt that asked this question. A reconnect
+        // in another workspace can be waiting behind it.
+        let Some(host) = self
+            .attempts
+            .values()
+            .find(|a| a.id == id)
+            .map(|a| a.request.host.clone())
+        else {
+            return;
+        };
+        if self.opening.as_ref() == Some(&host) {
+            self.cancel_open();
+        } else {
+            self.stop_attempt(&host);
+        }
+    }
+
+    fn remove_attempt(&mut self, host: &str) -> Option<Attempt> {
+        let attempt = self.attempts.remove(host)?;
+        self.sign_in.retain(|(id, _)| *id != attempt.id);
+        Some(attempt)
+    }
+
     pub fn connect(&mut self, input: String) {
         match Request::parse(&input) {
             Ok(mut request) => {
@@ -48,12 +86,14 @@ impl App {
             self.view.connect_started = Some(Instant::now());
             self.view.connection_error = None;
         }
-        if let Some(prior) = self.attempts.remove(&host) {
+        if let Some(prior) = self.remove_attempt(&host) {
             prior.handle.abort();
         }
         let id = fastrand::u64(..);
         let send = self.send.clone();
+        let system_ssh = self.view.preferences.system_ssh;
         let cached = self.pool.get(&host).cloned();
+        let prepare = Prepare::connection(self.remote.show_hidden);
         let path = request.path.clone();
         let name = host.clone();
         let handle = self.runtime.spawn(async move {
@@ -61,7 +101,9 @@ impl App {
                 let session = if let Some(existing) = cached {
                     existing
                 } else {
-                    let (conn, exited) = Remote::connect(&name).await?;
+                    let tx = send.clone();
+                    let prompt = Arc::new(move |challenge| tx.send(Event::SignIn(id, challenge)));
+                    let (conn, exited) = Remote::open(&name, system_ssh, prompt).await?;
                     let session = Arc::new(conn);
                     let weak = Arc::downgrade(&session);
                     let tx = send.clone();
@@ -73,11 +115,20 @@ impl App {
                     });
                     session
                 };
-                let home = Location::Remote(session.sftp.canonicalize(".").await?.to_string());
+                let canonical = session.home().await?;
+                let home = Location::Remote(canonical.clone());
                 let dest = path
                     .as_deref()
                     .map_or_else(|| home.clone(), |p| home.resolve(p, &home));
-                let (path, entries) = dest.list(Some(&session)).await?;
+                let (path, entries) = if dest == home {
+                    Location::canonical_listing(&session, canonical).await?
+                } else {
+                    dest.list(Some(&session)).await?
+                };
+                if let Err(e) = session.confirm_login().await {
+                    send.send(Event::Notice(e.to_string()));
+                }
+                let (path, entries) = prepare.run(path, entries).await?;
                 Ok(Opened {
                     session,
                     home,
@@ -100,14 +151,31 @@ impl App {
 
     pub fn cancel_open(&mut self) {
         if let Some(host) = self.opening.take() {
-            if let Some(attempt) = self.attempts.remove(&host) {
-                attempt.handle.abort();
-            }
-            self.retries.remove(&host);
-            self.view.address = host.clone();
+            self.view.address = self
+                .attempts
+                .get(&host)
+                .map_or_else(|| host.clone(), |a| a.request.address());
             self.view.connect_started = None;
-            self.pause_waiting(&host);
+            self.stop_attempt(&host);
         }
+    }
+    fn stop_attempt(&mut self, host: &str) {
+        if let Some(attempt) = self.remove_attempt(host) {
+            attempt.handle.abort();
+        }
+        self.retries.remove(host);
+        self.pause_waiting(host);
+    }
+    pub fn forget_password(&self, account: String) {
+        let send = self.send.clone();
+        self.runtime.spawn(async move {
+            let result = crate::remote::vault::forget(account).await;
+            send.send(Event::Notice(
+                result
+                    .map(|_| "Saved password removed.".into())
+                    .unwrap_or_else(|e| e.to_string()),
+            ));
+        });
     }
     pub fn disconnect(&mut self) -> bool {
         if self
@@ -141,9 +209,12 @@ impl App {
         }
     }
     fn clear_remote(&mut self) {
+        self.close_comparison();
+        let hidden = self.remote.show_hidden;
         let generation = self.remote.generation + 1;
         self.remote = Pane::new(Location::Remote(".".into()));
         self.remote.generation = generation;
+        self.remote.show_hidden = hidden;
         self.active = Side::Local;
         self.view.reset_connection();
     }
@@ -152,7 +223,7 @@ impl App {
         if self.attempts.get(&host).is_none_or(|a| a.id != id) {
             return;
         }
-        let request = self.attempts.remove(&host).unwrap().request;
+        let request = self.remove_attempt(&host).unwrap().request;
         let focus = self.opening.as_ref() == Some(&host);
         if focus {
             self.opening = None;
@@ -162,6 +233,9 @@ impl App {
             Ok(o) => o,
             Err(error) => {
                 let message = format!("{error:#}");
+                if error.is::<LoginStopped>() {
+                    self.retries.remove(&host);
+                }
                 if self.retries.contains_key(&host) {
                     self.schedule_retry(host.clone())
                 } else {
@@ -184,8 +258,13 @@ impl App {
             self.connection = Some(opened.session);
             self.remote.home = opened.home;
             self.remote
-                .loaded(Nav::Refresh, opened.path, opened.entries, self.show_hidden);
-            self.active = Side::Remote;
+                .install(Nav::Refresh, opened.path, opened.entries);
+            // Keep a selection made before sign-in ready for explicit upload.
+            self.active = if request.local.is_none() && !self.local.selected.is_empty() {
+                Side::Local
+            } else {
+                Side::Remote
+            };
             self.view.folder_opened(Side::Remote);
             self.view.preferences.welcome_done();
             self.linked = None;

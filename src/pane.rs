@@ -1,10 +1,24 @@
 use crate::files::{Entry, Kind, Location};
-use std::collections::BTreeSet;
+mod index;
+mod listing;
+pub use listing::{Listing, Prepare};
+mod selection;
+use index::{Index, Matches};
+use selection::Selection;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Side {
     Local,
     Remote,
+}
+
+impl Side {
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::Local => Self::Remote,
+            Self::Remote => Self::Local,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,18 +41,34 @@ pub struct Pane {
     pub path: Location,
     pub back: Vec<Location>,
     pub forward: Vec<Location>,
-    pub entries: Vec<Entry>,
-    pub visible: Vec<usize>,
-    pub selected: BTreeSet<usize>,
+    pub entries: std::sync::Arc<Vec<Entry>>,
+    pub visible: Matches,
+    pub selected: Selection,
+    index: Index,
     pub focus: Option<usize>,
     pub anchor: Option<usize>,
     pub search: String,
+    pub show_hidden: bool,
     pub column: Column,
     pub descending: bool,
     pub loading: bool,
     pub dirty: bool,
     pub generation: u64,
+    /// Only reveal a search hit in the listing that was requested for it.
+    pub reveal: Option<(u64, String)>,
     pub scroll_to: Option<usize>,
+}
+
+/// Map between the displayed and ascending orders. Reversing the folder
+/// and file partitions independently is its own inverse.
+fn display_row(row: usize, folders: usize, len: usize, descending: bool) -> usize {
+    if !descending {
+        row
+    } else if row < folders {
+        folders - 1 - row
+    } else {
+        len - 1 - (row - folders)
+    }
 }
 
 impl Pane {
@@ -48,27 +78,40 @@ impl Pane {
             home,
             back: vec![],
             forward: vec![],
-            entries: vec![],
-            visible: vec![],
-            selected: BTreeSet::new(),
+            entries: Default::default(),
+            visible: Default::default(),
+            selected: Selection::default(),
+            index: Index::default(),
             focus: None,
             anchor: None,
             search: String::new(),
+            show_hidden: false,
             column: Column::Name,
             descending: false,
             loading: false,
             dirty: false,
             generation: 0,
+            reveal: None,
             scroll_to: None,
         }
     }
 
-    pub fn loaded(&mut self, nav: Nav, path: Location, entries: Vec<Entry>, hidden: bool) {
+    #[cfg(test)]
+    pub fn loaded(&mut self, nav: Nav, path: Location, entries: Vec<Entry>) {
+        let listing = self.prepare(nav).build(&path, entries);
+        self.install(nav, path, listing);
+    }
+
+    pub fn install(&mut self, nav: Nav, path: Location, listing: Option<Box<Listing>>) {
+        self.loading = false;
+        let Some(listing) = listing else {
+            return;
+        };
         let same = self.path == path;
         let selection = if same {
             self.selected
                 .iter()
-                .map(|&i| {
+                .map(|i| {
                     (
                         self.at(i).name.clone(),
                         (self.focus == Some(i), self.anchor == Some(i)),
@@ -98,13 +141,15 @@ impl Pane {
             self.path = path;
             self.scroll_to = Some(0);
         }
-        self.entries = entries;
-        self.loading = false;
-        self.sort(hidden);
+        self.index = listing.index;
+        self.entries = listing.entries;
+        self.visible = listing.visible;
+        // The user may have filtered or changed the sort while the server replied.
+        self.sort();
         if !selection.is_empty() {
-            for (i, &index) in self.visible.iter().enumerate() {
-                if let Some(&(focus, anchor)) = selection.get(&self.entries[index].name) {
-                    self.selected.insert(i);
+            for i in 0..self.visible.len() {
+                if let Some(&(focus, anchor)) = selection.get(&self.at(i).name) {
+                    self.toggle(i);
                     if focus {
                         self.focus = Some(i);
                     }
@@ -116,46 +161,80 @@ impl Pane {
         }
     }
 
-    pub fn sort(&mut self, hidden: bool) {
-        let column = self.column;
-        self.entries.sort_by_cached_key(|e| {
-            let folders_first = e.kind != Kind::Folder;
-            let name = e.name.to_lowercase();
-            (
-                folders_first,
-                if column == Column::Size { e.size } else { 0 },
-                if column == Column::Modified {
-                    e.modified
-                } else {
-                    None
-                },
-                name,
-            )
-        });
-        if self.descending {
-            let first_file = self.entries.partition_point(|e| e.kind == Kind::Folder);
-            self.entries[..first_file].reverse();
-            self.entries[first_file..].reverse();
+    pub fn sort(&mut self) {
+        self.index.sort(&self.entries, self.column);
+        if self.index.current(&self.search, self.show_hidden) {
+            self.clear_selection();
+        } else {
+            self.filter();
         }
-        self.filter(hidden);
     }
 
-    pub fn filter(&mut self, hidden: bool) {
-        let q = self.search.to_lowercase();
-        self.visible = self
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| {
-                (hidden || !e.hidden) && (q.is_empty() || e.name.to_lowercase().contains(&q))
-            })
-            .map(|(i, _)| i)
-            .collect();
+    pub fn toggle_hidden(&mut self) {
+        self.show_hidden = !self.show_hidden;
+        // Remap selected rows to entries in the new visible list.
+        let old = std::mem::take(&mut self.visible);
+        let folders = old.folders;
+        let selected = std::mem::take(&mut self.selected);
+        let focus = self.focus;
+        let anchor = self.anchor;
+        self.filter();
+        for row in selected.iter() {
+            let previous = display_row(row, folders, old.len(), self.descending);
+            if let Ok(pos) = self.visible.binary_search(&old[previous]) {
+                let now = self.position(pos);
+                self.toggle(now);
+                if focus == Some(row) {
+                    self.focus = Some(now);
+                }
+                if anchor == Some(row) {
+                    self.anchor = Some(now);
+                }
+            }
+        }
+        self.scroll_to = self.focus;
+    }
+
+    pub fn filter(&mut self) {
+        self.index.filter(
+            &self.entries,
+            &mut self.visible,
+            &self.search,
+            self.show_hidden,
+        );
         self.clear_selection();
     }
 
+    pub fn total(&self) -> usize {
+        self.index.total
+    }
+
+    fn position(&self, row: usize) -> usize {
+        display_row(
+            row,
+            self.visible.folders,
+            self.visible.len(),
+            self.descending,
+        )
+    }
+    // Folder bytes are always zero. In reverse order the file prefix is
+    // the total less the suffix of the ascending list.
+    fn prefix(&self, end: usize) -> u128 {
+        if self.descending && end > self.visible.folders {
+            let n = self.visible.len();
+            self.visible.bytes[n] - self.visible.bytes[n - (end - self.visible.folders)]
+        } else {
+            self.visible.bytes[end]
+        }
+    }
+    fn toggle(&mut self, row: usize) {
+        let i = self.position(row);
+        self.selected
+            .toggle(row, self.visible.bytes[i + 1] - self.visible.bytes[i]);
+    }
+
     pub fn clear_selection(&mut self) {
-        self.selected.clear();
+        self.selected = Selection::default();
         self.focus = None;
         self.anchor = None;
     }
@@ -167,24 +246,35 @@ impl Pane {
         self.focus = Some(row);
         if extend {
             let a = self.anchor.unwrap_or(row);
-            self.selected = (a.min(row)..=a.max(row)).collect();
+            let span = a.min(row)..a.max(row) + 1;
+            let bytes = self.prefix(span.end) - self.prefix(span.start);
+            self.selected = Selection::range(span, bytes);
         } else {
             self.anchor = Some(row);
             if !toggle {
-                self.selected.clear();
+                self.selected = Selection::default();
             }
-            if !self.selected.insert(row) {
-                self.selected.remove(&row);
-            }
+            self.toggle(row);
         }
     }
 
     pub fn at(&self, row: usize) -> &Entry {
-        &self.entries[self.visible[row]]
+        self.index
+            .entry(&self.entries, self.visible[self.position(row)])
     }
 
     pub fn selection(&self) -> impl Iterator<Item = &Entry> {
-        self.selected.iter().map(|&i| self.at(i))
+        self.selected.iter().map(|i| self.at(i))
+    }
+
+    pub fn select_all(&mut self) {
+        let n = self.visible.len();
+        self.selected =
+            Selection::range(0..n, self.visible.bytes.last().copied().unwrap_or_default());
+    }
+
+    pub fn selected_bytes(&self) -> u64 {
+        self.selected.bytes()
     }
 }
 

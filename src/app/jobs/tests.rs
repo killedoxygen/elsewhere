@@ -1,0 +1,186 @@
+use super::*;
+
+fn make(i: usize) -> Job {
+    Job::new(Transfer::new(
+        Node::Local(format!("data-{i}").into()),
+        Node::Remote("studio".into(), format!("/item-{i}")),
+        Kind::File,
+    ))
+}
+
+#[test]
+fn edits_and_removals_keep_worker_ids_groups_and_badges_current() {
+    let mut list = Jobs::default();
+    list.extend((0..201).map(make));
+    for i in 0..201 {
+        let mut job = list.edit(i).unwrap();
+        job.status = match i % 5 {
+            0 => Status::Done,
+            1 => Status::Running,
+            2 => Status::Failed("test".into()),
+            3 => Status::Paused,
+            _ => Status::Waiting,
+        };
+    }
+    assert_eq!(list.running().len(), 40);
+    assert_eq!(list.badge(), 120);
+    assert_eq!(list.destination(), Some((true, "studio")));
+    let old = list[1].task.id;
+    {
+        let mut job = list.edit(1).unwrap();
+        job.task.id = fastrand::u64(..);
+        job.status = Status::Done;
+        job.task.to = Node::Remote("second".into(), "/copy".into());
+    }
+    assert_eq!(list.destination(), None);
+    assert!(list.find(old).is_none());
+    list.remove(1);
+    assert_eq!(list.destination(), Some((true, "studio")));
+    list.retain(|job| !matches!(job.status, Status::Done));
+    assert_eq!(list.destination(), None);
+    assert_eq!(list.badge(), 119);
+    assert_eq!(list.running().len(), 39);
+    for (i, j) in list.iter().enumerate() {
+        assert_eq!(list.find(j.task.id).unwrap().0, i);
+    }
+    assert!(
+        list.group(Group::Active).iter().eq(list
+            .iter()
+            .enumerate()
+            .filter_map(|(i, j)| j.pending().then_some(i)))
+    );
+}
+
+#[tokio::test]
+async fn stale_waiting_checkpoint_recovers_only_a_verified_file_partial() -> Result<()> {
+    use std::fs;
+    let dir = tempfile::tempdir()?;
+    let src = dir.path().join("source");
+    let dst = dir.path().join("out");
+    let engine = Engine {
+        pool: Pool::new(),
+        slots: Arc::new(Semaphore::new(1)),
+    };
+    let mut list = [Job::new(Transfer::new(
+        Node::Local(src.clone()),
+        Node::Local(dst.clone()),
+        Kind::File,
+    ))];
+    restore(&mut list);
+    let job = &list[0];
+    assert!(matches!(job.status, Status::Paused));
+    fs::write(&src, "complete")?;
+    let Node::Local(part) = job.task.partial()? else {
+        unreachable!()
+    };
+    fs::write(&part, "bad")?;
+    assert!(job.task.run(engine.clone(), Arc::default()).await.is_err());
+    assert!(!dst.exists());
+    fs::write(&part, "comp")?;
+    let progress = Arc::<Progress>::default();
+    job.task.run(engine.clone(), progress.clone()).await?;
+    assert_eq!(progress.reused.load(Relaxed), 4);
+    assert_eq!(fs::read(&dst)?, b"complete");
+    for path in [&src, &dst] {
+        fs::remove_file(path)?;
+        fs::create_dir(path)?;
+    }
+    fs::write(src.join("child"), "new")?;
+    let error = job.task.run(engine, Arc::default()).await.unwrap_err();
+    assert!(error.is::<Conflict>());
+    assert!(!dst.join("child").exists());
+    Ok(())
+}
+
+#[test]
+fn snapshot_keeps_older_recoverable_jobs_and_skips_editor_copies() {
+    let mut list = Jobs::default();
+    for i in 0..525 {
+        let mut job = make(i);
+        job.status = if i % 17 == 0 {
+            Status::Paused
+        } else {
+            Status::Done
+        };
+        if i % 7 == 0 {
+            job.edit = Some(i as u64);
+        }
+        list.push(job);
+    }
+    list.edit(1).unwrap().status = Status::Waiting;
+    list.edit(17).unwrap().status = Status::Canceled;
+    list.remove(2);
+    let mut expected: Vec<_> = list
+        .iter()
+        .rev()
+        .filter(|j| j.edit.is_none())
+        .enumerate()
+        .filter_map(|(i, j)| (i < 200 || j.retained()).then_some(j.task.id))
+        .collect();
+    expected.reverse();
+    assert!(list.snapshot().iter().map(|j| j.task.id).eq(expected));
+}
+
+#[test]
+fn repeated_drops_stop_until_user_retries() {
+    let mut job = make(0);
+    let loss = anyhow::anyhow!("SSH closed");
+    for attempt in 1..=3 {
+        assert!(matches!(job.interrupted(&loss), Status::Waiting));
+        assert_eq!(job.interruptions, attempt);
+    }
+    assert!(
+        matches!(job.interrupted(&loss), Status::Failed(message) if message.contains("SSH closed"))
+    );
+    job.reset();
+    assert_eq!(job.interruptions, 0);
+    assert!(matches!(job.interrupted(&loss), Status::Waiting));
+}
+
+#[test]
+fn snapshots_only_authorize_existing_folder_merges_after_creation_or_review() -> Result<()> {
+    for started in [false, true] {
+        let mut job = make(0);
+        job.status = Status::Running;
+        job.task.resume = true; // An untyped dropped path was first queued as a file.
+        job.progress
+            .source
+            .set(crate::transfer::Stamp {
+                kind: Kind::Folder,
+                size: 0,
+                modified: None,
+                mode: None,
+            })
+            .unwrap();
+        job.progress.folder_started.store(started, Relaxed);
+        let mut saved = Jobs::from(vec![job]).snapshot();
+        restore(&mut saved);
+        assert_eq!(saved[0].task.kind, Kind::Folder);
+        assert_eq!(saved[0].task.resume, started);
+    }
+    Ok(())
+}
+
+#[test]
+fn running_upload_snapshot_preserves_confirmed_boundary_and_source() -> Result<()> {
+    let mut job = make(0);
+    job.status = Status::Running;
+    let stamp = crate::transfer::Stamp {
+        kind: Kind::File,
+        size: 24576,
+        modified: None,
+        mode: None,
+    };
+    job.progress.source.set(stamp.clone()).unwrap();
+    job.progress.striped.store(true, Relaxed);
+    job.progress.bytes.store(8192, Relaxed);
+    let json = serde_json::to_string(&Jobs::from(vec![job]).snapshot())?;
+    let mut restored: Vec<Job> = serde_json::from_str(&json)?;
+    restore(&mut restored);
+    let job = &restored[0];
+    assert!(matches!(job.status, Status::Paused));
+    assert!(job.task.resume);
+    assert_eq!(job.task.confirmed, Some(8192));
+    assert_eq!(job.task.interrupted_source, Some(stamp));
+    Ok(())
+}

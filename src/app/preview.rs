@@ -7,7 +7,7 @@ pub enum Preview {
     Closed,
     Loading(u64, tokio::task::JoinHandle<()>),
     Text(String, bool),
-    Picture(egui::TextureHandle),
+    Picture(Arc<gpui::RenderImage>),
     Details(String),
 }
 
@@ -20,14 +20,34 @@ impl App {
             return;
         };
         self.close_preview();
-        let token = fastrand::u64(..);
-        let send = self.send.clone();
-        let pool = self.pool.clone();
         let pane = self.pane_mut(side);
         pane.select(row, false, false);
         pane.scroll_to = Some(row);
         self.view.preview(side, row, file.clone());
-        self.preview = Preview::Loading(
+        self.read_preview(side, file);
+    }
+
+    /// Issue two independent, bounded reads only when the user asks for both
+    /// versions. A preview never changes the transfer selection or direction.
+    pub fn preview_versions(&mut self, entries: [crate::files::Entry; 2]) {
+        let name = &entries[0].name;
+        let (Ok(local), Ok(remote)) = (
+            self.node(Side::Local).child(name),
+            self.node(Side::Remote).child(name),
+        ) else {
+            return;
+        };
+        self.close_preview();
+        self.view.versions(entries, self.active);
+        self.read_preview(Side::Local, local);
+        self.read_preview(Side::Remote, remote);
+    }
+
+    fn read_preview(&mut self, side: Side, file: Node) {
+        let token = fastrand::u64(..);
+        let send = self.send.clone();
+        let pool = self.pool.clone();
+        self.preview[side as usize] = Preview::Loading(
             token,
             self.runtime.spawn(async move {
                 let result = preview::read(file, pool).await;
@@ -36,20 +56,23 @@ impl App {
         );
     }
     pub fn close_preview(&mut self) {
-        if let Preview::Loading(_, handle) = std::mem::take(&mut self.preview) {
-            handle.abort();
+        for preview in std::mem::take(&mut self.preview) {
+            if let Preview::Loading(_, handle) = preview {
+                handle.abort();
+            }
         }
     }
+
     pub(super) fn ready(&mut self, token: u64, result: Result<Content>) {
-        if !matches!(self.preview, Preview::Loading(n, _) if n == token) {
+        let Some(slot) = self
+            .preview
+            .iter_mut()
+            .find(|p| matches!(p,Preview::Loading(n,_) if *n==token))
+        else {
             return;
-        }
-        self.preview = match result {
-            Ok(Content::Picture(img)) => Preview::Picture(self.send.0.load_texture(
-                "quick-look",
-                img,
-                egui::TextureOptions::LINEAR,
-            )),
+        };
+        *slot = match result {
+            Ok(Content::Picture(img)) => Preview::Picture(crate::ui::image_frame(img)),
             Ok(Content::Text(words, more)) => Preview::Text(words, more),
             Ok(Content::Details(text)) => Preview::Details(text),
             Err(error) => Preview::Details(format!("Couldn’t open preview. {error}")),

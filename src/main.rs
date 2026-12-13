@@ -2,49 +2,36 @@
 
 mod app;
 mod askpass;
+mod cli;
 mod destination;
 mod files;
 mod hosts;
 mod pane;
+#[cfg(all(test, unix))]
+#[path = "../tests/performance/bench.rs"]
+mod performance;
 mod remote;
+mod rows;
 mod tailscale;
 mod transfer;
 mod ui;
 mod workspace;
 
-use eframe::egui;
-
-fn app_icon() -> egui::IconData {
-    eframe::icon_data::from_png_bytes(include_bytes!("../assets/elsewhere.png"))
-        .expect("bundled icon")
-}
-
-fn main() -> eframe::Result {
+fn main() -> anyhow::Result<()> {
     if std::env::var_os("ELSEWHERE_ASKPASS").is_some() {
         askpass::run();
     }
+    if let Some(result) = cli::run_if_requested() {
+        return result;
+    }
     let start = destination::Launch::read(std::env::args_os().skip(1));
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_app_id("elsewhere")
-            .with_inner_size([1240.0, 768.0])
-            .with_min_inner_size([400.0, 420.0])
-            .with_drag_and_drop(true)
-            .with_icon(app_icon()),
-        centered: true,
-        clipboard_shortcuts: false,
-        ..Default::default()
-    };
-    eframe::run_native(
+    let (wake, updates) = async_channel::bounded(1);
+    let model = app::App::new(start, wake)?;
+    ui::launch(
         "Elsewhere",
-        options,
-        Box::new(move |cc| {
-            ui::install(&cc.egui_ctx);
-            // At large row offsets, rounding can keep an overscroll spring
-            // repainting indefinitely after End. Stop at the folder boundary.
-            cc.egui_ctx
-                .all_styles_mut(|s| s.spacing.scroll.kinetic.rubber_band = false);
-            Ok(Box::new(app::App::new(&cc.egui_ctx, start)?))
-        }),
-    )
+        [1240., 768.],
+        [400., 420.],
+        move |window, cx| ui::Desktop::new(model, updates, window, cx),
+    );
+    Ok(())
 }

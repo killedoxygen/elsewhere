@@ -90,3 +90,133 @@ async fn history_preserves_resume_identity_and_guards() -> Result<()> {
     assert_eq!(stored.guard.unwrap().destination, Some([2; 32]));
     Ok(())
 }
+
+#[tokio::test]
+async fn restart_boundaries_preserve_the_old_copy_and_reject_wrong_prefixes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let src = dir.path().join("from");
+    let dst = dir.path().join("to");
+    let mut bytes = vec![0; 2 * 128 * 1024 + 19];
+    let mut rng = fastrand::Rng::with_seed(473);
+    rng.fill(&mut bytes);
+    fs::write(&src, &bytes)?;
+    let worker = engine();
+    for cut in [
+        0,
+        1,
+        32767,
+        32768,
+        32769,
+        131071,
+        131072,
+        131073,
+        bytes.len() - 1,
+        bytes.len(),
+    ]
+    .into_iter()
+    .chain((0..90).map(|_| rng.usize(1..bytes.len())))
+    {
+        fs::write(&dst, "original")?;
+        let mut task = Transfer::new(
+            Node::Local(src.clone()),
+            Node::Local(dst.clone()),
+            Kind::File,
+        );
+        task.policy = Policy::Replace;
+        task.resume = true;
+        let Node::Local(part) = task.partial()? else {
+            unreachable!()
+        };
+        let mut wrong = bytes[..cut.max(1)].to_vec();
+        wrong[cut / 2] ^= 0x80;
+        fs::write(&part, &wrong)?;
+        assert!(task.run(worker.clone(), Arc::default()).await.is_err());
+        assert_eq!(fs::read(&dst)?, b"original");
+        assert_eq!(fs::read(&part)?, wrong);
+        fs::write(&part, &bytes[..cut])?;
+        let p = Arc::new(Progress::default());
+        task.run(worker.clone(), p.clone()).await?;
+        assert_eq!(p.reused.load(Relaxed), cut as u64);
+        assert_eq!(fs::read(&dst)?, bytes);
+        assert!(!part.exists());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn resume_rewrites_unacknowledged_tail_and_rejects_changed_source() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let src = dir.path().join("source");
+    let dst = dir.path().join("dest");
+    let worker = engine();
+    fs::write(&src, b"abcdefghij")?;
+    fs::write(&dst, b"old version")?;
+    let mut task = Transfer::new(
+        Node::Local(src.clone()),
+        Node::Local(dst.clone()),
+        Kind::File,
+    );
+    task.policy = Policy::Replace;
+    task.interrupted_source = Some(task.from.file(&worker.pool).await?);
+    task.resume = true;
+    task.confirmed = Some(4);
+    let Node::Local(part) = task.partial()? else {
+        unreachable!()
+    };
+    fs::write(&part, b"abcdXXgh")?;
+    fs::write(&src, b"abcdefghij changed")?;
+    let error = task.run(worker.clone(), Arc::default()).await.unwrap_err();
+    assert!(error.is::<RestartRequired>());
+    assert!(error.to_string().contains("Start over"));
+    assert_eq!(fs::read(&dst)?, b"old version");
+    assert_eq!(fs::read(&part)?, b"abcdXXgh");
+
+    fs::write(&src, b"abcdefghij")?;
+    task.interrupted_source = Some(task.from.file(&worker.pool).await?);
+    let p = Arc::<Progress>::default();
+    task.run(worker, p.clone()).await?;
+    assert_eq!(p.reused.load(Relaxed), 4);
+    assert_eq!(fs::read(dst)?, b"abcdefghij");
+    assert!(!part.exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn lost_rename_reply_requires_matching_contents_before_reporting_success() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let src = dir.path().join("source");
+    let dst = dir.path().join("out");
+    let engine = engine();
+    fs::write(&src, b"saved")?;
+    fs::write(&dst, b"other")?;
+    let mut task = Transfer::new(Node::Local(src), Node::Local(dst.clone()), Kind::File);
+    task.policy = Policy::Replace;
+    task.publish_pending = true;
+    task.resume = true;
+    task.interrupted_source = Some(task.from.file(&engine.pool).await?);
+    let error = task.run(engine.clone(), Arc::default()).await.unwrap_err();
+    assert!(error.is::<Conflict>());
+    assert_eq!(fs::read(&dst)?, b"other");
+
+    fs::write(&dst, b"saved")?;
+    let progress = Arc::<Progress>::default();
+    progress.configure(true, None);
+    task.run(engine.clone(), progress.clone()).await?;
+    assert_eq!(progress.reused.load(Relaxed), 5);
+    assert_eq!(progress.verified.load(Relaxed), 1);
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        progress.digest.get(),
+        Some(&format!("{:x}", Sha256::digest(b"saved")))
+    );
+    assert_eq!(fs::read(&dst)?, b"saved");
+    assert!(task.partial()?.stamp(&engine.pool).await?.is_none());
+
+    task.guard = Some(Guard {
+        source: Some([9; 32]),
+        ..Default::default()
+    });
+    let error = task.run(engine, Arc::default()).await.unwrap_err();
+    assert!(error.is::<Conflict>());
+    Ok(())
+}

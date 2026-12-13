@@ -1,5 +1,6 @@
 //! Parse addresses once, regardless of how the user opened a destination.
 mod launch;
+pub mod service;
 pub mod wsl;
 pub use launch::Launch;
 
@@ -18,14 +19,25 @@ pub struct Request {
 
 impl Request {
     pub fn address(&self) -> String {
-        self.path
-            .as_ref()
-            .map_or_else(|| self.host.clone(), |path| format!("{}:{path}", self.host))
+        self.path.as_ref().map_or_else(
+            || self.host.clone(),
+            |path| service::format_address(&self.host, path),
+        )
     }
     pub fn parse(raw: &str) -> Result<Self> {
         let raw = raw.trim();
+        if service::Protocol::from_address(raw).is_some() {
+            return Ok(service::Address::parse(raw)?.request());
+        }
         let (prefix, raw) = wsl::split(raw)?;
         let url = raw.starts_with("sftp://") || raw.starts_with("ssh://");
+        if !url
+            && raw
+                .split_once("://")
+                .is_some_and(|(scheme, _)| !scheme.contains(['/', ':']))
+        {
+            bail!("Unsupported protocol. Choose SFTP, FTP, FTPS, WebDAV or S3.");
+        }
         let (authority, path) = if url {
             let rest = raw.split_once("://").unwrap().1;
             ensure!(
@@ -116,6 +128,7 @@ mod tests {
             assert_eq!(r.path.unwrap(), path);
         }
         for bad in [
+            "gopher://server.test",
             "sftp://a:secret@host/a",
             "-V",
             "sftp://host/%00",

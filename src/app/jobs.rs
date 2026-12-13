@@ -1,4 +1,6 @@
+mod list;
 use super::*;
+pub use list::{Group, Jobs};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -25,9 +27,23 @@ pub struct Job {
     pub created: std::time::SystemTime,
     #[serde(skip)]
     pub edit: Option<u64>,
+    #[serde(default)]
+    pub interruptions: u8,
+    #[serde(default)]
+    pub elapsed_ms: u64,
+    #[serde(default)]
+    pub verified: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<crate::transfer::Fingerprint>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restart_required: bool,
 }
 
 impl Job {
+    pub const RETRY_LIMIT: u8 = 3;
+
     pub fn new(task: Transfer) -> Self {
         Self {
             task,
@@ -38,15 +54,46 @@ impl Job {
             skipped: 0,
             created: std::time::SystemTime::now(),
             edit: None,
+            interruptions: 0,
+            elapsed_ms: 0,
+            verified: 0,
+            sha256: None,
+            route: None,
+            restart_required: false,
         }
     }
+    pub fn same_route(&self, pool: &Pool) -> bool {
+        self.route.is_none() || self.route == self.task.route(pool)
+    }
+    pub(super) fn checkpoint(&mut self) {
+        self.transferred = self.progress.bytes.load(Relaxed);
+        self.verified = self.progress.verified.load(Relaxed);
+        self.sha256 = self.progress.digest.get().cloned();
+        self.skipped = self.progress.skipped.load(Relaxed);
+        if let Some(source) = self.progress.source.get() {
+            if source.kind == Kind::Folder {
+                self.task.resume = self.progress.folder_started.load(Relaxed)
+                    || (self.task.kind == Kind::Folder && self.task.resume);
+            }
+            self.task.kind = source.kind;
+            if source.kind == Kind::File && self.edit.is_none() {
+                self.task.interrupted_source = Some(source.clone());
+                self.task.publish_pending |= self.progress.publishing.load(Relaxed);
+            }
+        }
+        if self.progress.striped.load(Relaxed) {
+            self.task.confirmed = Some(self.transferred);
+        }
+    }
+
     pub fn pending(&self) -> bool {
         matches!(self.status, Status::Running | Status::Waiting)
     }
     pub fn retained(&self) -> bool {
         self.pending()
             || matches!(self.status, Status::Paused | Status::Conflict(_))
-            || (self.edit.is_some() && matches!(self.status, Status::Failed(_)))
+            || ((self.edit.is_some() || self.task.resume)
+                && matches!(self.status, Status::Failed(_)))
     }
     pub fn target(&self) -> &str {
         self.task
@@ -55,7 +102,23 @@ impl Job {
             .or(self.task.from.host())
             .unwrap_or("Local")
     }
+    // Independent of the connection retry counter. A server that lets us
+    // reconnect but drops every copy must not restart a job forever.
+    pub(super) fn interrupted(&mut self, reason: &anyhow::Error) -> Status {
+        if self.interruptions >= Self::RETRY_LIMIT {
+            return Status::Failed(format!(
+                "The connection kept dropping. Retry when it is stable. {reason:#}"
+            ));
+        }
+        self.interruptions += 1;
+        self.progress = Arc::default();
+        self.started = None;
+        Status::Waiting
+    }
+
     pub fn reset(&mut self) {
+        self.restart_required = false;
+        self.interruptions = 0;
         self.progress = Arc::default();
         self.started = None;
         self.status = Status::Waiting;
@@ -64,41 +127,74 @@ impl Job {
     }
 }
 
-pub(super) fn restore() -> Vec<Job> {
-    let mut list: Vec<Job> = store::load("transfers.json");
-    for job in &mut list {
+pub(super) fn restore(list: &mut [Job]) {
+    for job in list {
         if job.pending() {
-            job.task.resume |= matches!(job.status, Status::Running);
+            // A waiting file may have started since the last checkpoint. Its
+            // private partial must pass the same prefix check as a paused copy.
+            job.task.resume |= job.task.kind == Kind::File;
             job.status = Status::Paused;
         }
         job.progress.bytes.store(job.transferred, Relaxed);
     }
-    list
 }
 
 impl App {
+    /// Coalesce automatic refreshes and snapshots during a burst. User actions
+    /// save directly, and the final completion always flushes immediately.
+    pub(super) fn flush_completions(&mut self, finished: bool) {
+        if !finished && self.checkpoint.is_none() {
+            return;
+        }
+        if self.jobs.running().len() > 0 {
+            let delay = Duration::from_millis(180);
+            match self.checkpoint {
+                None => {
+                    self.checkpoint = Some(Instant::now() + delay);
+                    self.wake_after(delay);
+                    return;
+                }
+                Some(deadline) if Instant::now() < deadline => return,
+                _ => {}
+            }
+        }
+        self.checkpoint = None;
+        self.save_jobs();
+        for side in [Side::Local, Side::Remote] {
+            if std::mem::take(&mut self.changed[side as usize]) {
+                self.mark_changed(side);
+            }
+        }
+    }
+
     pub fn save_jobs(&self) {
+        self.save_activity(false);
+    }
+
+    fn save_activity(&self, clear: bool) {
+        let Some(history) = &self.history else { return };
+        if self.book.private && !clear {
+            return;
+        }
         let snapshot = if self.book.private {
             Vec::new()
         } else {
-            self.jobs
-                .iter()
-                .rev()
-                .filter(|j| j.edit.is_none())
-                .enumerate()
-                .filter(|(index, j)| *index < 200 || j.retained())
-                .map(|(_, j)| j.clone())
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect()
+            self.jobs.snapshot()
         };
-        self.history.save(snapshot);
+        history.save(|pending| {
+            pending.jobs = Some(snapshot);
+            if clear {
+                pending.book = Some(self.book.clone());
+                pending.clear = true;
+            }
+        });
     }
     pub fn clear_history(&mut self) {
         self.book.recent.clear();
         self.jobs.retain(Job::retained);
-        self.save_book();
-        self.save_jobs();
+        self.save_activity(true);
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -26,6 +26,23 @@ pub struct Stamp {
     pub mode: Option<u32>,
 }
 
+impl Stamp {
+    pub(super) fn from_sftp(m: russh_sftp::protocol::FileAttributes) -> Self {
+        let kind = match m.file_type() {
+            FileType::Dir => Kind::Folder,
+            FileType::File => Kind::File,
+            FileType::Symlink => Kind::Link,
+            _ => Kind::Other,
+        };
+        Self {
+            kind,
+            size: m.len(),
+            modified: m.modified().ok(),
+            mode: m.permissions.map(|p| p & 0o777),
+        }
+    }
+}
+
 impl Node {
     pub fn from_location(path: &Location, host: &str) -> Self {
         match path {
@@ -48,7 +65,7 @@ impl Node {
     pub fn label(&self) -> String {
         match self {
             Self::Local(p) => p.display().to_string(),
-            Self::Remote(h, p) => format!("{h}:{p}"),
+            Self::Remote(h, p) => crate::destination::service::format_address(h, p),
         }
     }
     pub fn name(&self) -> &str {
@@ -71,10 +88,12 @@ impl Node {
     }
     pub fn fs<'a>(&self, pool: &'a Pool) -> Result<&'a SftpSession> {
         let host = self.host().context("Expected remote path")?;
-        Ok(&pool
-            .get(host)
+        pool.get(host)
             .with_context(|| format!("Connect to {host} to continue"))?
-            .sftp)
+            .sftp()
+    }
+    pub fn storage<'a>(&self, pool: &'a Pool) -> Option<&'a crate::remote::storage::Storage> {
+        pool.get(self.host()?)?.storage()
     }
     pub async fn list(&self, pool: &Pool) -> Result<Vec<Entry>> {
         match self {
@@ -114,6 +133,9 @@ impl Node {
                 }
             }
             Self::Remote(_, p) => {
+                if let Some(s) = self.storage(pool) {
+                    return s.stat(p).await;
+                }
                 let m = match self.fs(pool)?.symlink_metadata(p.as_str()).await {
                     Ok(m) => m,
                     Err(Error::Status(s)) if s.status_code == StatusCode::NoSuchFile => {
@@ -121,18 +143,7 @@ impl Node {
                     }
                     Err(e) => return Err(e.into()),
                 };
-                let kind = match m.file_type() {
-                    FileType::Dir => Kind::Folder,
-                    FileType::File => Kind::File,
-                    FileType::Symlink => Kind::Link,
-                    _ => Kind::Other,
-                };
-                Stamp {
-                    kind,
-                    size: m.len(),
-                    modified: m.modified().ok(),
-                    mode: m.permissions.map(|p| p & 0o777),
-                }
+                Stamp::from_sftp(m)
             }
         };
         Ok(Some(meta))
@@ -140,14 +151,26 @@ impl Node {
     pub async fn create_dir(&self, pool: &Pool) -> Result<()> {
         match self {
             Self::Local(p) => tokio::fs::create_dir(p).await?,
-            Self::Remote(_, p) => self.fs(pool)?.create_dir(p.as_str()).await?,
+            Self::Remote(_, p) => {
+                if let Some(s) = self.storage(pool) {
+                    s.mkdir(p).await?
+                } else {
+                    self.fs(pool)?.create_dir(p.as_str()).await?
+                }
+            }
         }
         Ok(())
     }
     pub async fn remove_file(&self, pool: &Pool) -> Result<()> {
         match self {
             Self::Local(p) => tokio::fs::remove_file(p).await?,
-            Self::Remote(_, p) => self.fs(pool)?.remove_file(p.as_str()).await?,
+            Self::Remote(_, p) => {
+                if let Some(s) = self.storage(pool) {
+                    s.remove(p, false).await?
+                } else {
+                    self.fs(pool)?.remove_file(p.as_str()).await?
+                }
+            }
         }
         Ok(())
     }
@@ -157,5 +180,71 @@ impl Node {
             bail!("Expected a regular file. Check {}", self.label())
         }
         Ok(stamp)
+    }
+}
+
+pub fn permission_mode(raw: &str) -> Result<u32> {
+    let raw = raw.trim();
+    anyhow::ensure!(
+        raw.len() == 3 && raw.bytes().all(|n| matches!(n, b'0'..=b'7')),
+        "Enter three octal digits, such as 640."
+    );
+    Ok(u32::from_str_radix(raw, 8)?)
+}
+
+impl Node {
+    pub async fn check_permissions(&self, pool: &Pool) -> Result<()> {
+        let stamp = self.stamp(pool).await?.context("File no longer exists")?;
+        anyhow::ensure!(
+            matches!(stamp.kind, Kind::File | Kind::Folder),
+            "Cannot change permissions on a link or special file."
+        );
+        anyhow::ensure!(
+            match self {
+                Self::Local(_) => cfg!(unix),
+                Self::Remote(..) => self.storage(pool).is_none(),
+            },
+            "Permissions are available on SFTP and Unix files."
+        );
+        Ok(())
+    }
+
+    pub async fn chmod(&self, pool: &Pool, mode: u32) -> Result<()> {
+        anyhow::ensure!(mode <= 0o777, "Invalid permissions");
+        self.check_permissions(pool).await?;
+        match self {
+            #[cfg(unix)]
+            Self::Local(p) => {
+                let p = p.clone();
+                tokio::task::spawn_blocking(move || {
+                    use nix::{
+                        fcntl::AT_FDCWD,
+                        sys::stat::{FchmodatFlags, Mode, fchmodat},
+                    };
+                    // This must also work when restoring permissions from 000.
+                    fchmodat(
+                        AT_FDCWD,
+                        p.as_path(),
+                        Mode::from_bits_truncate(mode as _),
+                        FchmodatFlags::NoFollowSymlink,
+                    )
+                })
+                .await??;
+            }
+            #[cfg(not(unix))]
+            Self::Local(_) => bail!("This system does not support Unix permissions."),
+            Self::Remote(_, path) => {
+                self.fs(pool)?
+                    .set_metadata(
+                        path.as_str(),
+                        russh_sftp::protocol::FileAttributes {
+                            permissions: Some(mode),
+                            ..Default::default()
+                        },
+                    )
+                    .await?;
+            }
+        }
+        Ok(())
     }
 }

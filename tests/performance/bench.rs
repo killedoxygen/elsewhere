@@ -1,0 +1,158 @@
+//! Run with cargo test --release performance:: -- --ignored --nocapture --test-threads=1
+//! Local fixtures by default. WAN benchmarks require an explicit target in wan.sh.
+use crate::{
+    files::{Entry, Kind, Location},
+    pane::{Nav, Pane},
+    remote::Remote,
+    transfer::{Engine, Node, PARALLEL_FILES, Pool, Transfer},
+    workspace::compare::{self, Visibility},
+};
+use anyhow::Result;
+use std::{fs, hint::black_box, sync::Arc, time::Instant};
+use tokio::{process::Command, sync::Semaphore};
+
+fn time(name: &str, count: u32, mut run: impl FnMut()) {
+    let mut samples = [0.; 7];
+    for sample in &mut samples {
+        let start = Instant::now();
+        for _ in 0..count {
+            run();
+        }
+        *sample = start.elapsed().as_secs_f64() * 1e6 / f64::from(count);
+    }
+    samples.sort_by(f64::total_cmp);
+    println!("{name} median {:.3} us", samples[3]);
+}
+
+#[test]
+#[ignore = "performance measurement"]
+fn pane() {
+    let path = Location::Remote("/".into());
+    let mut pane = Pane::new(path.clone());
+    let entries = (0..25_000)
+        .map(|i| Entry {
+            name: format!("Photo-{i:05}.jpg"),
+            kind: Kind::File,
+            hidden: false,
+            size: i,
+            modified: None,
+            target: None,
+        })
+        .collect();
+    pane.loaded(Nav::Go, path, entries);
+    time("Select 25k and total bytes", 40, || {
+        let p = black_box(&mut pane);
+        p.clear_selection();
+        p.select_all();
+        assert_eq!(black_box(&*p).selected_bytes(), 312_487_500);
+    });
+    time("Filter 25k, type 5 characters then clear", 8, || {
+        for query in ["1", "12", "123", "1234", "12345", ""] {
+            pane.search = query.into();
+            pane.filter();
+            black_box(&pane.visible);
+        }
+    });
+    time("Reverse name order, 25k", 8, || {
+        pane.descending = !pane.descending;
+        pane.sort();
+        black_box(&pane.entries);
+    });
+}
+
+async fn session(delay: u32, root: &std::path::Path) -> Result<Engine> {
+    let server =
+        std::env::var_os("SFTP_SERVER").unwrap_or_else(|| "/usr/lib/openssh/sftp-server".into());
+    let mut command = if delay == 0 {
+        Command::new(server)
+    } else {
+        let mut python = Command::new("python3");
+        python
+            .args(["-c", include_str!("delay.py")])
+            .arg(server)
+            .arg(delay.to_string());
+        python
+    };
+    command.current_dir(root);
+    let (remote, _) = Remote::start(command).await?;
+    Ok(Engine {
+        pool: Pool::from([("local".to_owned(), Arc::new(remote))]),
+        slots: Arc::new(Semaphore::new(PARALLEL_FILES)),
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+#[ignore = "requires local OpenSSH sftp-server and Python 3"]
+async fn sftp() -> Result<()> {
+    for delay in [0, 40] {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let engine = session(delay, root).await?;
+        let local = |s: &str| Node::Local(root.join(s));
+        let remote = |s: &str| Node::Remote("local".into(), root.join(s).to_str().unwrap().into());
+        let mut bytes = vec![0; 16 * 1024 * 1024];
+        fastrand::Rng::with_seed(42).fill(&mut bytes);
+        fs::write(root.join("source"), &bytes)?;
+        fs::create_dir(root.join("tree"))?;
+        fs::create_dir(root.join("links"))?;
+        for i in 0..48 {
+            fs::write(root.join(format!("tree/f{i}")), &bytes[i..i + 4096])?;
+            std::os::unix::fs::symlink("../source", root.join(format!("links/{i}")))?;
+        }
+        for run in 0..3 {
+            let blob = format!("blob-{run}");
+            let tree = format!("tree-{run}");
+            let download = format!("out-{run}");
+            for (name, from, to, kind) in [
+                ("upload", local("source"), remote(&blob), Kind::File),
+                ("download", remote(&blob), local(&download), Kind::File),
+                ("folder", local("tree"), remote(&tree), Kind::Folder),
+            ] {
+                let start = Instant::now();
+                Transfer::new(from, to, kind)
+                    .run(engine.clone(), Arc::default())
+                    .await?;
+                println!(
+                    "rtt={delay} {name} {:.2} ms",
+                    start.elapsed().as_secs_f64() * 1e3
+                );
+            }
+            assert_eq!(fs::read(root.join(&blob))?, bytes);
+            assert_eq!(fs::read(root.join(download))?, bytes);
+            let start = Instant::now();
+            let plan = compare::scan(
+                local("tree"),
+                remote(&tree),
+                engine.pool.clone(),
+                Visibility::default(),
+            )
+            .await?;
+            println!(
+                "rtt={delay} compare {:.2} ms",
+                start.elapsed().as_secs_f64() * 1e3
+            );
+            assert!(plan.rows.is_empty());
+            assert_eq!(plan.matching_roots, 48);
+            let start = Instant::now();
+            let (_, rows) = Location::Remote("links".into())
+                .list(Some(&engine.pool["local"]))
+                .await?;
+            println!(
+                "rtt={delay} links {:.2} ms targets={}",
+                start.elapsed().as_secs_f64() * 1e3,
+                rows.iter().filter(|r| r.target.is_some()).count()
+            );
+            assert_eq!(rows.len(), 48);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+mod encrypted;
+
+#[cfg(target_os = "linux")]
+mod wan;
+
+#[cfg(target_os = "linux")]
+mod disconnect;

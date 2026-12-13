@@ -7,6 +7,38 @@ pub struct Place {
     pub path: String,
 }
 
+/// Keep the machine or bucket visible at narrow widths. The host menu
+/// retains the full address, including the account and any custom endpoint.
+pub fn host_label(book: &crate::workspace::Book, host: &str) -> String {
+    use crate::destination::service::{Address, Protocol};
+    if let Some(site) = book.production_site(host) {
+        return format!("Live  /  {}", site.name);
+    }
+    if let Some(site) = book
+        .sites
+        .iter()
+        .find(|s| crate::destination::Request::parse(&s.address).is_ok_and(|r| r.host == host))
+    {
+        return site.name.clone();
+    }
+    let Ok(a) = Address::parse(host) else {
+        return host.to_owned();
+    };
+    if a.protocol == Protocol::S3 {
+        return a.bucket;
+    }
+    let default = match a.protocol {
+        Protocol::Ftp | Protocol::Ftps => 21,
+        _ if a.cleartext => 80,
+        _ => 443,
+    };
+    if a.port == default {
+        a.hostname
+    } else {
+        format!("{}:{}", a.hostname, a.port)
+    }
+}
+
 /// `path` with `home` written as `~`, when it lies inside it.
 pub fn shorten(path: &str, home: &str) -> String {
     let home = home.trim_end_matches('/');

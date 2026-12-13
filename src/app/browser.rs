@@ -19,6 +19,9 @@ impl App {
         self.list(side, nav, dest, !matches!(nav, Nav::Refresh));
     }
     pub(super) fn list(&mut self, side: Side, nav: Nav, dest: Location, follow: bool) {
+        if !matches!(nav, Nav::Refresh) {
+            self.close_comparison();
+        }
         let conn = if side == Side::Remote {
             if self.connection.is_none() {
                 return;
@@ -31,23 +34,21 @@ impl App {
         pane.generation += 1;
         let generation = pane.generation;
         pane.loading = true;
+        let prepare = pane.prepare(nav);
         let send = self.send.clone();
         self.runtime.spawn(async move {
-            let result = dest
-                .list(conn.as_deref())
-                .await
-                .with_context(|| format!("Could not open {}", dest.label()));
+            let result = async {
+                let (path, entries) = dest.list(conn.as_deref()).await?;
+                prepare.run(path, entries).await
+            }
+            .await
+            .with_context(|| format!("Could not open {}", dest.label()));
             send.send(Event::Listed(side, generation, nav, follow, result));
         });
     }
 
     pub fn refresh(&mut self, side: Side) {
         self.navigate(side, Nav::Refresh, self.pane(side).path.clone());
-    }
-    pub fn toggle_hidden(&mut self) {
-        self.show_hidden = !self.show_hidden;
-        self.local.filter(self.show_hidden);
-        self.remote.filter(self.show_hidden);
     }
     pub fn history(&mut self, side: Side, nav: Nav) {
         let pane = self.pane(side);

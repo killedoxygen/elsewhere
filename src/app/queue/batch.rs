@@ -14,19 +14,20 @@ impl App {
     pub fn batch(&mut self, action: Batch) {
         let mut missing = BTreeSet::new();
         let mut canceled = Vec::new();
-        for (i, job) in self.jobs.iter_mut().enumerate() {
+        let group = if action == Batch::Resume {
+            Group::Paused
+        } else {
+            Group::Active
+        };
+        for i in self.jobs.group(group).iter().collect::<Vec<_>>() {
+            let mut job = self.jobs.edit(i).unwrap();
             if action == Batch::Resume {
-                if matches!(job.status, Status::Paused) {
-                    job.reset();
-                    for host in job.task.hosts() {
-                        if !self.pool.contains_key(host) && !self.attempts.contains_key(host) {
-                            missing.insert(host.to_owned());
-                        }
+                job.reset();
+                for host in job.task.hosts() {
+                    if !self.pool.contains_key(host) && !self.attempts.contains_key(host) {
+                        missing.insert(host.to_owned());
                     }
                 }
-                continue;
-            }
-            if !job.pending() {
                 continue;
             }
             let cancel = action == Batch::Cancel
@@ -51,6 +52,6 @@ impl App {
             self.start_next();
         }
         self.save_jobs();
-        self.send.0.request_repaint();
+        let _ = self.send.wake.try_send(());
     }
 }

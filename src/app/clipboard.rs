@@ -74,10 +74,6 @@ impl Clipboard {
 }
 
 impl App {
-    pub fn clipboard_text(&mut self) -> Option<String> {
-        self.clipboard.system().ok()?.get_text().ok()
-    }
-
     pub fn copy(&mut self, side: Side, desktop: bool) {
         let items = self.selection(side);
         if let Err(error) = self.clipboard.set(items.clone()) {

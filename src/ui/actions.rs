@@ -1,13 +1,12 @@
 //! Everything a view can ask the app to do. Views read the app and emit actions.
 //! Nothing but `apply` changes app state on their behalf.
-use super::state::View;
 use crate::{
-    app::App,
     files::{Edit, Location},
     pane::{Column, Nav, Side},
 };
 use std::path::PathBuf;
 
+#[derive(Clone)]
 pub enum Action {
     /// Make this pane the one the keyboard and the send control act on.
     Focus(Side),
@@ -27,10 +26,8 @@ pub enum Action {
     Deselect(Side),
     Sort(Side, Column),
     Filter(Side, String),
-    /// The list honoured a pending scroll request.
-    Scrolled(Side, usize),
     Edit(Side, Edit),
-    ToggleHidden,
+    ToggleHidden(Side),
     /// Send the selection in this pane to the other one.
     Send(Side),
     Drop(Vec<PathBuf>, Option<crate::transfer::Node>),
@@ -40,6 +37,7 @@ pub enum Action {
     Cancel(usize),
     Pause(usize),
     Retry(usize, bool),
+    Answer(Vec<u64>, crate::app::Answer),
     Resolve(usize, crate::transfer::Policy, Option<String>),
     OpenPair(crate::workspace::Pair, bool),
     Pin(String),
@@ -50,10 +48,17 @@ pub enum Action {
     EditFile(crate::transfer::Node),
     StopEdit(u64),
     SetEditor(String),
-    Compare(Side),
+    /// Line the two open folders up against each other.
+    Compare,
     CloseCompare,
-    CheckChange(Option<usize>, bool),
-    Sync(bool),
+    /// Tick or clear rows of the comparison, as seen from one side.
+    Tick {
+        rows: Vec<usize>,
+        source: Side,
+        on: bool,
+    },
+    Review(Side),
+    Sync(crate::workspace::compare::Scope),
     ClearHistory,
     TogglePrivacy,
     Batch(crate::app::Batch),
@@ -69,6 +74,8 @@ pub enum Action {
     ReloadHosts,
     /// Read the tailnet device list. Only ever in response to the user asking.
     LoadDevices,
+    /// Stop looking at the tailnet, until asked again.
+    ForgetDevices,
     #[cfg(windows)]
     Wsl(Option<String>),
     /// Show a folder in the system file manager.
@@ -76,20 +83,4 @@ pub enum Action {
     Notice(String),
     /// Stop pending work and close the window after writers have settled.
     Quit,
-}
-
-/// What a view is given: the app to read, its own state to change, and somewhere to ask.
-pub struct Cx<'a> {
-    pub app: &'a App,
-    pub view: &'a mut View,
-    pub out: &'a mut Vec<Action>,
-}
-
-impl Cx<'_> {
-    pub fn emit(&mut self, action: Action) {
-        self.out.push(action);
-    }
-    pub fn connected(&self) -> bool {
-        self.app.connection.is_some()
-    }
 }

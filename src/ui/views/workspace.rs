@@ -1,197 +1,185 @@
-//! Connected: the sidebar, the two panes, and the one control between them.
-use super::{pane, sidebar, transfers};
-use crate::{
-    pane::Side,
-    ui::{
-        actions::{Action, Cx},
-        icons::Icon,
-        theme::{Palette, face, metric},
-        widgets::{button, rect, surface, text},
-    },
-};
-use eframe::egui::*;
+mod commands;
+pub(in crate::ui) mod context;
+pub(super) mod counterpart;
+mod folder;
+mod navigation;
 
-pub fn show(ui: &mut Ui, bounds: Rect, cx: &mut Cx) {
-    let compact = bounds.width() < metric::COMPACT_BELOW;
-    let with_sidebar =
-        !compact && bounds.width() >= metric::SIDEBAR_FROM && cx.view.sidebar.unwrap_or(true);
-    cx.view.frame.compact = compact;
-    cx.view.frame.sidebar = with_sidebar;
+use super::*;
 
-    let mut body = bounds;
-    if with_sidebar {
-        body.min.x += metric::SIDEBAR;
-    }
-    if compact {
-        let strip = bounds.with_max_y(bounds.top() + metric::TOOLBAR);
-        cx.view.frame.seam = pos2(strip.right() - 22., strip.center().y);
-        body.min.y = strip.bottom();
-        pane::show(ui, body, cx.app.active, cx);
-        switcher(ui, strip, cx);
-    } else {
-        let share = cx.view.split.unwrap_or(0.5);
-        let seam = body.left()
-            + (body.width() * share)
-                .round()
-                .clamp(metric::PANE_MIN, body.width() - metric::PANE_MIN);
-        cx.view.frame.seam = pos2(seam, body.top() + metric::TOOLBAR / 2.);
-        let local = body.with_max_x(seam);
-        let remote = body.with_min_x(seam);
-        pane::show(ui, local, Side::Local, cx);
-        pane::show(ui, remote, Side::Remote, cx);
-        divider(ui, body, seam, cx);
-        drag_and_drop(ui, local, remote, cx);
-    }
-    if with_sidebar {
-        sidebar::show(ui, bounds.with_max_x(body.left()), cx);
-    }
-    send(ui, cx);
-}
-
-/// The rule between the panes. Dragging it resizes them, a double click evens them out.
-fn divider(ui: &Ui, body: Rect, seam: f32, cx: &mut Cx) {
-    let p = Palette::get(ui);
-    // Widen the hit target without widening the rule.
-    let grip = Rect::from_min_max(
-        pos2(seam - 3., body.top() + metric::TOOLBAR),
-        pos2(seam + 3., body.bottom()),
-    );
-    let grab = ui
-        .interact(
-            grip,
-            ui.make_persistent_id("divider"),
-            Sense::click_and_drag(),
-        )
-        .on_hover_cursor(CursorIcon::ResizeHorizontal);
-    if grab.dragged()
-        && let Some(at) = grab.interact_pointer_pos()
-    {
-        cx.view.split = Some(((at.x - body.left()) / body.width()).clamp(0., 1.));
-    }
-    if grab.double_clicked() {
-        cx.view.split = None;
-    }
-    surface::rule(
-        ui,
-        pos2(seam, body.top()),
-        pos2(seam, body.bottom()),
-        if grab.dragged() || grab.hovered() {
-            p.accent
+impl Desktop {
+    pub(in crate::ui::views) fn shown_side(&self) -> Side {
+        if self.connected() {
+            self.app.active
+        } else if self.app.view.connect.local {
+            Side::Local
         } else {
-            p.line
-        },
-    );
-}
-
-/// The one control that lives between here and elsewhere. It sits on the rule.
-fn send(ui: &Ui, cx: &mut Cx) {
-    let side = cx.app.active;
-    let armed = !cx.app.pane(side).selected.is_empty();
-    let upload = side == Side::Local;
-    let (icon, tip) = match (armed, upload) {
-        (false, _) => (Icon::Swap, "Select files to send them across"),
-        (true, true) => (Icon::ArrowRight, "Upload selection"),
-        (true, false) => (Icon::ArrowLeft, "Download selection"),
-    };
-    if button::send(ui, cx.view.frame.seam, icon, armed, tip).clicked() && armed {
-        cx.emit(Action::Send(side));
-    }
-}
-
-/// In a narrow window one strip chooses which pane you are looking at.
-fn switcher(ui: &mut Ui, strip: Rect, cx: &mut Cx) {
-    let p = Palette::get(ui);
-    ui.painter().rect_filled(strip, 0, p.side);
-    surface::rule_below(ui, strip);
-    let y = strip.center().y;
-    let mut x = strip.left() + 8.;
-    let host = cx.app.target.clone();
-    for (side, label, icon) in [
-        (Side::Local, "Local", Icon::Laptop),
-        (Side::Remote, host.as_str(), Icon::Host),
-    ] {
-        // Long host names give way to the controls on the right.
-        let room = strip.right() - x - 100.;
-        let shown = fit(ui, label, room - 50.);
-        let (tab, wide) = button::tab(
-            ui,
-            pos2(x, y),
-            &shown,
-            Some(icon),
-            cx.app.active == side,
-            None,
-        );
-        if tab.clicked() {
-            cx.emit(Action::Focus(side));
-        }
-        x += wide + 2.;
-    }
-    let slot = rect(
-        cx.view.frame.seam.x - 20. - metric::CONTROL,
-        y - metric::CONTROL / 2.,
-        metric::CONTROL,
-        metric::CONTROL,
-    );
-    transfers::button(ui, slot, cx);
-}
-
-/// Shortens `label` with an ellipsis until it fits `width`.
-fn fit(ui: &Ui, label: &str, width: f32) -> String {
-    if text::measure(ui, label, face::body_strong()) <= width {
-        return label.to_owned();
-    }
-    let mut shown: String = label.to_owned();
-    while shown.chars().count() > 3 {
-        shown.pop();
-        if text::measure(ui, &format!("{shown}…"), face::body_strong()) <= width {
-            break;
+            Side::Remote
         }
     }
-    format!("{shown}…")
-}
 
-/// Dragging rows, or files from outside the window, onto the other pane sends them.
-fn drag_and_drop(ui: &Ui, local: Rect, remote: Rect, cx: &mut Cx) {
-    if cx.view.dialog.is_some() {
-        cx.view.drag = None;
-        return;
-    }
-    let p = Palette::get(ui);
-    let from_outside = ui.input(|i| !i.raw.hovered_files.is_empty());
-    let Some(source) = cx.view.drag.or(from_outside.then_some(Side::Local)) else {
-        return;
-    };
-    let target = if source == Side::Local { remote } else { local };
-    let over = ui.input(|i| i.pointer.latest_pos().is_some_and(|at| target.contains(at)));
-    if (over || from_outside) && cx.view.drop_folder.is_none() {
-        ui.painter()
-            .rect_filled(target, 0, p.selected.gamma_multiply(0.6));
-        ui.painter()
-            .rect_stroke(target, 0, (1.5, p.accent), StrokeKind::Inside);
-        let words = if source == Side::Local {
-            "Drop to upload"
-        } else {
-            "Drop to download"
-        };
-        let badge = Rect::from_center_size(target.center(), vec2(150., 32.));
-        ui.painter().rect_filled(badge, 16, p.accent_fill);
-        text::label(
-            ui,
-            badge.center(),
-            Align2::CENTER_CENTER,
-            words,
-            face::body_strong(),
-            Color32::WHITE,
-        );
-    }
-    if ui.input(|i| i.pointer.any_released() || !i.pointer.any_down()) {
-        if over && cx.view.drag.is_some() {
-            if let Some(to) = cx.view.drop_folder.clone() {
-                cx.emit(Action::SendTo(source, to));
-            } else {
-                cx.emit(Action::Send(source));
+    pub(in crate::ui) fn workspace(&mut self, cx: &Context<Self>) -> Div {
+        let l = self.layout;
+        let mut layout = row().size_full().relative().items_stretch();
+        if l.sidebar > 0. {
+            layout = layout.child(self.sidebar(cx));
+        }
+        let mut desk = col().flex_1().h_full().pt(px(l.gutter)).px(px(l.gutter));
+        if l.compact {
+            desk = desk.child(self.compact_switch(cx));
+        }
+        let mut folders = row()
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .items_stretch()
+            .gap(px(l.gutter));
+        let shown = self.shown_side();
+        let comparing = self.comparing();
+        let mut headers = row().gap(px(l.gutter)).w_full().flex_none();
+        let mut tabs = row().gap(px(l.gutter)).w_full().flex_none();
+        for side in [Side::Local, Side::Remote] {
+            if l.compact && shown != side {
+                continue;
             }
+            let width = l.pane(side);
+            let folder = col()
+                .id(("folder-view", side as usize))
+                .w(px(width))
+                .flex_none();
+            if comparing {
+                tabs = tabs.child(folder.child(self.folder_tab(side, cx)));
+                headers = headers.child(
+                    col()
+                        .id(("folder-heading", side as usize))
+                        .w(px(width))
+                        .flex_none()
+                        .child(self.navigation(side, cx)),
+                );
+                continue;
+            }
+            let folder = folder.child(self.folder_tab(side, cx));
+            let mut face = self.paper();
+            if !self.connected() && side == Side::Remote {
+                face = face.child(self.connection_page(cx));
+            } else {
+                face = face
+                    .child(self.navigation(side, cx))
+                    .child(self.files(side, cx));
+                if let Some(strip) = self.selection_strip(side, cx) {
+                    face = face.child(strip);
+                }
+            }
+            folders = folders.child(folder.child(face));
         }
-        cx.view.drag = None;
+        if comparing {
+            desk = desk
+                .child(tabs)
+                .child(self.paper().child(headers).child(self.compare(cx)));
+        } else {
+            desk = desk.child(folders);
+        }
+        layout = layout.child(desk.child(self.commands(cx)));
+        if !l.compact {
+            layout = layout.child(self.divider(cx));
+        }
+        layout
     }
+
+    fn paper(&self) -> Div {
+        let p = self.palette;
+        col()
+            .flex_1()
+            .w_full()
+            .relative()
+            .overflow_hidden()
+            .rounded(px(13.))
+            .bg(p.surface)
+            .shadow_sm()
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(10.))
+                    .right(px(10.))
+                    .h(px(1.))
+                    .bg(rgba(if self.dark { 0xffffff16 } else { 0xffffffbd })),
+            )
+    }
+
+    fn divider(&self, cx: &Context<Self>) -> impl IntoElement {
+        let l = self.layout;
+        let p = self.palette;
+        row()
+            .absolute()
+            .left(px(l.seam - l.gutter / 2.))
+            .w(px(l.gutter))
+            .top(px(l.gutter + folder::LIP))
+            .bottom(px(commands::HEIGHT))
+            .justify_center()
+            .cursor(CursorStyle::ResizeLeftRight)
+            .child(
+                div()
+                    .w(px(if self.resizing { 3. } else { 2. }))
+                    .h(px(36.))
+                    .rounded(px(1.))
+                    .bg(if self.resizing {
+                        p.ink_3
+                    } else {
+                        p.line_strong
+                    }),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|d, e: &MouseDownEvent, _, cx| {
+                    if e.click_count > 1 {
+                        d.app.view.split = None;
+                        d.resizing = false;
+                    } else {
+                        d.resizing = true;
+                    }
+                    cx.stop_propagation();
+                    cx.notify()
+                }),
+            )
+    }
+
+    fn compact_switch(&self, cx: &Context<Self>) -> Div {
+        let p = self.palette;
+        let current = self.shown_side();
+        let other = if self.connected() {
+            paths::host_label(&self.app.book, &self.app.target)
+        } else {
+            "Connect".into()
+        };
+        row()
+            .w_full()
+            .flex_none()
+            .h(px(36.))
+            .pb(px(6.))
+            .justify_center()
+            .children(
+                [(Side::Local, "Local".to_owned()), (Side::Remote, other)].map(|(side, name)| {
+                    let active = current == side;
+                    button(name, p)
+                        .w(px((self.layout.width * 0.42).min(160.)))
+                        .when(active, |r| r.bg(p.pill).font_weight(STRONG))
+                        .when(!active, |r| r.text_color(p.ink_2))
+                        .tap(("switch", side as usize), cx, move |d| {
+                            if !d.connected() {
+                                d.app.view.connect.local = side == Side::Local;
+                            } else {
+                                d.app.apply(Action::Focus(side));
+                            }
+                        })
+                }),
+            )
+    }
+}
+
+pub(super) fn leaf(location: &Location) -> String {
+    let path = location.label();
+    path.rsplit(['/', '\\'])
+        .find(|s| !s.is_empty())
+        .unwrap_or(&path)
+        .to_owned()
 }

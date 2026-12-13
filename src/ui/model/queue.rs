@@ -1,44 +1,48 @@
-//! Separate decisions from the files still moving, even for long batches.
-use crate::app::{Job, Status};
+//! Only resolve the transfer rows requested by GPUI's visible range.
+pub use crate::app::Group;
+use crate::app::Jobs;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Group {
-    Review,
-    Active,
-    Paused,
-    Finished,
+#[derive(Debug, PartialEq, Eq)]
+pub enum Item {
+    Header(Group, usize),
+    Job(usize),
 }
 
-pub struct Section {
-    pub group: Group,
-    pub indices: Vec<usize>,
+pub fn len(list: &Jobs) -> usize {
+    list.len()
+        + Group::ORDER
+            .into_iter()
+            .filter(|&g| !list.group(g).is_empty())
+            .count()
 }
 
-pub fn sections(list: &[Job]) -> Vec<Section> {
-    let mut groups =
-        [Group::Review, Group::Active, Group::Paused, Group::Finished].map(|group| Section {
-            group,
-            indices: Vec::new(),
-        });
-    for (index, job) in list.iter().enumerate() {
-        let group = match job.status {
-            Status::Conflict(_) | Status::Failed(_) => Group::Review,
-            Status::Waiting | Status::Running => Group::Active,
-            Status::Paused => Group::Paused,
-            Status::Done | Status::Canceled => Group::Finished,
-        };
-        groups[group as usize].indices.push(index);
+pub fn item(list: &Jobs, mut row: usize) -> Option<Item> {
+    for group in Group::ORDER {
+        let indices = list.group(group);
+        let n = indices.len();
+        if n == 0 {
+            continue;
+        }
+        if row == 0 {
+            return Some(Item::Header(group, n));
+        }
+        if row <= n {
+            let position = if group == Group::Finished {
+                n - row
+            } else {
+                row - 1
+            };
+            return indices.get(position).map(Item::Job);
+        }
+        row -= n + 1;
     }
-    groups[Group::Finished as usize].indices.reverse();
-    groups
-        .into_iter()
-        .filter(|s| !s.indices.is_empty())
-        .collect()
+    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::{Job, Status};
     use crate::{
         files::Kind,
         transfer::{Node, Transfer},
@@ -60,12 +64,30 @@ mod tests {
         ]
         .map(|status| Job {
             status,
-            ..Job::new(task.clone())
+            ..Job::new(Transfer::new(
+                task.from.clone(),
+                task.to.clone(),
+                Kind::File,
+            ))
         });
-        let sections = sections(&jobs);
-        assert_eq!(sections.len(), 3);
-        assert_eq!(sections[0].indices, [1]);
-        assert_eq!(sections[1].indices, [0, 3]);
-        assert_eq!(sections[2].indices, [4, 2]);
+        let jobs = Jobs::from(Vec::from(jobs));
+        assert_eq!(len(&jobs), 8);
+        use Item::{Header, Job as Row};
+        assert_eq!(
+            (0..len(&jobs))
+                .filter_map(|i| item(&jobs, i))
+                .collect::<Vec<_>>(),
+            [
+                Header(Group::Failed, 1),
+                Row(1),
+                Header(Group::Active, 2),
+                Row(0),
+                Row(3),
+                Header(Group::Finished, 2),
+                Row(4),
+                Row(2)
+            ]
+        );
+        assert_eq!(item(&jobs, 8), None);
     }
 }

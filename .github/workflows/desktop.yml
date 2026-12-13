@@ -53,25 +53,43 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y openssh-server openssh-sftp-server xvfb xauth xdotool \
-            libgl1-mesa-dri libegl1 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 \
+            libgl1-mesa-dri libegl1 mesa-vulkan-drivers libvulkan1 libfontconfig1 \
+            libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libxcursor1 libxi6 libxrandr2 \
             desktop-file-utils rpm patchelf
           sudo mkdir -p /run/sshd
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --locked --target ${{ matrix.target }} --all-targets -- -D warnings
       - run: cargo +stable test --locked --target ${{ matrix.target }}
+      - name: macOS file transfers and recovery
+        if: runner.os == 'macOS'
+        env:
+          SFTP_SERVER: /usr/libexec/sftp-server
+        run: |
+          cargo +stable test --locked --target "$TARGET" openssh_ -- --ignored
+          cargo +stable build --locked --target "$TARGET"
+          ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" python3 tests/automation.py
       - name: OpenSSH and desktop integration
         if: runner.os == 'Linux'
         run: |
-          cargo +stable test --locked --target "$TARGET" openssh_round_trip -- --ignored
+          cargo +stable test --locked --target "$TARGET" openssh_ -- --ignored
           cargo +stable build --locked --target "$TARGET"
           ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" tests/desktop-smoke.sh
           ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" tests/workspace-smoke.sh
+          ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" tests/builtin-smoke.sh
       - name: Build and package
         if: github.event_name != 'pull_request'
         shell: bash
         run: |
           cargo +stable build --release --locked --target "$TARGET"
           bash packaging/package.sh "$TARGET"
+      - name: Verify the packaged Mac app
+        if: runner.os == 'macOS' && github.event_name != 'pull_request'
+        run: |
+          ditto -x -k target/packages/*-macos-arm64.zip "$RUNNER_TEMP/elsewhere-mac"
+          app="$RUNNER_TEMP/elsewhere-mac/Elsewhere.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          plutil -lint "$app/Contents/Info.plist"
+          ELSEWHERE_BIN="$app/Contents/MacOS/elsewhere" python3 tests/automation.py
       - name: Test the packaged AppImage
         if: runner.os == 'Linux' && github.event_name != 'pull_request'
         run: |

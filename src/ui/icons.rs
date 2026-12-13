@@ -1,6 +1,7 @@
 //! The glyph sheet drawn in `assets/icons.svg`, by name.
 use crate::files::Kind;
-use eframe::egui::*;
+use gpui::{RenderImage, Rgba, img, prelude::*, px};
+use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 /// One glyph. Line glyphs take the ink they are given. Objects keep their own colours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -43,9 +44,13 @@ pub enum Icon {
     Eject,
     MarkHere,
     MarkThere,
-    Clock,
     Clipboard,
     Bookmark,
+    Clock,
+    Devices,
+    Empty,
+    Crumb,
+    LocalFolder,
     FolderObject,
     FileObject,
     TextObject,
@@ -102,10 +107,13 @@ impl Icon {
             Self::Eject => (1, 3),
             Self::MarkHere => (5, 3),
             Self::MarkThere => (6, 3),
-            Self::Clock => (7, 3),
             Self::Clipboard => (8, 3),
             Self::Bookmark => (9, 3),
-            Self::FolderObject => (0, 4),
+            Self::Crumb => (7, 2),
+            Self::Clock => (7, 3),
+            Self::Devices => (11, 3),
+            Self::Empty => (4, 3),
+            Self::LocalFolder | Self::FolderObject => (0, 4),
             Self::FileObject => (1, 4),
             Self::TextObject => (2, 4),
             Self::CodeObject => (3, 4),
@@ -147,61 +155,78 @@ impl Icon {
     }
 }
 
-/// Side of one cell. The glyph itself is drawn 20 points wide inside it.
-pub const CELL: f32 = 24.;
-const COLUMNS: f32 = 12.;
-const ROWS: f32 = 5.;
+/// GPUI uploads one BGRA frame per distinct glyph and ink. Keep those frames
+/// alive across scrolls instead of decoding an image for every file row.
+type Cache = HashMap<(Icon, u32), Arc<RenderImage>>;
+thread_local! {
+    static SHEET: image::RgbaImage = image::load_from_memory(include_bytes!("../../assets/icons@2x.png")).expect("icon sheet").into_rgba8();
+    static CACHE: RefCell<Cache> = RefCell::default();
+}
 
-/// The sheet rendered for this display. Only requested scales reach the GPU.
-fn sheet(ctx: &Context, scale: f32) -> TextureHandle {
-    let (level, png): (u8, &[u8]) = if scale <= 1.01 {
-        (0, include_bytes!("../../assets/icons.png"))
-    } else if scale <= 1.26 {
-        (1, include_bytes!("../../assets/icons@1.25x.png"))
-    } else if scale <= 1.51 {
-        (2, include_bytes!("../../assets/icons@1.5x.png"))
-    } else {
-        (3, include_bytes!("../../assets/icons@2x.png"))
-    };
-    let id = Id::unique("glyph sheet").with(level);
-    if let Some(texture) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
-        return texture;
+pub fn image_frame(mut pixels: image::RgbaImage) -> Arc<RenderImage> {
+    for pixel in pixels.pixels_mut() {
+        pixel.0.swap(0, 2);
     }
-    let image = eframe::icon_data::from_png_bytes(png).expect("bundled glyphs");
-    let texture = ctx.load_texture(
-        format!("glyphs-{level}"),
-        ColorImage::from_rgba_unmultiplied(
-            [image.width as usize, image.height as usize],
-            &image.rgba,
-        ),
-        TextureOptions::LINEAR,
-    );
-    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
-    texture
+    Arc::new(RenderImage::new([image::Frame::new(pixels)]))
 }
 
-fn sprite(ui: &Ui, center: Pos2, icon: Icon, tint: Color32) {
-    let ppp = ui.ctx().pixels_per_point();
-    let (column, row) = icon.cell();
-    // Whole pixels keep the one-to-one sheet crisp.
-    let min = ((center.to_vec2() - Vec2::splat(CELL / 2.)) * ppp).round() / ppp;
-    ui.painter().image(
-        sheet(ui.ctx(), ppp).id(),
-        Rect::from_min_size(min.to_pos2(), Vec2::splat(CELL)),
-        Rect::from_min_size(
-            pos2(f32::from(column) / COLUMNS, f32::from(row) / ROWS),
-            vec2(1. / COLUMNS, 1. / ROWS),
-        ),
-        tint,
-    );
+pub fn glyph(icon: Icon, color: Rgba) -> gpui::Img {
+    let image = CACHE.with_borrow_mut(|cache| {
+        cache
+            .entry((icon, color.into()))
+            .or_insert_with(|| {
+                let (x, y) = icon.cell();
+                let mut pixels = SHEET.with(|s| {
+                    image::imageops::crop_imm(s, u32::from(x) * 48, u32::from(y) * 48, 48, 48)
+                        .to_image()
+                });
+                if icon == Icon::Devices {
+                    // Tailscale's nine-dot grid, with the connected T picked out.
+                    for (x, y, px) in pixels.enumerate_pixels_mut() {
+                        let (x, y) = (x as f32 - 23.5, y as f32 - 23.5);
+                        let (i, j) = ((x / 11.).round(), (y / 11.).round());
+                        let alpha = (4.6 - (x - i * 11.).hypot(y - j * 11.)).clamp(0., 1.);
+                        px[3] = if i.abs().max(j.abs()) > 1. {
+                            0
+                        } else {
+                            (alpha
+                                * if j == 0. || i == 0. && j == 1. {
+                                    255.
+                                } else {
+                                    85.
+                                }) as u8
+                        };
+                    }
+                }
+                if icon == Icon::LocalFolder {
+                    // Same folded outline as the server, in warm paper stock.
+                    for p in pixels.pixels_mut() {
+                        let [r, g, b, a] = p.0;
+                        let shade = (0.46 * f32::from(r) + 0.54 * f32::from(g)) as u8;
+                        p.0 = [
+                            shade.saturating_add(16),
+                            shade.saturating_add(9),
+                            shade.saturating_sub((r.saturating_sub(b)) / 9),
+                            a,
+                        ];
+                    }
+                }
+                if y != 4 {
+                    for p in pixels.pixels_mut() {
+                        p.0 = [
+                            (color.r * 255.) as u8,
+                            (color.g * 255.) as u8,
+                            (color.b * 255.) as u8,
+                            (color.a * f32::from(p.0[3])) as u8,
+                        ];
+                    }
+                }
+                image_frame(pixels)
+            })
+            .clone()
+    });
+    img(image).size(px(24.)).flex_none()
 }
-
-/// Draws a line glyph in the given ink.
-pub fn paint(ui: &Ui, center: Pos2, icon: Icon, ink: Color32) {
-    sprite(ui, center, icon, ink);
-}
-
-/// Draws an object in its own colours.
-pub fn paint_object(ui: &Ui, center: Pos2, icon: Icon, opacity: f32) {
-    sprite(ui, center, icon, Color32::WHITE.gamma_multiply(opacity));
+pub fn object(icon: Icon) -> gpui::Img {
+    glyph(icon, gpui::rgb(0xffffff))
 }

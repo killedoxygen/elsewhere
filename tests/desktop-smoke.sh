@@ -7,10 +7,9 @@ if [[ ${1:-} != --in-xvfb ]]; then
 fi
 
 app=${ELSEWHERE_BIN:-target/debug/elsewhere}
-sshd=$(command -v sshd)
-ssh=$(command -v ssh)
 root=$(mktemp -d "$HOME/.elsewhere-smoke.XXXXXXXX")
 cleanup() {
+    if [[ -n ${daemon:-} ]]; then kill "$daemon" 2>/dev/null || true; fi
     if [[ -n ${pid:-} ]]; then
         kill "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
@@ -18,52 +17,55 @@ cleanup() {
     rm -rf "$root"
 }
 trap cleanup EXIT
-export HOME="$root/home" XDG_CONFIG_HOME="$root/config" LIBGL_ALWAYS_SOFTWARE=1
-unset WAYLAND_DISPLAY SSH_AUTH_SOCK SSH_ASKPASS
-mkdir -p "$HOME/.ssh" "$root/remote" "$root/bin"
+source "$(dirname "$0")/openssh-fixture.sh" "$root"
+# The synthetic tailnet peer and its retry are served by the ssh wrapper.
+mkdir -p "$XDG_CONFIG_HOME/elsewhere"
+echo '{"system_ssh":true}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
 printf 'from local\n' > "$HOME/upload.txt"
 printf 'from server\n' > "$root/remote/download.txt"
-ssh-keygen -q -t ed25519 -N '' -f "$root/host"
-ssh-keygen -q -t ed25519 -N '' -f "$root/client"
-echo "fixture.invalid $(cat "$root/host.pub")" > "$root/known_hosts"
-cat > "$root/sshd_config" <<CONFIG
-HostKey "$root/host"
-AuthorizedKeysFile "$root/client.pub"
-PasswordAuthentication no
-KbdInteractiveAuthentication no
-UsePAM no
-AllowUsers $(id -un)
-Subsystem sftp internal-sftp -d "$root/remote"
-CONFIG
-cat > "$HOME/.ssh/config" <<CONFIG
-Host fixture
-  HostName fixture.invalid
-  ProxyCommand "$sshd" -i -f "$root/sshd_config" -E "$root/server.log"
-  IdentityFile "$root/client"
-  IdentitiesOnly yes
-  BatchMode yes
-  StrictHostKeyChecking yes
-  UserKnownHostsFile "$root/known_hosts"
-CONFIG
-# OpenSSH gets the home directory from the OS user database, not HOME.
-cat > "$root/bin/ssh" <<WRAPPER
-#!/bin/sh
-case "\$*" in
-    *"demo@100.64.99.1 sftp")
-        echo attempt >> "$root/peer-request"
-        echo "Fixture offline" >&2
-        exit 1 ;;
-    *"fixture sftp") exec "$ssh" -F "$HOME/.ssh/config" "\$@" ;;
-    *) exit 1 ;;
-esac
-WRAPPER
-cat > "$root/bin/tailscale" <<'WRAPPER'
-#!/bin/sh
-[ "$*" = "status --json" ] || exit 1
-touch "$HOME/../queried"
-echo '{"BackendState":"Running","Peer":{"peer":{"HostName":"studio","Online":true,"TailscaleIPs":["100.64.99.1"]}}}'
-WRAPPER
-chmod +x "$root/bin/ssh" "$root/bin/tailscale"
+export ELSEWHERE_TAILSCALE_SOCKET="$root/local.sock"
+python3 - "$root" <<'SERVER' &
+import http.server, pathlib, socketserver, sys
+root = pathlib.Path(sys.argv[1])
+class Status(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        assert self.path == '/localapi/v0/status'
+        assert self.headers['Host'] == 'local-tailscaled.sock'
+        (root / 'queried').touch()
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"BackendState":"Running","Peer":{"peer":{"HostName":"studio","Online":true,"TailscaleIPs":["100.64.99.1"]}}}')
+    def log_message(self, *args):
+        pass
+socketserver.UnixStreamServer(str(root / 'local.sock'), Status).serve_forever()
+SERVER
+daemon=$!
+
+# Exercise the separate GPUI window directly. A typed answer may use Return,
+# but a confirmation always requires an explicit click.
+show_prompt() {
+    ELSEWHERE_ASKPASS=1 timeout 20s "$app" "$1" > "$root/answer" &
+    pid=$!
+    win=$(timeout 15s xdotool search --sync --onlyvisible --name '^OpenSSH for Elsewhere$' | head -1)
+    xdotool windowfocus "$win"
+    sleep 0.5
+}
+show_prompt "Test input"
+xdotool type --delay 35 fixture
+xdotool key Return
+wait "$pid"
+pid=
+grep -qx fixture "$root/answer"
+show_prompt "Confirm this test connection? (yes/no)"
+xdotool key Return
+sleep 0.3
+kill -0 "$pid"
+xdotool key Escape
+if wait "$pid"; then exit 1; else result=$?; fi
+pid=
+[[ $result == 1 && ! -s "$root/answer" ]]
+echo "Native input and confirmation cancellation verified through the GUI"
+
 PATH="$root/bin:$PATH" "$app" &
 pid=$!
 win=$(timeout 15s xdotool search --sync --onlyvisible --name '^Elsewhere$' | head -1)
@@ -75,7 +77,7 @@ sleep 1
 xdotool type --delay 25 'demo@stu'
 sleep 0.3
 [[ ! -e "$root/queried" ]]
-xdotool mousemove --window "$win" 860 205 click 1
+xdotool mousemove --window "$win" 818 441 click 1
 for _ in {1..50}; do
     [[ -f "$root/queried" ]] && break
     sleep 0.1
@@ -89,7 +91,7 @@ for _ in {1..50}; do
 done
 [[ -s "$root/peer-request" ]]
 sleep 0.5
-xdotool mousemove --window "$win" 836 202 click 1
+xdotool mousemove --window "$win" 828 355 click 1
 for _ in {1..50}; do
     [[ $(wc -l < "$root/peer-request") -eq 2 ]] && break
     sleep 0.1
@@ -99,25 +101,32 @@ sleep 0.3
 echo "Opt-in Tailscale selection and retry verified through the GUI"
 xdotool key --delay 70 ctrl+k
 sleep 0.3
+# Use the guided SFTP form and review its address entirely by keyboard.
+xdotool key --delay 100 Tab Return
+sleep 0.3
 xdotool type --delay 25 fixture
+xdotool key --delay 80 Tab Tab Tab
+xdotool type --delay 25 '~'
+xdotool key --delay 70 Return
+sleep 0.3
 xdotool key --delay 70 Return
 sleep 1
 select_and_send() {
     xdotool mousemove --window "$win" "$1" 86 click 1
     sleep 0.2
-    # Exercise the far edge of the divider to catch focus switching.
-    xdotool mousemove --window "$win" "$2" 22 click 1
+    # Both directions share the same selection action in the bottom bar.
+    xdotool mousemove --window "$win" 1180 747 click 1
     for _ in {1..50}; do
-        if [[ -f $3 ]]; then return; fi
+        if [[ -f $2 ]]; then return; fi
         sleep 0.1
     done
     cat "$root/server.log" >&2 || true
-    echo "Missing transfer destination $3" >&2
+    echo "Missing transfer destination $2" >&2
     exit 1
 }
-select_and_send 275 732 "$root/remote/upload.txt"
+select_and_send 275 "$root/remote/upload.txt"
 sleep 0.4
-select_and_send 809 716 "$HOME/download.txt"
+select_and_send 809 "$HOME/download.txt"
 cmp "$HOME/upload.txt" "$root/remote/upload.txt"
 cmp "$root/remote/download.txt" "$HOME/download.txt"
 
@@ -161,7 +170,7 @@ check_history_row() {
 }
 sleep 0.4
 mkdir "$root/remote/away"
-xdotool mousemove --window "$win" 104 22 click 1
+xdotool mousemove --window "$win" 82 700 click 1
 sleep 0.35
 check_history_row 840 "$root/remote/away" 114 "From upload" "$root/remote"
 check_history_row 398 "$root/remote" 86 "From history" "$HOME"

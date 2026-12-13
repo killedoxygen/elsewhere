@@ -1,30 +1,85 @@
-//! A thin meter. With no fraction it sweeps to show work of unknown length.
-use super::{motion, rect};
-use crate::ui::theme::Palette;
-use eframe::egui::*;
+//! Animate the fill of visible transfers. The label always shows measured bytes.
+use gpui::{prelude::*, *};
+use std::time::Instant;
 
-/// The filled part of `track` for this fraction, or a moving band without one.
-pub fn filled(ui: &Ui, track: Rect, fraction: Option<f32>) -> Rect {
-    if let Some(f) = fraction {
-        track.with_max_x(track.left() + track.width() * f.clamp(0., 1.))
-    } else if motion::reduced(ui) {
-        Rect::from_center_size(track.center(), vec2(track.width() * 0.3, track.height()))
-    } else {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(32));
-        let t = (ui.input(|i| i.time) * 2.4).sin() as f32;
-        rect(
-            track.left() + (t + 1.) * 0.35 * track.width(),
-            track.top(),
-            track.width() * 0.3,
-            track.height(),
-        )
+struct Fill {
+    fraction: f32,
+    at: Instant,
+}
+
+impl Fill {
+    fn advance(&mut self, measured: f32, width: f32, now: Instant) -> bool {
+        // A sample may arrive after a long pause. Ease into it over a few frames.
+        let seconds = (now - self.at).as_secs_f32().min(0.033);
+        self.at = now;
+        let gap = (measured - self.fraction) * (-seconds / 0.030).exp2();
+        if gap * width <= 0.5 {
+            // Snap subpixel changes and resets (for example after a retry).
+            self.fraction = measured;
+            false
+        } else {
+            self.fraction = measured - gap;
+            true
+        }
     }
 }
 
-pub fn meter(ui: &Ui, track: Rect, fraction: Option<f32>) {
-    let p = Palette::get(ui);
-    ui.painter().rect_filled(track, 1, p.track);
-    ui.painter()
-        .rect_filled(filled(ui, track, fraction), 1, p.accent_fill);
+pub fn progress_fill(id: u64, measured: f32, color: Rgba, reduce_motion: bool) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let fraction = if reduce_motion {
+                measured
+            } else {
+                window.with_global_id(("progress", id).into(), |key, window| {
+                    window.with_element_state(key, |previous: Option<Fill>, window| {
+                        let now = Instant::now();
+                        let mut fill = previous.unwrap_or(Fill {
+                            fraction: measured,
+                            at: now,
+                        });
+                        if fill.advance(measured, bounds.size.width.into(), now) {
+                            window.request_animation_frame();
+                        }
+                        (fill.fraction, fill)
+                    })
+                })
+            };
+            let mut mask = ContentMask { bounds };
+            mask.bounds.size.width *= fraction;
+            window.with_content_mask(Some(mask), |window| {
+                window.paint_quad(fill(bounds, color).corner_radii(px(7.)));
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Fill;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn progress_stops_repainting_and_never_anticipates_bytes() {
+        let start = Instant::now();
+        let mut fill = Fill {
+            fraction: 0.2,
+            at: start,
+        };
+        assert!(!fill.advance(0.2, 400., start));
+        for frame in 1..=24 {
+            let before = fill.fraction;
+            let moving = fill.advance(0.7, 400., start + Duration::from_millis(frame * 16));
+            assert!((before..=0.7).contains(&fill.fraction));
+            assert_eq!(moving, fill.fraction < 0.7);
+            if frame == 1 {
+                assert!(moving && fill.fraction > before);
+            }
+        }
+        assert_eq!(fill.fraction, 0.7);
+        assert!(!fill.advance(0.1, 400., start + Duration::from_secs(1)));
+        assert_eq!(fill.fraction, 0.1);
+    }
 }

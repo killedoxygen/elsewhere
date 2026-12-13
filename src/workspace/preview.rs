@@ -3,7 +3,7 @@ use crate::{
     transfer::{Node, Pool},
 };
 use anyhow::Result;
-use eframe::egui::ColorImage;
+use image::RgbaImage;
 use tokio::io::AsyncReadExt;
 
 const TEXT_LIMIT: u64 = 256 * 1024;
@@ -11,7 +11,7 @@ const IMAGE_LIMIT: u64 = 16 * 1024 * 1024;
 
 pub enum Content {
     Text(String, bool),
-    Picture(ColorImage),
+    Picture(RgbaImage),
     Details(String),
 }
 
@@ -78,8 +78,5 @@ fn decode(data: Vec<u8>) -> Result<Content> {
         im
     }
     .to_rgba8();
-    Ok(Content::Picture(ColorImage::from_rgba_unmultiplied(
-        [pixels.width() as usize, pixels.height() as usize],
-        pixels.as_raw(),
-    )))
+    Ok(Content::Picture(pixels))
 }

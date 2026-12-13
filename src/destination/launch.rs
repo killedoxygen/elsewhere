@@ -13,12 +13,6 @@ impl Launch {
         let Some(first) = args.next() else {
             return Self::default();
         };
-        if first == "--help" || first == "-h" {
-            println!(
-                "elsewhere [LOCAL_FOLDER] [ALIAS[:PATH] | sftp://USER@HOST[:PORT]/PATH]\n\n  elsewhere . studio:~/sites/atlas\n  elsewhere sftp://user@studio:2222/srv/data"
-            );
-            std::process::exit(0)
-        }
         let mut launch = Self::default();
         let first = PathBuf::from(first);
         let remote = if let Some(second) = args.next() {

@@ -12,13 +12,15 @@ pub enum Kind {
     Other,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
     pub kind: Kind,
     pub size: u64,
     pub modified: Option<SystemTime>,
     pub hidden: bool,
+    /// Where a link leads, when that was cheap to find out. Shown, never followed.
+    pub target: Option<String>,
 }
 
 impl Entry {
@@ -44,12 +46,17 @@ impl Entry {
             use std::os::windows::fs::MetadataExt;
             attr.file_attributes() & 2 != 0
         };
+        let target = (kind == Kind::Link)
+            .then(|| std::fs::read_link(path).ok())
+            .flatten()
+            .map(|to| to.to_string_lossy().into_owned());
         Ok(Self {
             name,
             kind,
             size: attr.len(),
             modified: attr.modified().ok(),
             hidden,
+            target,
         })
     }
 }
@@ -94,26 +101,63 @@ pub fn validate_name(name: &str) -> Result<()> {
 }
 
 pub async fn read_remote(remote: &Remote, path: &str) -> Result<Vec<Entry>> {
-    let dir = remote.sftp.read_dir(path).await?;
-    dir.map(|item| {
-        let name = item.file_name();
-        validate_component(&name)?;
-        let kind = match item.file_type() {
-            FileType::Dir => Kind::Folder,
-            FileType::File => Kind::File,
-            FileType::Symlink => Kind::Link,
-            FileType::Other => Kind::Other,
-        };
-        let attr = item.metadata();
-        Ok(Entry {
-            hidden: name.starts_with('.'),
-            name,
-            kind,
-            size: attr.len(),
-            modified: attr.modified().ok(),
-        })
+    if let Some(provider) = remote.storage() {
+        return provider.list(path).await;
+    }
+    if let Some(lane) = remote.channels.as_ref().and_then(|c| c.lane()) {
+        match lane.list(path).await {
+            Ok(items) => {
+                return items
+                    .into_iter()
+                    .filter(|f| f.filename != "." && f.filename != "..")
+                    .map(|f| remote_entry(f.filename.to_string(), f.attrs))
+                    .collect();
+            }
+            Err(error) if lane.failed(&error) => {} // The primary can repeat a read-only listing.
+            Err(error) => return Err(error),
+        }
+    }
+    remote
+        .sftp()?
+        .read_dir(path)
+        .await?
+        .map(|item| remote_entry(item.file_name().to_string(), item.metadata()))
+        .collect()
+}
+
+fn remote_entry(name: String, attr: russh_sftp::protocol::FileAttributes) -> Result<Entry> {
+    validate_component(&name)?;
+    let kind = match attr.file_type() {
+        FileType::Dir => Kind::Folder,
+        FileType::File => Kind::File,
+        FileType::Symlink => Kind::Link,
+        FileType::Other => Kind::Other,
+    };
+    Ok(Entry {
+        hidden: name.starts_with('.'),
+        name,
+        kind,
+        size: attr.len(),
+        modified: attr.modified().ok(),
+        target: None,
     })
-    .collect()
+}
+
+/// Keep the entire optional lookup within one deadline, including stalled requests.
+async fn name_targets(remote: &Remote, folder: &str, entries: &mut [Entry]) {
+    use futures_util::{StreamExt, stream};
+    use tokio::time::{Duration, timeout};
+
+    let Ok(fs) = remote.sftp() else { return };
+    let links = entries.iter_mut().filter(|e| e.kind == Kind::Link);
+    let lookups = stream::iter(links).for_each_concurrent(16, |entry| async move {
+        entry.target = fs
+            .read_link(remote_join(folder, &entry.name))
+            .await
+            .ok()
+            .map(|to| to.to_string());
+    });
+    let _ = timeout(Duration::from_millis(300), lookups).await;
 }
 
 pub fn read_local(path: &Path, strict: bool) -> Result<Vec<Entry>> {
@@ -179,6 +223,15 @@ impl Location {
         }
     }
 
+    pub(crate) async fn canonical_listing(
+        remote: &Remote,
+        path: String,
+    ) -> Result<(Self, Vec<Entry>)> {
+        let mut entries = read_remote(remote, &path).await?;
+        name_targets(remote, &path, &mut entries).await;
+        Ok((Self::Remote(path), entries))
+    }
+
     pub async fn list(&self, connection: Option<&Remote>) -> Result<(Self, Vec<Entry>)> {
         match self {
             Self::Local(path) => {
@@ -192,15 +245,18 @@ impl Location {
             }
             Self::Remote(path) => {
                 let remote = connection.context("Disconnected")?;
-                let path = remote.sftp.canonicalize(path.as_str()).await?;
-                let entries = read_remote(remote, &path).await?;
-                Ok((Self::Remote(path), entries))
+                let path = if remote.storage().is_some() {
+                    crate::remote::storage::canonical(path)?
+                } else {
+                    remote.sftp()?.canonicalize(path.as_str()).await?
+                };
+                Self::canonical_listing(remote, path).await
             }
         }
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Edit {
     NewFolder(String),
     Rename(String, String),
@@ -237,8 +293,20 @@ pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<(
             }
         }
         Location::Remote(dir) => {
-            let fs = &remote.context("Disconnected")?.sftp;
+            let remote = remote.context("Disconnected")?;
             let path = |name: &str| remote_join(dir, name);
+            if let Some(provider) = remote.storage() {
+                return match op {
+                    Edit::NewFolder(name) => provider.mkdir(&path(&name)).await,
+                    Edit::Rename(old, new) => {
+                        provider.rename(&path(&old), &path(&new), false).await
+                    }
+                    Edit::Delete(name, kind) => {
+                        provider.remove(&path(&name), kind == Kind::Folder).await
+                    }
+                };
+            }
+            let fs = remote.sftp()?;
             match op {
                 Edit::NewFolder(name) => fs.create_dir(path(&name)).await?,
                 Edit::Rename(old, new) => fs.rename(path(&old), path(&new)).await?,
