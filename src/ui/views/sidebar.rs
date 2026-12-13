@@ -26,31 +26,35 @@ impl Desktop {
     pub(super) fn sidebar(&self, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let transfers = self.app.view.transfers;
-        let head = row()
+        // The shelf's top row is part of the title bar: the lights on macOS, the button
+        // that puts the shelf away, and room to drag the window by.
+        let hide = control(Icon::Sidebar, p)
+            .mb(px(7.))
+            .tap("hide", cx, |d| d.app.view.sidebar = Some(false))
+            .tooltip(hint("Hide the shelf", p));
+        let mut head = row()
             .h(px(TOOLBAR))
             .flex_none()
+            .items_end()
             .gap(px(6.))
-            .px(px(4.))
-            .when(!transfers, |s| {
-                s.child(mark(p))
-                    .child(label("Elsewhere").font_weight(STRONG))
-            })
-            .when(transfers, |s| {
-                s.child(
-                    control(Icon::Back, p)
-                        .tap("return-files", cx, |d| d.app.view.transfers = false),
-                )
-                .child(label("Transfers").font_weight(STRONG))
-            })
-            .child(div().flex_1())
-            .child(control(Icon::Sidebar, p).tap("hide", cx, |d| d.app.view.sidebar = Some(false)));
+            .when(cfg!(target_os = "macos"), |s| s.pl(px(68.)));
+        head = if transfers {
+            head.child(
+                control(Icon::Back, p)
+                    .mb(px(7.))
+                    .tap("return-files", cx, |d| d.app.view.transfers = false),
+            )
+            .child(label("Transfers").font_weight(STRONG).mb(px(12.)))
+            .child(self.grip("shelf-grip", cx))
+            .child(hide)
+        } else {
+            head.child(hide).child(self.grip("shelf-grip", cx))
+        };
         let mut side = col()
             .w(px(metric::SIDEBAR))
             .flex_none()
             .h_full()
-            .bg(p.side)
-            .border_r_1()
-            .border_color(p.line)
+            .bg(p.back)
             .px(px(8.))
             .pb(px(9.))
             .child(head);
@@ -83,7 +87,7 @@ impl Desktop {
             .id("places")
             .overflow_y_scroll()
             .flex_1()
-            .child(group("Places", p));
+            .child(group("Here", p));
         let current = app.pair();
         let other = !app.view.places.iter().any(|place| &place.location == here);
         for (i, place) in app.view.places.iter().enumerate() {
@@ -104,7 +108,7 @@ impl Desktop {
                 },
             ));
         }
-        list = list.child(group("Hosts", p).mt(px(10.)));
+        list = list.child(group("Elsewhere", p).mt(px(10.)));
         let mut hosts = vec![&app.target];
         hosts.extend(app.pool.keys().filter(|h| **h != app.target));
         let max = hosts.len() + 4;

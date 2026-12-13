@@ -157,20 +157,6 @@ impl Tap for Div {
     }
 }
 
-pub fn mark(p: Palette) -> Div {
-    row()
-        .relative()
-        .size(px(18.))
-        .flex_none()
-        .child(glyph(Icon::MarkHere, p.ink).size(px(18.)))
-        .child(
-            glyph(Icon::MarkThere, p.accent_fill)
-                .size(px(18.))
-                .absolute()
-                .left_0(),
-        )
-}
-
 /// Explain an icon or reveal a truncated name without expanding the toolbar.
 pub fn hint(
     text: impl Into<gpui::SharedString>,

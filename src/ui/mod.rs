@@ -27,8 +27,17 @@ use theme::{Palette, metric};
 // GPUI also exports a native video surface on macOS.
 use widgets::{surface, *};
 
+/// `frame` says who draws the title bar. The desktop keeps its own, on its rail; a small
+/// window such as a password prompt leaves it to the system.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Frame {
+    System,
+    Rail,
+}
+
 pub fn launch<T: Render + 'static>(
     title: &'static str,
+    frame: Frame,
     initial: [f32; 2],
     minimum: [f32; 2],
     make: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
@@ -55,8 +64,11 @@ pub fn launch<T: Render + 'static>(
             window_min_size: Some(size(px(minimum[0]), px(minimum[1]))),
             titlebar: Some(TitlebarOptions {
                 title: Some(title.into()),
-                ..Default::default()
+                appears_transparent: frame == Frame::Rail,
+                // The three lights sit on the rail's centre line.
+                traffic_light_position: (frame == Frame::Rail).then(|| point(px(14.), px(16.))),
             }),
+            window_decorations: (frame == Frame::Rail).then_some(WindowDecorations::Client),
             app_id: Some("elsewhere".to_owned()),
             ..Default::default()
         };
@@ -163,6 +175,9 @@ pub struct Desktop {
     destination: views::workspace::context::Destination,
     /// Kept from the last frame so the rail can measure what it writes.
     text: Option<std::rc::Rc<WindowTextSystem>>,
+    /// The window has no title bar from the system, so the rail carries its buttons.
+    own_frame: bool,
+    maximized: bool,
     resizing: bool,
     hot_conflict: [Option<u64>; 2],
     progress_timer: Option<Task<()>>,
@@ -262,6 +277,8 @@ impl Desktop {
             choices: Default::default(),
             destination: Default::default(),
             text: None,
+            own_frame: false,
+            maximized: false,
             resizing: false,
             hot_conflict: [None; 2],
             progress_timer: None,
@@ -442,6 +459,12 @@ impl Render for Desktop {
             .unwrap_or_else(|| system_dark(w));
         self.palette = Palette::of(self.dark);
         self.text = Some(w.text_system().clone());
+        self.maximized = w.is_maximized();
+        // macOS draws its own lights on the rail. Windows always leaves the buttons to us;
+        // Linux does when the compositor agreed to client decorations.
+        self.own_frame = cfg!(target_os = "windows")
+            || cfg!(not(target_os = "macos"))
+                && matches!(w.window_decorations(), Decorations::Client { .. });
         let size = w.viewport_size();
         self.layout = Layout::new(
             size.width.into(),
@@ -479,6 +502,9 @@ impl Render for Desktop {
                 cx.listener(|this, _, _, _| this.resizing = false),
             );
         root = root.bg(p.back).child(self.workspace(cx));
+        if self.own_frame && !self.maximized && cfg!(not(target_os = "windows")) {
+            root = root.children(self.frame_edges(cx));
+        }
         if self.app.view.transfers && !self.app.view.sidebar_visible {
             root = root.child(self.queue_overlay(cx));
         }

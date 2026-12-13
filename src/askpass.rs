@@ -98,6 +98,7 @@ pub fn run() -> ! {
     let height = (if confirm { 128. } else { 170. }) + 18. * rows.clamp(1, 9) as f32;
     ui::launch(
         "OpenSSH for Elsewhere",
+        ui::Frame::System,
         [510., height],
         [400., if confirm { 146. } else { 188. }],
         move |w, cx| {

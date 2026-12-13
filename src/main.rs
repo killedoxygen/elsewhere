@@ -29,6 +29,7 @@ fn main() -> anyhow::Result<()> {
     let model = app::App::new(start, wake)?;
     ui::launch(
         "Elsewhere",
+        ui::Frame::Rail,
         [1240., 768.],
         [400., 420.],
         move |window, cx| ui::Desktop::new(model, updates, window, cx),

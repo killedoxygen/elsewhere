@@ -22,6 +22,8 @@ const SEAM: f32 = 24.;
 const LIFT: f32 = 7.;
 /// Room for the three lights macOS draws at the start of the first rail.
 const LIGHTS: f32 = 76.;
+/// The three window buttons and the air before them.
+const BUTTONS: f32 = 14. + 3. * metric::CONTROL + 4.;
 const SCALE: u32 = 3;
 
 /// The curve a front tab comes down on. A path cannot be clipped to, so the shape is
@@ -203,6 +205,7 @@ impl Desktop {
                     .map_or(0., |c| self.measure(c, FontWeight(420.)) + 4.);
         }
         tail += if settings { metric::CONTROL } else { 0. };
+        tail += if last && self.own_frame { BUTTONS } else { 0. };
         tail += if l.compact && connected {
             6. + metric::CONTROL
         } else {
@@ -497,7 +500,7 @@ impl Desktop {
                     .tooltip(hint("Open another folder elsewhere", p)),
             );
         }
-        bar = bar.child(div().flex_1().h_full());
+        bar = bar.child(self.grip(("grip", side as usize), cx));
         if listing && !filtering {
             bar = bar.child(
                 self.menu_button(
@@ -540,6 +543,10 @@ impl Desktop {
                     .tooltip(hint("Settings", p)),
             );
         }
+        let frame = last && self.own_frame;
+        if frame {
+            bar = bar.child(self.window_buttons(cx));
+        }
         bar.child(div().w(px(if last { 8. } else { SEAM })).flex_none())
             .child(
                 div()
@@ -550,6 +557,162 @@ impl Desktop {
                     .h(px(RIM))
                     .bg(tone.fill),
             )
+    }
+
+    /// The empty part of a rail is the title bar: it drags the window, and a double click
+    /// zooms it.
+    pub(in crate::ui::views) fn grip(
+        &self,
+        id: impl Into<ElementId>,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let grip = div().flex_1().h_full().id(id);
+        #[cfg(target_os = "windows")]
+        let grip = grip.window_control_area(WindowControlArea::Drag);
+        grip.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|_, e: &MouseDownEvent, w, _| {
+                if e.click_count < 2 {
+                    w.start_window_move()
+                } else if cfg!(target_os = "macos") {
+                    w.titlebar_double_click()
+                } else {
+                    w.zoom_window()
+                }
+            }),
+        )
+    }
+
+    /// Minimise, maximise and close, drawn in the same line as every other glyph. Where the
+    /// system draws its own, these are not shown.
+    fn window_buttons(&self, cx: &Context<Self>) -> Div {
+        let p = self.palette;
+        let face = |id: &'static str, mark: AnyElement| {
+            row()
+                .justify_center()
+                .size(px(metric::CONTROL))
+                .flex_none()
+                .rounded(px(7.))
+                .text_color(p.ink_2)
+                .child(mark)
+                .id(id)
+        };
+        let dash = div()
+            .w(px(10.))
+            .h(px(1.5))
+            .rounded(px(1.))
+            .bg(p.ink_2)
+            .into_any_element();
+        let frame = div()
+            .size(px(10.))
+            .rounded(px(3.))
+            .border(px(1.5))
+            .border_color(p.ink_2)
+            .into_any_element();
+        let cross = glyph(Icon::Close, p.ink_2).into_any_element();
+        let minimise = face("minimise", dash)
+            .hover(move |s| s.bg(p.behind))
+            .tooltip(hint("Minimise", p));
+        let maximise = face("maximise", frame)
+            .hover(move |s| s.bg(p.behind))
+            .tooltip(hint(
+                if self.maximized {
+                    "Restore"
+                } else {
+                    "Maximise"
+                },
+                p,
+            ));
+        let close = face("close", cross)
+            .hover(move |s| s.bg(p.there))
+            .tooltip(hint("Close", p));
+        #[cfg(target_os = "windows")]
+        let (minimise, maximise, close) = (
+            minimise.window_control_area(WindowControlArea::Min),
+            maximise.window_control_area(WindowControlArea::Max),
+            close.window_control_area(WindowControlArea::Close),
+        );
+        #[cfg(not(target_os = "windows"))]
+        let (minimise, maximise, close) = (
+            minimise.on_click(cx.listener(|_, _, w, _| w.minimize_window())),
+            maximise.on_click(cx.listener(|_, _, w, _| w.zoom_window())),
+            close.on_click(cx.listener(|d, _, w, cx| {
+                // The same question the system's own button would lead to.
+                if d.app.busy() || !d.app.edits.is_empty() {
+                    d.ask(Dialog::Quit, "");
+                    cx.notify()
+                } else {
+                    w.remove_window()
+                }
+            })),
+        );
+        row()
+            .flex_none()
+            .gap(px(2.))
+            .ml(px(14.))
+            .mb(px(LIFT))
+            .child(minimise)
+            .child(maximise)
+            .child(close)
+    }
+
+    /// Without the system's frame nothing resizes the window, so its edges do.
+    pub(in crate::ui) fn frame_edges(&self, cx: &Context<Self>) -> Vec<Stateful<Div>> {
+        use ResizeEdge::*;
+        const EDGE: f32 = 5.;
+        const CORNER: f32 = 8.;
+        let zone = |id: &'static str, edge: ResizeEdge, cursor: CursorStyle| {
+            div().absolute().id(id).cursor(cursor).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |_, _, w, cx| {
+                    cx.stop_propagation();
+                    w.start_window_resize(edge)
+                }),
+            )
+        };
+        let (ns, ew) = (CursorStyle::ResizeUpDown, CursorStyle::ResizeLeftRight);
+        let (down, up) = (
+            CursorStyle::ResizeUpLeftDownRight,
+            CursorStyle::ResizeUpRightDownLeft,
+        );
+        vec![
+            zone("edge-top", Top, ns)
+                .top_0()
+                .left(px(CORNER))
+                .right(px(CORNER))
+                .h(px(EDGE)),
+            zone("edge-bottom", Bottom, ns)
+                .bottom_0()
+                .left(px(CORNER))
+                .right(px(CORNER))
+                .h(px(EDGE)),
+            zone("edge-left", Left, ew)
+                .left_0()
+                .top(px(CORNER))
+                .bottom(px(CORNER))
+                .w(px(EDGE)),
+            zone("edge-right", Right, ew)
+                .right_0()
+                .top(px(CORNER))
+                .bottom(px(CORNER))
+                .w(px(EDGE)),
+            zone("corner-top-left", TopLeft, down)
+                .top_0()
+                .left_0()
+                .size(px(CORNER)),
+            zone("corner-bottom-right", BottomRight, down)
+                .bottom_0()
+                .right_0()
+                .size(px(CORNER)),
+            zone("corner-top-right", TopRight, up)
+                .top_0()
+                .right_0()
+                .size(px(CORNER)),
+            zone("corner-bottom-left", BottomLeft, up)
+                .bottom_0()
+                .left_0()
+                .size(px(CORNER)),
+        ]
     }
 
     /// The one arrow. It faces the folder it would send to and lights when it can.

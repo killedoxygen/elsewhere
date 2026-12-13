@@ -4,8 +4,6 @@ use gpui::{Rgba, rgb};
 /// Every colour the interface uses, for one theme.
 #[derive(Clone, Copy)]
 pub struct Palette {
-    /// The sidebar and anything else that stands beside the content.
-    pub side: Rgba,
     /// The content itself: both panes and the welcome page.
     pub surface: Rgba,
     /// Menus, dialogs and toasts.
@@ -50,7 +48,6 @@ impl Palette {
     pub fn of(dark: bool) -> Self {
         if dark {
             Self {
-                side: rgb(0x131112),
                 surface: rgb(0x181617),
                 raised: rgb(0x221f20),
                 line: rgb(0x242122),
@@ -79,7 +76,6 @@ impl Palette {
             }
         } else {
             Self {
-                side: rgb(0xf7f5f4),
                 surface: rgb(0xffffff),
                 raised: rgb(0xffffff),
                 line: rgb(0xece8e6),
