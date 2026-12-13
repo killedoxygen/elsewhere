@@ -65,6 +65,7 @@ jobs:
           cargo +stable test --locked --target "$TARGET" openssh_round_trip -- --ignored
           cargo +stable build --locked --target "$TARGET"
           ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" tests/desktop-smoke.sh
+          ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" tests/workspace-smoke.sh
       - name: Build and package
         if: github.event_name != 'pull_request'
         shell: bash
