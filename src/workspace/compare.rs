@@ -46,13 +46,20 @@ impl Change {
         } else {
             (&self.right, &self.left, &self.remote)
         };
-        let mut task = Transfer::new(source.clone(), destination.clone(), meta.as_ref()?.kind);
+        let meta = meta.as_ref()?;
+        let mut task = Transfer::new(source.clone(), destination.clone(), meta.kind);
         if let Some((a, b)) = self.hashes {
             task.policy = Policy::Replace;
             let (src, dst) = if upload { (a, b) } else { (b, a) };
             task.guard = Some(Guard {
                 source: Some(src),
                 destination: Some(dst),
+                ..Default::default()
+            });
+        } else if meta.kind == Kind::File {
+            task.guard = Some(Guard {
+                source_info: Some((meta.size, meta.modified)),
+                ..Default::default()
             });
         }
         Some(task)

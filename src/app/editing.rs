@@ -132,6 +132,7 @@ impl App {
         task.guard = Some(Guard {
             source: Some(hash),
             destination: Some(session.copy.saved),
+            ..Default::default()
         });
         task.policy = Policy::Replace;
         session.uploading = Some(task.id);

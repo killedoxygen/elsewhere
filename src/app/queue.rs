@@ -1,5 +1,7 @@
+mod batch;
 mod scheduler;
 use super::*;
+pub use batch::Batch;
 
 impl App {
     pub fn enqueue(&mut self, side: Side) {
@@ -49,30 +51,6 @@ impl App {
         self.start_next();
         self.save_jobs();
     }
-    pub fn prepare_to_close(&mut self) {
-        self.send.0.request_repaint();
-        for job in &mut self.jobs {
-            if !job.pending() {
-                continue;
-            }
-            let cancel = self.book.private || job.edit.is_some();
-            if matches!(job.status, Status::Running) {
-                if cancel {
-                    job.progress.cancel.store(true, Relaxed);
-                } else {
-                    job.progress.pause.store(true, Relaxed);
-                }
-            } else {
-                job.status = if cancel {
-                    Status::Canceled
-                } else {
-                    Status::Paused
-                };
-            }
-        }
-        self.save_jobs();
-    }
-
     pub fn cancel(&mut self, index: usize) {
         let Some(job) = self.jobs.get_mut(index) else {
             return;
@@ -165,10 +143,10 @@ impl App {
                 }
             }
         }
-        if let Some(guard) = &mut job.task.guard {
-            guard.destination = None;
-        }
-        job.task.policy = policy;
+        let Status::Conflict(info) = &job.status else {
+            return;
+        };
+        job.task.resolve(info, policy);
         self.retry(index, false);
     }
 

@@ -4,3 +4,4 @@ pub mod jobs;
 pub mod picker;
 pub mod places;
 pub mod preferences;
+pub mod queue;

@@ -25,6 +25,7 @@ impl Transfer {
         let existing = self.to.stamp(pool).await?;
         if let Some(old) = &existing {
             let conflict = || Conflict {
+                current: None,
                 existing: old.clone(),
                 incoming: source.clone(),
             };
@@ -33,10 +34,17 @@ impl Transfer {
                     progress.skipped.fetch_add(1, Relaxed);
                     return Ok(());
                 }
-                Policy::Replace if old.kind == Kind::File => {}
+                Policy::Replace if old.kind == Kind::File => {
+                    if let Some(approved) = self.guard.as_ref().and_then(|g| g.approved.as_ref())
+                        && old != approved
+                    {
+                        return Err(conflict().into());
+                    }
+                }
                 Policy::Continue if old.kind == Kind::File && old.size == source.size => {
                     let (a, b) = tokio::try_join!(self.from.digest(pool), self.to.digest(pool))?;
                     if a == b {
+                        progress.reused.fetch_add(old.size, Relaxed);
                         progress.bytes.fetch_add(old.size, Relaxed);
                         return Ok(());
                     }
@@ -83,8 +91,10 @@ impl Transfer {
                         existing.is_some(),
                         "The destination disappeared. Compare again."
                     );
-                    if self.to.digest(pool).await? != hash {
+                    let current = self.to.digest(pool).await?;
+                    if current != hash {
                         return Err(Conflict {
+                            current: Some(current),
                             existing: existing.clone().unwrap(),
                             incoming: source.clone(),
                         }

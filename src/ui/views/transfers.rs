@@ -1,5 +1,6 @@
 //! The queue. It lives in the sidebar, or in a popover when there is no sidebar.
 mod entry;
+mod list;
 use crate::{
     app::{Job, Status},
     ui::{
@@ -12,6 +13,7 @@ use crate::{
 };
 use eframe::egui::*;
 use entry::entry;
+use list::content_height;
 
 const POPOVER_WIDTH: f32 = 284.;
 
@@ -46,25 +48,6 @@ pub fn button(ui: &Ui, area: Rect, cx: &mut Cx) {
     cx.view.transfers = open;
 }
 
-fn content_height(list: &[Job]) -> f32 {
-    if list.is_empty() {
-        return 64.;
-    }
-    let waiting = list.iter().filter(|j| jobs::pending(j)).count();
-    let finished = list.len() - waiting;
-    let mut height = list.len() as f32 * metric::ROW;
-    if waiting > 0 {
-        height += metric::SECTION;
-    }
-    if finished > 0 {
-        height += metric::SECTION;
-    }
-    if waiting > 0 && finished > 0 {
-        height += 10.;
-    }
-    height + 4.
-}
-
 enum Outcome {
     Cancel(usize),
     Visit(usize),
@@ -93,68 +76,8 @@ pub fn queue(ui: &mut Ui, area: Rect, cx: &mut Cx) {
         );
         return;
     }
-    // Work still to do keeps its order. Finished work shows the newest first.
-    let waiting: Vec<usize> = (0..app.jobs.len())
-        .filter(|&i| jobs::pending(&app.jobs[i]))
-        .collect();
-    let finished: Vec<usize> = (0..app.jobs.len())
-        .rev()
-        .filter(|&i| !jobs::pending(&app.jobs[i]))
-        .collect();
     let on_side = cx.view.frame.sidebar;
-    let mut outcome = None;
-    let mut list = surface::region(ui, area, "queue");
-    list.spacing_mut().item_spacing.y = 0.;
-    ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(&mut list, |ui| {
-            let take = |ui: &mut Ui, h: f32| ui.allocate_space(vec2(ui.available_width(), h)).1;
-            if !waiting.is_empty() {
-                let rate = jobs::running(&app.jobs)
-                    .map(|job| format!(" · {}", jobs::pace(job).rate))
-                    .unwrap_or_default();
-                let title = take(ui, metric::SECTION);
-                row::caption(ui, title, &format!("{} left{rate}", waiting.len()));
-                if row::caption_action(ui, title, "Cancel all").clicked() {
-                    cx.emit(Action::CancelAll);
-                }
-                for &index in &waiting {
-                    let area = take(ui, metric::ROW);
-                    if ui.is_rect_visible(area) {
-                        outcome =
-                            entry(ui, area, index, &app.jobs[index], on_side).or(outcome.take());
-                    }
-                }
-            }
-            if !finished.is_empty() {
-                if !waiting.is_empty() {
-                    take(ui, 10.);
-                }
-                let title = take(ui, metric::SECTION);
-                row::caption(
-                    ui,
-                    title,
-                    if finished.iter().any(|i| app.jobs[*i].retained()) {
-                        "History"
-                    } else {
-                        "Finished"
-                    },
-                );
-                if row::caption_action(ui, title, "Clear")
-                    .on_hover_text("Clear finished transfers")
-                    .clicked()
-                {
-                    cx.emit(Action::ClearFinished);
-                }
-                for &index in &finished {
-                    let area = take(ui, metric::ROW);
-                    if ui.is_rect_visible(area) {
-                        outcome =
-                            entry(ui, area, index, &app.jobs[index], on_side).or(outcome.take());
-                    }
-                }
-            }
-        });
+    let outcome = list::show(ui, area, cx);
     match outcome {
         Some(Outcome::Cancel(index)) => cx.emit(Action::Cancel(index)),
         Some(Outcome::Details(index)) => {

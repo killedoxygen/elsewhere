@@ -42,7 +42,12 @@ fn tabs(ui: &Ui, head: Rect, cx: &mut Cx) {
         .app
         .jobs
         .iter()
-        .filter(|j| matches!(j.status, crate::app::Status::Failed(_)))
+        .filter(|j| {
+            matches!(
+                j.status,
+                crate::app::Status::Failed(_) | crate::app::Status::Conflict(_)
+            )
+        })
         .count();
     let badge = if waiting > 0 {
         Some((short_count(waiting), p.accent_fill))

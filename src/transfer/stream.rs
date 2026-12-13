@@ -62,6 +62,7 @@ impl Node {
             );
             left -= n as u64;
         }
+        progress.reused.fetch_add(meta.size, Relaxed);
         progress.bytes.fetch_add(meta.size, Relaxed);
         Ok(Some(meta.size))
     }

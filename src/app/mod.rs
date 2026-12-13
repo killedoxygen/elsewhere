@@ -11,6 +11,7 @@ mod events;
 mod jobs;
 mod pairs;
 mod queue;
+pub use queue::Batch;
 
 use crate::{
     destination::{Launch, Request},

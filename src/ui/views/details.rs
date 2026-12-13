@@ -90,7 +90,9 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, id: u64) -> bool {
         }
         _ => return true,
     }
-    if job.retained() && choice(ui, "Cancel transfer", Tone::Quiet) {
+    if (job.retained() || matches!(job.status, Status::Failed(_)))
+        && choice(ui, "Cancel transfer", Tone::Quiet)
+    {
         action = Some(Action::Cancel(i));
     }
     if let Some(action) = action {

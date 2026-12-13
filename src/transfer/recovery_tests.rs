@@ -80,6 +80,7 @@ async fn history_preserves_resume_identity_and_guards() -> Result<()> {
     task.guard = Some(Guard {
         source: Some([1; 32]),
         destination: Some([2; 32]),
+        ..Default::default()
     });
     task.resume = true;
     let bytes = serde_json::to_vec(&task)?;

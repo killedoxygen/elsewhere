@@ -9,7 +9,11 @@ pub(super) fn entry(
 ) -> Option<Outcome> {
     let p = Palette::get(ui);
     let done = matches!(job.status, Status::Done);
-    let response = ui.interact(area, ui.make_persistent_id(("job", index)), Sense::click());
+    let response = ui.interact(
+        area,
+        ui.make_persistent_id(("job", job.task.id)),
+        Sense::click(),
+    );
     let hovered = ui.rect_contains_pointer(area);
     let toward = if job.task.upload() { "to" } else { "from" };
     let mut detail = format!("{toward} {}", job.target());

@@ -36,6 +36,7 @@ impl Transfer {
                 if let Some(existing) = to.stamp(&engine.pool).await? {
                     if self.policy == Policy::Ask && !self.resume {
                         return Err(Conflict {
+                            current: None,
                             existing,
                             incoming: meta.clone(),
                         }
@@ -99,6 +100,7 @@ impl Transfer {
             && let Some(existing) = self.to.stamp(&engine.pool).await?
         {
             return Err(Conflict {
+                current: None,
                 existing,
                 incoming: meta,
             }

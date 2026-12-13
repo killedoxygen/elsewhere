@@ -23,11 +23,29 @@ pub struct Pace {
     pub fraction: Option<f32>,
 }
 
-pub fn pace(job: &Job) -> Pace {
-    let done = job.progress.bytes.load(Relaxed);
+fn rate(job: &Job) -> u64 {
     let elapsed = job
         .started
         .map_or(0.1, |start| start.elapsed().as_secs_f64().max(0.1));
+    let bytes = job
+        .progress
+        .bytes
+        .load(Relaxed)
+        .saturating_sub(job.progress.reused.load(Relaxed));
+    (bytes as f64 / elapsed) as u64
+}
+
+pub fn total_rate(jobs: &[Job]) -> Option<String> {
+    let total = jobs
+        .iter()
+        .filter(|j| matches!(j.status, Status::Running))
+        .map(rate)
+        .sum::<u64>();
+    (total > 0).then(|| format!("{}/s", format::bytes(total)))
+}
+
+pub fn pace(job: &Job) -> Pace {
+    let done = job.progress.bytes.load(Relaxed);
     let fraction = match job.progress.source.get() {
         Some((Kind::File, size)) if *size > 0 => Some((done as f32 / *size as f32).min(1.)),
         _ => None,
@@ -37,7 +55,7 @@ pub fn pace(job: &Job) -> Pace {
             || format::bytes(done),
             |f| format!("{}%", (f * 100.) as u32),
         ),
-        rate: format!("{}/s", format::bytes((done as f64 / elapsed) as u64)),
+        rate: format!("{}/s", format::bytes(rate(job))),
         fraction,
     }
 }

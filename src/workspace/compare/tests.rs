@@ -80,7 +80,7 @@ async fn both_versions_are_checked_after_review_even_for_same_size_edits() -> Re
         false,
     )
     .await?;
-    let task = plan.jobs(true).pop().unwrap();
+    let mut task = plan.jobs(true).pop().unwrap();
     fs::write(&right, "edit")?;
     assert!(
         task.run(engine(), Arc::default())
@@ -89,6 +89,21 @@ async fn both_versions_are_checked_after_review_even_for_same_size_edits() -> Re
             .is::<Conflict>()
     );
     assert_eq!(fs::read(&right)?, b"edit");
+    let conflict = task
+        .run(engine(), Arc::default())
+        .await
+        .unwrap_err()
+        .downcast::<Conflict>()?;
+    task.resolve(&conflict, Policy::Replace);
+    fs::write(&right, "another edit")?;
+    assert!(
+        task.run(engine(), Arc::default())
+            .await
+            .unwrap_err()
+            .is::<Conflict>()
+    );
+    assert_eq!(fs::read(&right)?, b"another edit");
+    let task = plan.jobs(true).pop().unwrap();
     fs::write(&right, "into")?;
     fs::write(&left, "more")?;
     assert!(task.run(engine(), Arc::default()).await.is_err());

@@ -56,7 +56,7 @@ pub enum Action {
     Sync(bool),
     ClearHistory,
     TogglePrivacy,
-    CancelAll,
+    Batch(crate::app::Batch),
     /// Open the folder a finished transfer landed in.
     Visit(usize),
     ClearFinished,

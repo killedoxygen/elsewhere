@@ -23,6 +23,7 @@ use tokio::sync::Semaphore;
 #[derive(Default)]
 pub struct Progress {
     pub bytes: AtomicU64,
+    pub reused: AtomicU64,
     pub cancel: AtomicBool,
     pub pause: AtomicBool,
     pub skipped: AtomicU64,
@@ -45,8 +46,12 @@ pub enum Policy {
     Continue,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Guard {
+    /// New files in a comparison do not need a full download just for review.
+    pub source_info: Option<(u64, Option<std::time::SystemTime>)>,
+    pub approved: Option<Stamp>,
     pub source: Option<Fingerprint>,
     pub destination: Option<Fingerprint>,
 }
@@ -65,6 +70,7 @@ pub struct Transfer {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Conflict {
+    pub current: Option<Fingerprint>,
     pub existing: Stamp,
     pub incoming: Stamp,
 }
@@ -94,6 +100,20 @@ impl Transfer {
             resume: false,
         }
     }
+    pub fn resolve(&mut self, conflict: &Conflict, policy: Policy) {
+        self.policy = policy;
+        if self.kind != Kind::File {
+            return;
+        }
+        let guard = self.guard.get_or_insert_default();
+        guard.approved = (policy == Policy::Replace).then(|| conflict.existing.clone());
+        guard.destination = if policy == Policy::Replace {
+            conflict.current
+        } else {
+            None
+        };
+    }
+
     pub fn hosts(&self) -> impl Iterator<Item = &str> {
         [self.from.host(), self.to.host()].into_iter().flatten()
     }
@@ -117,6 +137,12 @@ impl Transfer {
                 meta.kind == self.kind,
                 "The source type changed since review."
             );
+            if let Some(reviewed) = self.guard.as_ref().and_then(|g| g.source_info) {
+                ensure!(
+                    reviewed == (meta.size, meta.modified),
+                    "The source changed since review. Compare again."
+                );
+            }
             self.ensure_parents(&engine.pool).await?;
             if self.kind == Kind::Folder {
                 return self.to.create_dir(&engine.pool).await;

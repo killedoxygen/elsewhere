@@ -123,16 +123,15 @@ impl App {
                     self.cancel(index);
                 }
             }
-            Action::CancelAll => {
-                for index in 0..self.jobs.len() {
-                    if jobs::pending(&self.jobs[index]) {
-                        self.cancel(index);
-                    }
-                }
-            }
+            Action::Batch(action) => self.batch(action),
             Action::Visit(index) => self.visit(index),
             Action::ClearFinished => {
-                self.jobs.retain(crate::app::Job::retained);
+                self.jobs.retain(|j| {
+                    !matches!(
+                        j.status,
+                        crate::app::Status::Done | crate::app::Status::Canceled
+                    )
+                });
                 self.save_jobs();
             }
             Action::Connect(target) => self.connect(target),
@@ -162,7 +161,7 @@ impl App {
             Action::Notice(message) => self.notice(message),
             Action::Quit => {
                 self.view.quitting = true;
-                self.prepare_to_close();
+                self.batch(crate::app::Batch::Close);
             }
         }
     }
