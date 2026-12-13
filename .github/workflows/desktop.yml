@@ -1,0 +1,50 @@
+name: Desktop
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+      - name: Install Linux test tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openssh-server openssh-sftp-server xvfb xauth xdotool libgl1-mesa-dri
+          sudo mkdir -p /run/sshd
+      - run: cargo +stable fmt --check
+      - run: cargo +stable clippy --locked --all-targets -- -D warnings
+      - run: cargo +stable test --locked
+      - name: OpenSSH and desktop integration
+        if: runner.os == 'Linux'
+        run: |
+          cargo +stable test --locked openssh_round_trip -- --ignored
+          cargo +stable build --locked
+          tests/desktop-smoke.sh
+      - name: Build and package
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          cargo +stable build --release --locked
+          bash packaging/package.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.event_name != 'pull_request'
+        with:
+          name: Elsewhere-${{ runner.os }}-${{ runner.arch }}
+          path: target/packages
+          if-no-files-found: error

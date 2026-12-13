@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Elsewhere
+Comment=Browse local and remote files over SFTP
+Exec=elsewhere %f
+Icon=elsewhere
+Terminal=false
+Categories=Network;FileTransfer;
+StartupWMClass=elsewhere
