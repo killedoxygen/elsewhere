@@ -177,10 +177,10 @@ fn sheet(ctx: &Context, scale: f32) -> TextureHandle {
     texture
 }
 
-fn sprite(ui: &Ui, at: Pos2, glyph: Icon, tint: Color32, scale: f32) {
+fn sprite(ui: &Ui, at: Pos2, glyph: Icon, tint: Color32) {
     let ppp = ui.ctx().pixels_per_point();
-    let sheet = sheet(ui.ctx(), ppp * scale);
-    let side = CELL * scale;
+    let sheet = sheet(ui.ctx(), ppp);
+    let side = CELL;
     // Whole pixels keep the one-to-one sheet crisp.
     let min = ((at.to_vec2() - Vec2::splat(side / 2.)) * ppp).round() / ppp;
     let uv = Rect::from_min_size(
@@ -198,13 +198,10 @@ fn sprite(ui: &Ui, at: Pos2, glyph: Icon, tint: Color32, scale: f32) {
     );
 }
 pub fn icon(ui: &Ui, at: Pos2, glyph: Icon, color: Color32) {
-    sprite(ui, at, glyph, color, 1.);
-}
-pub fn icon_large(ui: &Ui, at: Pos2, glyph: Icon, color: Color32) {
-    sprite(ui, at, glyph, color, 2.);
+    sprite(ui, at, glyph, color);
 }
 pub fn object(ui: &Ui, at: Pos2, glyph: Icon, opacity: f32) {
-    sprite(ui, at, glyph, Color32::WHITE.gamma_multiply(opacity), 1.);
+    sprite(ui, at, glyph, Color32::WHITE.gamma_multiply(opacity));
 }
 
 pub fn file_glyph(name: &str, kind: Kind) -> Icon {

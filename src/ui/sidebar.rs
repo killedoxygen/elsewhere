@@ -96,6 +96,10 @@ impl App {
             r.left_top() + vec2(8., HEAD),
             r.right_bottom() - vec2(8., 8.),
         );
+        let t = ui
+            .ctx()
+            .animate_bool_responsive(ui.make_persistent_id("transfers_open"), self.view.transfers);
+        ui.multiply_opacity(0.6 + 0.4 * if self.view.transfers { t } else { 1. - t });
         if self.view.transfers {
             self.queue(ui, content);
         } else {
@@ -199,6 +203,21 @@ impl App {
             },
         ) {
             self.toggle_hidden();
+            ui.close();
+        }
+        if menu_row(
+            ui,
+            ic::SLIDERS,
+            "Reduce motion",
+            None,
+            self.view.preferences.reduce_motion,
+        )
+        .clicked()
+        {
+            let prefs = &mut self.view.preferences;
+            prefs.reduce_motion = !prefs.reduce_motion;
+            prefs.apply_motion(ui.ctx());
+            prefs.save();
             ui.close();
         }
         if menu_item(ui, ic::REFRESH, "Reload SSH hosts") {

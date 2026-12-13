@@ -394,7 +394,7 @@ impl App {
             return;
         }
         if self.connecting() && key(Key::Escape) {
-            self.disconnect();
+            self.cancel_connect();
             return;
         }
         if key(Key::Tab) {

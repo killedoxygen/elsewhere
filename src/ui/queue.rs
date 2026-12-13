@@ -39,6 +39,8 @@ fn glyph(job: &Job) -> Icon {
 fn progress_rect(ui: &Ui, r: Rect, fraction: Option<f32>) -> Rect {
     if let Some(f) = fraction {
         r.with_max_x(r.left() + r.width() * f)
+    } else if ui.style().animation_time == 0. {
+        Rect::from_center_size(r.center(), vec2(r.width() * 0.3, r.height()))
     } else {
         let t = (ui.input(|i| i.time) * 2.4).sin() as f32;
         rect(

@@ -11,10 +11,6 @@ impl App {
         self.view.value = value;
         self.view.focus = true;
     }
-    pub(super) fn open_connect(&mut self) {
-        self.reload_hosts();
-        self.dialog(Dialog::Connect, String::new());
-    }
     pub(super) fn go_to(&mut self, side: Side) {
         self.dialog(Dialog::GoTo(side), self.pane(side).path.label());
     }
@@ -42,16 +38,11 @@ impl App {
             Dialog::NewFolder(_) => ("New folder", "Create", "Folder name"),
             Dialog::Rename(..) => ("Rename", "Rename", "New name"),
             Dialog::Delete(..) => ("Delete permanently?", "Delete", ""),
-            Dialog::Connect => (
-                "Connect to a host",
-                "Connect",
-                "SSH alias or user@host:port",
-            ),
+            Dialog::Connect => ("Change host", "", ""),
             Dialog::Quit => ("Transfers in progress", "Cancel transfers", ""),
         };
         let mut accept = false;
         let mut close = false;
-        let mut choice = None;
         let modal = Modal::new(Id::unique("dialog"))
             .frame(
                 Frame::window(ctx.global_style().as_ref())
@@ -61,7 +52,44 @@ impl App {
             .backdrop_color(Color32::from_black_alpha(72));
         let response = modal.show(ctx, |ui| {
             let c = Colors::new(ui);
-            ui.set_width((ctx.content_rect().width() - 70.).min(380.));
+            ui.set_width((ctx.content_rect().width() - 70.).min(420.));
+            if matches!(dialog, Dialog::Connect) {
+                let (title, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+                text(
+                    ui,
+                    title.left_center() + vec2(8., 0.),
+                    heading,
+                    strong(15.),
+                    c.text,
+                );
+                close = action(
+                    ui,
+                    rect(title.right() - ROW, title.top(), ROW, ROW),
+                    ic::CLOSE,
+                    "Close",
+                    true,
+                )
+                .clicked();
+                let count = if self.view.picker.tailnet {
+                    match &self.devices {
+                        crate::tailscale::Devices::Ready(peers) => peers.len(),
+                        _ => 0,
+                    }
+                } else {
+                    self.hosts.len()
+                };
+                let rows = count.clamp(3, 6) as f32;
+                let (r, _) = ui.allocate_exact_size(
+                    vec2(
+                        ui.available_width(),
+                        self.view.heading_height() + COLS + rows * ROW + 10.,
+                    ),
+                    Sense::hover(),
+                );
+                self.host_picker(ui, r);
+                return;
+            }
             ui.spacing_mut().item_spacing.y = 0.;
             ui.label(RichText::new(heading).font(strong(15.)).color(c.text));
             ui.add_space(10.);
@@ -109,57 +137,6 @@ impl App {
                     }
                 }
             }
-            if matches!(dialog, Dialog::Connect) {
-                let needle = self.view.value.to_lowercase();
-                let aliases: Vec<_> = self
-                    .hosts
-                    .iter()
-                    .map(|h| &h.alias)
-                    .filter(|s| s.to_lowercase().contains(&needle))
-                    .collect();
-                if aliases.is_empty() && needle.is_empty() {
-                    ui.add_space(10.);
-                    ui.label(
-                        RichText::new("Hosts from your SSH config will appear here.")
-                            .color(c.faint)
-                            .size(12.5),
-                    );
-                } else if !aliases.is_empty() {
-                    ui.add_space(8.);
-                    ScrollArea::vertical().max_height(6. * ROW).show_rows(
-                        ui,
-                        ROW,
-                        aliases.len(),
-                        |ui, range| {
-                            for i in range {
-                                let name = aliases[i];
-                                let (r, resp) = ui.allocate_exact_size(
-                                    vec2(ui.available_width(), ROW),
-                                    Sense::click(),
-                                );
-                                if resp.hovered() {
-                                    ui.painter().rect_filled(r, 8, c.hover);
-                                }
-                                icon(ui, r.left_center() + vec2(16., 0.), ic::HOST, c.muted);
-                                clipped(
-                                    ui,
-                                    Rect::from_min_max(
-                                        r.left_top() + vec2(32., 0.),
-                                        r.right_bottom() - vec2(8., 0.),
-                                    ),
-                                    name,
-                                    font(13.),
-                                    c.text,
-                                );
-                                if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                                    choice = Some(name.clone());
-                                    accept = true;
-                                }
-                            }
-                        },
-                    );
-                }
-            }
             ui.add_space(12.);
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::hover());
             let w = if matches!(dialog, Dialog::Quit) {
@@ -191,7 +168,7 @@ impl App {
         if !accept {
             return;
         }
-        let value = choice.unwrap_or_else(|| self.view.value.clone());
+        let value = self.view.value.clone();
         if let Dialog::NewFolder(side) | Dialog::Rename(side, _) = dialog
             && let Err(e) = self.pane(side).path.validate_child(&value)
         {
@@ -200,7 +177,7 @@ impl App {
         }
         self.view.dialog = None;
         match dialog {
-            Dialog::Connect => self.connect(value),
+            Dialog::Connect => unreachable!(),
             Dialog::GoTo(side) => {
                 let pane = self.pane(side);
                 self.navigate(side, Nav::Go, pane.path.resolve(&value, &pane.home));

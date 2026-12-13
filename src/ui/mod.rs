@@ -1,10 +1,11 @@
 mod browser;
 mod connect;
 mod sidebar;
-use crate::files::Location;
+use crate::{files::Location, tailscale::Devices};
 use style::*;
 mod dialogs;
 mod list;
+mod preferences;
 mod queue;
 mod style;
 
@@ -108,11 +109,18 @@ pub struct View {
     sidebar_visible: bool,
     compact: bool,
     pub address: String,
+    pub connect_started: Option<Instant>,
+    pub preferences: preferences::Preferences,
+    picker: connect::Picker,
+    opened: [Option<Instant>; 2],
     split: Option<f32>,
 }
 impl View {
-    pub fn new() -> Self {
+    pub fn new(ctx: &Context) -> Self {
+        let preferences = preferences::Preferences::load();
+        preferences.apply_motion(ctx);
         Self {
+            preferences,
             places: sidebar::places(),
             ..Default::default()
         }
@@ -121,7 +129,16 @@ impl View {
         if self.compact { STRIP } else { HEAD }
     }
 
+    pub fn folder_opened(&mut self, side: Side) {
+        self.opened[side as usize] = Some(Instant::now());
+    }
+
     pub fn reset_connection(&mut self) {
+        self.connect_started = None;
+        if matches!(self.dialog, Some(Dialog::Connect)) {
+            self.dialog = None;
+        }
+        self.picker.reset_query();
         self.connection_error = None;
         self.address.clear();
         if self.search == Some(Side::Remote) {
@@ -241,6 +258,17 @@ impl eframe::App for App {
     }
 }
 
+// Animate only on entry. The final frame stops requesting redraws.
+fn reveal(ui: &Ui, age: f32) -> f32 {
+    let duration = ui.style().animation_time;
+    if age >= duration {
+        1.
+    } else {
+        ui.ctx().request_repaint();
+        emath::easing::cubic_out(age / duration)
+    }
+}
+
 /// Height of the strip above the pane in a compact window.
 const STRIP: f32 = 36.;
 
@@ -262,6 +290,15 @@ impl App {
         let track = rect(bounds.left() + 8., y - 14., 80. + far + 6., 28.);
         ui.painter().rect_filled(track, 8, c.hover);
         let mut x = track.left() + 2.;
+        let t = ui.ctx().animate_bool_responsive(
+            ui.make_persistent_id("active_tab"),
+            self.active == Side::Remote,
+        );
+        raised(
+            ui,
+            rect(x + 82. * t, track.top() + 2., 80. + (far - 80.) * t, 24.),
+            6,
+        );
         for side in [Side::Local, Side::Remote] {
             let local = side == Side::Local;
             let seg = rect(x, track.top() + 2., if local { 80. } else { far }, 24.);
@@ -269,12 +306,11 @@ impl App {
             let resp = ui
                 .interact(seg, ui.make_persistent_id(("tab", side)), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand);
-            if active {
-                raised(ui, seg, 6);
-            } else if resp.hovered() {
-                ui.painter().rect_filled(seg, 9, c.hover);
-            }
-            let ink = if active { c.text } else { c.muted };
+            let ink = if active || resp.hovered() {
+                c.text
+            } else {
+                c.muted
+            };
             let lead = seg.left_center() + vec2(18., 0.);
             if local {
                 icon(ui, lead, ic::LAPTOP, ink);
@@ -319,16 +355,6 @@ impl App {
             Popup::menu(&menu)
                 .gap(6.)
                 .show(|ui| self.folder_menu(ui, self.active));
-        } else if action(
-            ui,
-            rect(right - 76., y - 15., 30., 30.),
-            ic::REFRESH,
-            "Reload SSH hosts",
-            true,
-        )
-        .clicked()
-        {
-            self.reload_hosts();
         }
     }
 
@@ -339,9 +365,19 @@ impl App {
         let total = pane.visible.len();
         let n = pane.selected.len();
         let label = if self.active == Side::Remote && self.connection.is_none() {
-            match self.hosts.len() {
-                1 => "1 host".to_owned(),
-                n => format!("{n} hosts"),
+            if self.connecting() {
+                format!("Connecting to {}", self.target)
+            } else if self.view.picker.tailnet {
+                match &self.devices {
+                    Devices::Ready(list) if list.len() == 1 => "1 device".to_owned(),
+                    Devices::Ready(list) => format!("{} devices", list.len()),
+                    _ => "Tailscale".to_owned(),
+                }
+            } else {
+                match self.hosts.len() {
+                    1 => "1 host".to_owned(),
+                    n => format!("{n} hosts"),
+                }
             }
         } else if n > 0 {
             let bytes = pane.selection().try_fold(0u64, |sum, e| {
@@ -384,20 +420,31 @@ impl App {
             ui.make_persistent_id("send"),
             Sense::click(),
         );
+        let armed = ui
+            .ctx()
+            .animate_bool_responsive(hit.id.with("enabled"), enabled);
+        let hover = ui
+            .ctx()
+            .animate_bool_responsive(hit.id.with("hover"), enabled && hit.hovered());
+        let pressing = ui.ctx().animate_bool_responsive(
+            hit.id.with("press"),
+            enabled && hit.is_pointer_button_down_on(),
+        );
+        let radius = if self.view.preferences.reduce_motion {
+            14.
+        } else {
+            14. + hover - 2. * pressing
+        };
+        let face = c
+            .surface
+            .lerp_to_gamma(c.send, armed)
+            .lerp_to_gamma(Color32::WHITE, 0.10 * hover);
         ui.painter().circle(
             at,
-            14.,
-            if enabled { c.send } else { c.surface },
-            if enabled {
-                Stroke::NONE
-            } else {
-                Stroke::new(1., c.raised_line)
-            },
+            radius,
+            face,
+            Stroke::new(1., c.raised_line.gamma_multiply(1. - armed)),
         );
-        if enabled && hit.hovered() {
-            ui.painter()
-                .circle_filled(at, 14., Color32::from_white_alpha(24));
-        }
         icon(
             ui,
             at,
@@ -408,7 +455,7 @@ impl App {
             } else {
                 ic::ARROW_LEFT
             },
-            if enabled { Color32::WHITE } else { c.faint },
+            c.faint.lerp_to_gamma(Color32::WHITE, armed),
         );
         let tip = if !enabled {
             "Select files to transfer between panes"
@@ -479,27 +526,24 @@ impl App {
 
     fn messages(&mut self, ui: &mut Ui, area: Rect) {
         let c = Colors::new(ui);
-        let pending = self.connecting();
-        let error = self.view.connection_error.is_some();
-        let label = if pending {
-            return;
-        } else if let Some(error) = &self.view.connection_error {
-            error.clone()
-        } else if let Some((s, t)) = &self.view.notice
+        let (label, age) = if let Some((s, t)) = &self.view.notice
             && t.elapsed().as_secs() < 8
         {
-            s.clone()
+            (s.clone(), t.elapsed().as_secs_f32())
         } else {
             return;
         };
         let width = (area.width() - 32.).min(520.);
-        let r = Rect::from_center_size(area.center_bottom() - vec2(0., 36.), vec2(width, 36.));
+        let mut layer = region(ui, area, "notice");
+        let ui = &mut layer;
+        let appear = reveal(ui, age);
+        ui.multiply_opacity(appear);
+        let r = Rect::from_center_size(
+            area.center_bottom() - vec2(0., 30. + 6. * appear),
+            vec2(width, 36.),
+        );
         lifted(ui, r, 9);
-        let mut left = r.left() + 16.;
-        if error {
-            icon(ui, pos2(left + 8., r.center().y), ic::WARNING, c.red);
-            left += 28.;
-        }
+        let left = r.left() + 16.;
         clipped(
             ui,
             Rect::from_min_max(pos2(left, r.top()), pos2(r.right() - 46., r.bottom())),
@@ -518,7 +562,6 @@ impl App {
         )
         .clicked()
         {
-            self.view.connection_error = None;
             self.view.notice = None;
         }
     }

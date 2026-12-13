@@ -6,6 +6,7 @@ mod files;
 mod hosts;
 mod pane;
 mod remote;
+mod tailscale;
 mod transfer;
 mod ui;
 

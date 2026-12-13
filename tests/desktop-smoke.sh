@@ -18,7 +18,7 @@ cleanup() {
     rm -rf "$root"
 }
 trap cleanup EXIT
-export HOME="$root/home" LIBGL_ALWAYS_SOFTWARE=1
+export HOME="$root/home" XDG_CONFIG_HOME="$root/config" LIBGL_ALWAYS_SOFTWARE=1
 unset WAYLAND_DISPLAY SSH_AUTH_SOCK SSH_ASKPASS
 mkdir -p "$HOME/.ssh" "$root/remote" "$root/bin"
 printf 'from local\n' > "$HOME/upload.txt"
@@ -48,26 +48,67 @@ CONFIG
 # OpenSSH gets the home directory from the OS user database, not HOME.
 cat > "$root/bin/ssh" <<WRAPPER
 #!/bin/sh
-exec "$ssh" -F "$HOME/.ssh/config" "\$@"
+case "\$*" in
+    *"demo@100.64.99.1 sftp")
+        echo attempt >> "$root/peer-request"
+        echo "Fixture offline" >&2
+        exit 1 ;;
+    *"fixture sftp") exec "$ssh" -F "$HOME/.ssh/config" "\$@" ;;
+    *) exit 1 ;;
+esac
 WRAPPER
-chmod +x "$root/bin/ssh"
+cat > "$root/bin/tailscale" <<'WRAPPER'
+#!/bin/sh
+[ "$*" = "status --json" ] || exit 1
+touch "$HOME/../queried"
+echo '{"BackendState":"Running","Peer":{"peer":{"HostName":"studio","Online":true,"TailscaleIPs":["100.64.99.1"]}}}'
+WRAPPER
+chmod +x "$root/bin/ssh" "$root/bin/tailscale"
 PATH="$root/bin:$PATH" "$app" &
 pid=$!
 win=$(timeout 15s xdotool search --sync --onlyvisible --name '^Elsewhere$' | head -1)
 xdotool windowfocus "$win"
 xdotool windowsize "$win" 1240 768
-sleep 0.6
-xdotool key --delay 50 ctrl+k
+sleep 1
+# Selecting Tailscale opts in to reading the device list. The fake peer
+# fails deliberately so we can exercise the inline Retry and switch back.
+[[ ! -e "$root/queried" ]]
+xdotool mousemove --window "$win" 834 22 click 1
+for _ in {1..50}; do
+    [[ -f "$root/queried" ]] && break
+    sleep 0.1
+done
+[[ -f "$root/queried" ]]
 sleep 0.3
-xdotool type fixture
-xdotool key Return
+xdotool type --delay 25 'demo@stu'
+xdotool key --delay 70 Down Return
+for _ in {1..50}; do
+    [[ -s "$root/peer-request" ]] && break
+    sleep 0.1
+done
+[[ -s "$root/peer-request" ]]
+sleep 0.5
+xdotool mousemove --window "$win" 1174 86 click 1
+for _ in {1..50}; do
+    [[ $(wc -l < "$root/peer-request") -eq 2 ]] && break
+    sleep 0.1
+done
+[[ $(wc -l < "$root/peer-request") -eq 2 ]]
+sleep 0.3
+xdotool mousemove --window "$win" 770 22 click 1
+sleep 0.2
+echo "Opt-in Tailscale selection and retry verified through the GUI"
+xdotool key --delay 70 ctrl+k
+sleep 0.3
+xdotool type --delay 25 fixture
+xdotool key --delay 70 Return
 sleep 1
 select_and_send() {
     xdotool mousemove --window "$win" "$1" 86 click 1
     sleep 0.2
     # Exercise the far edge of the divider to catch focus switching.
     xdotool mousemove --window "$win" "$2" 22 click 1
-    for attempt in {1..50}; do
+    for _ in {1..50}; do
         if [[ -f $3 ]]; then return; fi
         sleep 0.1
     done
@@ -86,19 +127,19 @@ cmp "$root/remote/download.txt" "$HOME/download.txt"
 check_history_row() {
     local pane_x=$1 away=$2 row_y=$3 folder=$4 expected=$5
     xdotool mousemove --window "$win" "$pane_x" 464 click 1
-    xdotool key --delay 50 ctrl+l
-    sleep 0.25
-    xdotool key ctrl+a
-    xdotool type "$away"
-    xdotool key Return
+    xdotool key --delay 70 ctrl+l
+    sleep 0.35
+    xdotool key --delay 70 ctrl+a
+    xdotool type --delay 25 "$away"
+    xdotool key --delay 70 Return
     sleep 0.4
     xdotool mousemove --window "$win" 98 "$row_y" click 1
     sleep 0.4
-    xdotool key --delay 50 ctrl+shift+n
-    sleep 0.25
-    xdotool type "$folder"
-    xdotool key Return
-    for attempt in {1..50}; do
+    xdotool key --delay 70 ctrl+shift+n
+    sleep 0.35
+    xdotool type --delay 25 "$folder"
+    xdotool key --delay 70 Return
+    for _ in {1..50}; do
         if [[ -d "$expected/$folder" ]]; then return; fi
         sleep 0.1
     done
@@ -108,7 +149,7 @@ check_history_row() {
 sleep 0.4
 mkdir "$root/remote/away"
 xdotool mousemove --window "$win" 139 22 click 1
-sleep 0.25
+sleep 0.35
 check_history_row 840 "$root/remote/away" 114 "From upload" "$root/remote"
 check_history_row 398 "$root/remote" 86 "From history" "$HOME"
 echo "Upload, download and transfer history verified through the GUI"
@@ -116,11 +157,13 @@ echo "Upload, download and transfer history verified through the GUI"
 if [[ ${ELSEWHERE_STRESS:-0} == 1 ]]; then
     # A large offset used to keep the scroll animation running after End.
     (cd "$HOME/From history" && touch photo-{00001..25000}.jpg)
-    xdotool key --delay 50 ctrl+l
-    sleep 0.25
-    xdotool key ctrl+a
-    xdotool type '~/From history'
-    xdotool key Return
+    xdotool key --delay 70 ctrl+l
+    sleep 0.35
+    xdotool key --delay 70 ctrl+a
+    # Pass a literal tilde to exercise home expansion inside Elsewhere.
+    # shellcheck disable=SC2088
+    xdotool type --delay 25 '~/From history'
+    xdotool key --delay 70 Return
     sleep 1
     xdotool key End
     sleep 1
@@ -133,10 +176,10 @@ if [[ ${ELSEWHERE_STRESS:-0} == 1 ]]; then
         exit 1
     fi
     xdotool key F2
-    sleep 0.25
-    xdotool key ctrl+a
-    xdotool type last.jpg
-    xdotool key Return
+    sleep 0.35
+    xdotool key --delay 70 ctrl+a
+    xdotool type --delay 25 last.jpg
+    xdotool key --delay 70 Return
     sleep 0.5
     [[ -f "$HOME/From history/last.jpg" && ! -f "$HOME/From history/photo-25000.jpg" ]]
     echo "Reached the last of 25,000 files, idle CPU used $ticks ticks in two seconds"

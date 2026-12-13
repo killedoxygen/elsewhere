@@ -3,6 +3,7 @@ use crate::{
     hosts,
     pane::{Nav, Pane, Side},
     remote::Remote,
+    tailscale::{self, Devices},
     transfer::{Direction, Progress, Transfer},
     ui::View,
 };
@@ -15,6 +16,7 @@ use tokio::{runtime::Runtime, task::JoinHandle};
 
 enum Event {
     Hosts(u64, Vec<hosts::Host>),
+    Tailnet(Devices),
     Connected(u64, Result<(Arc<Remote>, Location, Vec<Entry>)>),
     Disconnected(std::sync::Weak<Remote>),
     Listed(Side, u64, Nav, Result<(Location, Vec<Entry>)>),
@@ -54,6 +56,7 @@ pub struct App {
     pub remote: Pane,
     pub active: Side,
     pub hosts: Vec<hosts::Host>,
+    pub devices: Devices,
     host_revision: u64,
     pub target: String,
     pub connection: Option<Arc<Remote>>,
@@ -83,13 +86,14 @@ impl App {
             remote: Pane::new(Location::Remote(".".into())),
             active: Side::Local,
             hosts: vec![],
+            devices: Devices::Idle,
             host_revision: 0,
             target: String::new(),
             connection: None,
             connecting: None,
             jobs: vec![],
             show_hidden: false,
-            view: View::new(),
+            view: View::new(ctx),
         };
         app.reload_hosts();
         app.refresh(Side::Local);
@@ -115,6 +119,21 @@ impl App {
         let send = self.send.clone();
         self.runtime
             .spawn_blocking(move || send.send(Event::Hosts(revision, hosts::discover())));
+    }
+
+    pub fn reload_devices(&mut self) {
+        if matches!(self.devices, Devices::Loading) {
+            return;
+        }
+        self.devices = Devices::Loading;
+        let send = self.send.clone();
+        self.runtime.spawn(async move {
+            let state = match tailscale::discover().await {
+                Ok(list) => Devices::Ready(list),
+                Err(err) => Devices::Failed(err.to_string()),
+            };
+            send.send(Event::Tailnet(state));
+        });
     }
 
     pub fn busy(&self) -> bool {
@@ -156,6 +175,7 @@ impl App {
         if !self.disconnect() {
             return;
         }
+        self.view.connect_started = Some(Instant::now());
         self.target = target.clone();
         self.active = Side::Remote;
         let generation = self.remote.generation;
@@ -403,6 +423,7 @@ impl App {
         }
         while let Ok(event) = self.events.try_recv() {
             match event {
+                Event::Tailnet(state) => self.devices = state,
                 Event::Hosts(revision, hosts) if revision == self.host_revision => {
                     self.hosts = hosts
                 }
@@ -420,6 +441,7 @@ impl App {
                             self.view.transfers = true;
                         }
                     }
+                    self.active = Side::Remote;
                     self.view.address.clone_from(&self.target);
                     self.view.connection_error =
                         Some(format!("Connection to {} closed.", self.target));
@@ -428,6 +450,7 @@ impl App {
                     if generation == self.remote.generation && self.connecting() =>
                 {
                     self.connecting = None;
+                    self.view.connect_started = None;
                     match result {
                         Ok((remote, home, entries)) => {
                             self.connection = Some(remote);
@@ -438,8 +461,11 @@ impl App {
                                 .loaded(Nav::Refresh, home, entries, self.show_hidden);
                             self.active = Side::Remote;
                             self.view.reset_connection();
+                            self.view.preferences.welcome_done();
+                            self.view.folder_opened(Side::Remote);
                         }
                         Err(err) => {
+                            self.view.address.clone_from(&self.target);
                             self.view.connection_error = Some(format!("{err:#}"));
                         }
                     }
@@ -452,7 +478,13 @@ impl App {
                     pane.loading = false;
                     let dirty = std::mem::take(&mut pane.dirty);
                     match result {
-                        Ok((path, entries)) => pane.loaded(nav, path, entries, hidden),
+                        Ok((path, entries)) => {
+                            let changed = pane.path != path && !matches!(nav, Nav::Refresh);
+                            pane.loaded(nav, path, entries, hidden);
+                            if changed {
+                                self.view.folder_opened(side);
+                            }
+                        }
                         Err(err) => self.notice(format!("{err:#}")),
                     }
                     if dirty {

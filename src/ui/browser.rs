@@ -349,6 +349,10 @@ impl App {
         }
         let height = self.view.heading_height();
         self.heading(ui, rect(r.left(), r.top(), r.width(), height), side);
+        if let Some(started) = self.view.opened[side as usize] {
+            let t = super::reveal(ui, started.elapsed().as_secs_f32());
+            ui.multiply_opacity(0.65 + 0.35 * t);
+        }
         self.file_list(ui, r.with_min_y(r.top() + height), side);
     }
 }
