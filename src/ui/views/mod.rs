@@ -1,15 +1,22 @@
 //! Whole regions of the window. Each reads the app, changes only view state,
 //! and asks for everything else through an action.
+mod compare;
 mod connect;
+mod details;
 mod dialogs;
+mod edits;
 mod file_list;
 mod menus;
 mod pane;
+mod preview;
+mod settings;
 mod shortcuts;
 mod sidebar;
 mod toast;
 mod transfers;
 mod workspace;
+#[cfg(windows)]
+mod wsl;
 
 use super::{
     actions::{Action, Cx},
@@ -22,6 +29,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     let bounds = ui.max_rect();
     ui.painter()
         .rect_filled(bounds, 0, Palette::get(ui).surface);
+    cx.view.drop_folder = None;
     shortcuts::handle(&ctx, cx);
     if cx.connected() {
         workspace::show(ui, bounds, cx);
@@ -37,8 +45,10 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
             .collect()
     });
     if !dropped.is_empty() && cx.view.dialog.is_none() {
-        cx.emit(Action::Drop(dropped));
+        cx.emit(Action::Drop(dropped, cx.view.drop_folder.clone()));
     }
-    toast::show(ui, bounds, cx);
+    if cx.view.dialog.is_none() {
+        toast::show(ui, bounds, cx);
+    }
     dialogs::show(&ctx, cx);
 }

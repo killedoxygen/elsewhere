@@ -1,0 +1,161 @@
+//! Paths carry their host even when the visible panes switch.
+use crate::{
+    files::{self, Entry, Kind, Location},
+    remote::Remote,
+};
+use anyhow::{Context, Result, bail};
+use russh_sftp::{
+    client::{SftpSession, error::Error},
+    protocol::{FileType, StatusCode},
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::SystemTime};
+
+pub type Pool = BTreeMap<String, Arc<Remote>>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Node {
+    Local(PathBuf),
+    Remote(String, String),
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stamp {
+    pub kind: Kind,
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+    pub mode: Option<u32>,
+}
+
+impl Node {
+    pub fn from_location(path: &Location, host: &str) -> Self {
+        match path {
+            Location::Local(p) => Self::Local(p.clone()),
+            Location::Remote(p) => Self::Remote(host.into(), p.clone()),
+        }
+    }
+    pub fn location(&self) -> Location {
+        match self {
+            Self::Local(p) => Location::Local(p.clone()),
+            Self::Remote(_, p) => Location::Remote(p.clone()),
+        }
+    }
+    pub fn host(&self) -> Option<&str> {
+        match self {
+            Self::Local(_) => None,
+            Self::Remote(h, _) => Some(h),
+        }
+    }
+    pub fn label(&self) -> String {
+        match self {
+            Self::Local(p) => p.display().to_string(),
+            Self::Remote(h, p) => format!("{h}:{p}"),
+        }
+    }
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Local(p) => p.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+            Self::Remote(_, p) => p.rsplit('/').next().unwrap_or(""),
+        }
+    }
+    pub fn parent(&self) -> Self {
+        let path = self.location();
+        Self::from_location(&path.parent().unwrap_or(path), self.host().unwrap_or(""))
+    }
+    pub fn child(&self, name: &str) -> Result<Self> {
+        let path = self.location();
+        path.validate_child(name)?;
+        Ok(Self::from_location(
+            &path.child(name),
+            self.host().unwrap_or(""),
+        ))
+    }
+    pub fn fs<'a>(&self, pool: &'a Pool) -> Result<&'a SftpSession> {
+        let host = self.host().context("Expected remote path")?;
+        Ok(&pool
+            .get(host)
+            .with_context(|| format!("Connect to {host} to continue"))?
+            .sftp)
+    }
+    pub async fn list(&self, pool: &Pool) -> Result<Vec<Entry>> {
+        match self {
+            Self::Local(p) => {
+                let path = p.clone();
+                tokio::task::spawn_blocking(move || files::read_local(&path, true)).await?
+            }
+            Self::Remote(h, p) => files::read_remote(pool.get(h).context("Disconnected")?, p).await,
+        }
+    }
+    pub async fn stamp(&self, pool: &Pool) -> Result<Option<Stamp>> {
+        let meta = match self {
+            Self::Local(p) => {
+                let m = match tokio::fs::symlink_metadata(p).await {
+                    Ok(m) => m,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                    Err(e) => return Err(e.into()),
+                };
+                let kind = if m.is_dir() {
+                    Kind::Folder
+                } else if m.is_file() {
+                    Kind::File
+                } else if m.is_symlink() {
+                    Kind::Link
+                } else {
+                    Kind::Other
+                };
+                #[cfg(unix)]
+                let mode = Some(std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o777);
+                #[cfg(not(unix))]
+                let mode = None;
+                Stamp {
+                    kind,
+                    size: m.len(),
+                    modified: m.modified().ok(),
+                    mode,
+                }
+            }
+            Self::Remote(_, p) => {
+                let m = match self.fs(pool)?.symlink_metadata(p.as_str()).await {
+                    Ok(m) => m,
+                    Err(Error::Status(s)) if s.status_code == StatusCode::NoSuchFile => {
+                        return Ok(None);
+                    }
+                    Err(e) => return Err(e.into()),
+                };
+                let kind = match m.file_type() {
+                    FileType::Dir => Kind::Folder,
+                    FileType::File => Kind::File,
+                    FileType::Symlink => Kind::Link,
+                    _ => Kind::Other,
+                };
+                Stamp {
+                    kind,
+                    size: m.len(),
+                    modified: m.modified().ok(),
+                    mode: m.permissions.map(|p| p & 0o777),
+                }
+            }
+        };
+        Ok(Some(meta))
+    }
+    pub async fn create_dir(&self, pool: &Pool) -> Result<()> {
+        match self {
+            Self::Local(p) => tokio::fs::create_dir(p).await?,
+            Self::Remote(_, p) => self.fs(pool)?.create_dir(p.as_str()).await?,
+        }
+        Ok(())
+    }
+    pub async fn remove_file(&self, pool: &Pool) -> Result<()> {
+        match self {
+            Self::Local(p) => tokio::fs::remove_file(p).await?,
+            Self::Remote(_, p) => self.fs(pool)?.remove_file(p.as_str()).await?,
+        }
+        Ok(())
+    }
+    pub async fn file(&self, pool: &Pool) -> Result<Stamp> {
+        let stamp = self.stamp(pool).await?.context("File no longer exists")?;
+        if stamp.kind != Kind::File {
+            bail!("Expected a regular file. Check {}", self.label())
+        }
+        Ok(stamp)
+    }
+}

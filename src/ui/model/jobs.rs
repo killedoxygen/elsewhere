@@ -3,14 +3,13 @@ use crate::{
     app::{Job, Status},
     files::{Kind, Location},
     pane::Side,
-    transfer::Direction,
     ui::{format, icons::Icon},
 };
 use std::sync::atomic::Ordering::Relaxed;
 
 /// Still to do: running or waiting its turn.
 pub fn pending(job: &Job) -> bool {
-    matches!(job.status, Status::Running | Status::Waiting)
+    job.pending()
 }
 
 pub fn running(jobs: &[Job]) -> Option<&Job> {
@@ -53,21 +52,17 @@ pub fn icon(job: &Job) -> Icon {
         .source
         .get()
         .map_or(job.task.kind, |&(kind, _)| kind);
-    Icon::for_entry(&job.task.name, kind)
+    Icon::for_entry(job.task.to.name(), kind)
 }
 
-/// True when this job is writing into the folder `path` on `side`.
-pub fn lands_in(job: &Job, path: &Location) -> bool {
-    match path {
-        Location::Local(p) => job.task.dir == Direction::Download && p == &job.task.local,
-        Location::Remote(p) => job.task.dir == Direction::Upload && p == &job.task.remote,
-    }
-}
-
-/// The pane a finished job can be revisited in, and the folder to open there.
 pub fn destination(job: &Job) -> (Side, Location) {
-    match job.task.dir {
-        Direction::Download => (Side::Local, Location::Local(job.task.local.clone())),
-        Direction::Upload => (Side::Remote, Location::Remote(job.task.remote.clone())),
-    }
+    let path = job.task.to.parent().location();
+    (
+        if job.task.upload() {
+            Side::Remote
+        } else {
+            Side::Local
+        },
+        path,
+    )
 }

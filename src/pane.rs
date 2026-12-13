@@ -64,7 +64,21 @@ impl Pane {
     }
 
     pub fn loaded(&mut self, nav: Nav, path: Location, entries: Vec<Entry>, hidden: bool) {
-        if self.path != path {
+        let same = self.path == path;
+        let selection = if same {
+            self.selected
+                .iter()
+                .map(|&i| {
+                    (
+                        self.at(i).name.clone(),
+                        (self.focus == Some(i), self.anchor == Some(i)),
+                    )
+                })
+                .collect::<std::collections::HashMap<_, _>>()
+        } else {
+            Default::default()
+        };
+        if !same {
             match nav {
                 Nav::Go => {
                     self.back.push(self.path.clone());
@@ -87,6 +101,19 @@ impl Pane {
         self.entries = entries;
         self.loading = false;
         self.sort(hidden);
+        if !selection.is_empty() {
+            for (i, &index) in self.visible.iter().enumerate() {
+                if let Some(&(focus, anchor)) = selection.get(&self.entries[index].name) {
+                    self.selected.insert(i);
+                    if focus {
+                        self.focus = Some(i);
+                    }
+                    if anchor {
+                        self.anchor = Some(i);
+                    }
+                }
+            }
+        }
     }
 
     pub fn sort(&mut self, hidden: bool) {
@@ -162,37 +189,4 @@ impl Pane {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn folders_stay_first_and_filter_resets_selection() {
-        let mut p = Pane::new(Location::Remote("/".into()));
-        let files = ["z", "A", "b", ".dot"]
-            .into_iter()
-            .map(|s| Entry {
-                name: s.into(),
-                kind: if s == "b" { Kind::Folder } else { Kind::File },
-                size: 1,
-                modified: None,
-                hidden: s.starts_with('.'),
-            })
-            .collect();
-        p.loaded(Nav::Go, Location::Remote("/tmp".into()), files, false);
-        assert_eq!(p.at(0).name, "b");
-        assert_eq!(p.at(1).name, "A");
-        p.descending = true;
-        p.sort(false);
-        assert_eq!(p.at(0).name, "b");
-        assert_eq!(p.at(1).name, "z");
-        p.select(0, false, false);
-        p.select(2, true, false);
-        assert_eq!(p.selection().count(), 3);
-        p.search = "a".into();
-        p.filter(false);
-        assert!(p.selected.is_empty());
-        assert_eq!(p.visible.len(), 1);
-        p.loaded(Nav::Back, Location::Remote("/".into()), vec![], false);
-        assert_eq!(p.forward[0].label(), "/tmp");
-        assert!(p.search.is_empty());
-    }
-}
+mod tests;

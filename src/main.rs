@@ -2,6 +2,7 @@
 
 mod app;
 mod askpass;
+mod destination;
 mod files;
 mod hosts;
 mod pane;
@@ -9,6 +10,7 @@ mod remote;
 mod tailscale;
 mod transfer;
 mod ui;
+mod workspace;
 
 use eframe::egui;
 
@@ -21,7 +23,7 @@ fn main() -> eframe::Result {
     if std::env::var_os("ELSEWHERE_ASKPASS").is_some() {
         askpass::run();
     }
-    let start = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+    let start = destination::Launch::read(std::env::args_os().skip(1));
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_app_id("elsewhere")

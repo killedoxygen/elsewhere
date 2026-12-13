@@ -12,6 +12,13 @@ use std::time::Instant;
 pub enum Dialog {
     /// Choose another host while one is connected.
     Connect,
+    Transfer(u64),
+    Pin,
+    Compare,
+    Preview(Side, usize, crate::transfer::Node),
+    Settings,
+    Editor,
+    Edits,
     GoTo(Side),
     Rename(Side, String),
     NewFolder(Side),
@@ -47,6 +54,7 @@ pub struct View {
     pub connection_error: Option<String>,
     /// The sidebar shows the queue instead of places.
     pub transfers: bool,
+    pub sync_download: bool,
     /// Text in the "Where to?" field.
     pub address: String,
     pub connect_started: Option<Instant>,
@@ -63,16 +71,20 @@ pub struct View {
     pub(super) focus_search: Focus,
     /// The pane a drag of files started in.
     pub(super) drag: Option<Side>,
+    pub(super) drop_folder: Option<crate::transfer::Node>,
     /// The user's choice about the sidebar, where the window is wide enough to honour it.
     pub(super) sidebar: Option<bool>,
     /// Share of the width given to the local pane.
     pub(super) split: Option<f32>,
     pub(super) opened: [Option<Instant>; 2],
-    pub(super) quitting: bool,
+    pub quitting: bool,
     pub(super) frame: Frame,
 }
 
 impl View {
+    pub fn preview(&mut self, side: Side, row: usize, file: crate::transfer::Node) {
+        self.ask(Dialog::Preview(side, row, file), String::new());
+    }
     pub fn new(ctx: &Context) -> Self {
         let preferences = Preferences::load();
         preferences.apply_motion(ctx);

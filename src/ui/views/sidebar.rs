@@ -1,5 +1,5 @@
 //! The sidebar: the Files / Transfers switch, then places and hosts, or the queue.
-use super::{menus, transfers};
+use super::transfers;
 use crate::{
     pane::Side,
     ui::{
@@ -140,8 +140,14 @@ fn shortcuts(ui: &mut Ui, content: Rect, cx: &mut Cx) {
         row::caption(ui, title, "Places");
         // Keep the open folder in sight even when it is not one of the standard places.
         let here = &app.local.path;
-        let mut elsewhere = (!cx.view.places.iter().any(|place| &place.location == here))
-            .then(|| super::pane::leaf_name(here));
+        let current_pair = app.pair();
+        let mut elsewhere = (!cx.view.places.iter().any(|place| &place.location == here)
+            && !app
+                .book
+                .pairs
+                .iter()
+                .any(|pair| current_pair.as_ref().is_some_and(|p| pair.same(p))))
+        .then(|| super::pane::leaf_name(here));
         let mut go = None;
         for place in &cx.view.places {
             if place.root
@@ -179,11 +185,55 @@ fn shortcuts(ui: &mut Ui, content: Rect, cx: &mut Cx) {
         // Air, not a rule, sets the two groups apart.
         take(ui, 10.);
         let title = take(ui, metric::SECTION);
+        if !app.book.pairs.is_empty() {
+            row::caption(ui, title, "Folder pairs");
+            if app.linked.is_some()
+                && row::caption_action(ui, title, "Linked")
+                    .on_hover_text("Stop browsing these folders together")
+                    .clicked()
+            {
+                cx.emit(Action::ToggleLink);
+            }
+            for (i, pair) in app.book.pairs.iter().enumerate() {
+                let item = Entry {
+                    label: &pair.name,
+                    icon: Icon::Folder,
+                    current: current_pair.as_ref().is_some_and(|p| pair.same(p)),
+                    connected: false,
+                    quiet: false,
+                };
+                let area = take(ui, metric::ROW);
+                let response = ui
+                    .push_id(("pair", i), |ui| item.show(ui, area))
+                    .inner
+                    .on_hover_text(format!("{}  ↔  {}", pair.local.display(), pair.label()));
+                if response.clicked() {
+                    cx.emit(Action::OpenPair(pair.clone(), true));
+                }
+                response.context_menu(|ui| {
+                    if crate::ui::widgets::menu::item(ui, Icon::Close, "Remove pair", "") {
+                        cx.emit(Action::Forget(pair.clone()));
+                        ui.close();
+                    }
+                });
+            }
+            take(ui, 10.);
+        }
+        let title = if app.book.pairs.is_empty() {
+            title
+        } else {
+            take(ui, metric::SECTION)
+        };
         row::caption(ui, title, "Hosts");
         let unlisted = !app.hosts.iter().any(|h| h.alias == app.target);
+        let others = app
+            .pool
+            .keys()
+            .filter(|h| **h != app.target && !app.hosts.iter().any(|a| &a.alias == *h));
         let names = unlisted
             .then_some(&app.target)
             .into_iter()
+            .chain(others)
             .chain(app.hosts.iter().map(|h| &h.alias));
         for name in names {
             let area = take(ui, metric::ROW);
@@ -231,5 +281,5 @@ fn shortcuts(ui: &mut Ui, content: Rect, cx: &mut Cx) {
 
 /// The view options menu, opened from a control elsewhere.
 pub fn options(opener: &Response, cx: &mut Cx) {
-    crate::ui::widgets::menu::popup(opener).show(|ui| menus::view(ui, cx));
+    crate::ui::widgets::menu::popup(opener).show(|ui| super::settings::view(ui, cx));
 }

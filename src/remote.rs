@@ -14,14 +14,21 @@ pub struct Remote {
 }
 
 impl Remote {
+    pub fn closed(&self) -> bool {
+        self._shutdown.is_closed()
+    }
+
     pub async fn connect(target: &str) -> Result<(Self, oneshot::Receiver<()>)> {
+        let (prefix, target) = crate::destination::wsl::split(target)?;
         let target = Destination::parse(target)?;
-        let mut ssh = Command::new("ssh");
+        let mut ssh = crate::destination::wsl::command(prefix)?;
         ssh.args([
             "-T",
             "-oClearAllForwardings=yes",
             "-oRemoteCommand=none",
             "-oForwardAgent=no",
+            "-oServerAliveInterval=15",
+            "-oServerAliveCountMax=2",
         ]);
         if let Some(port) = target.port {
             ssh.arg("-p").arg(port.to_string());

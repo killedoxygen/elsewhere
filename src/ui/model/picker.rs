@@ -4,6 +4,8 @@ use crate::{hosts::Host, tailscale::Device};
 /// Where a candidate came from. Shown as the caption above its group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
+    Saved(usize),
+    Recent(usize),
     Config,
     Tailnet,
     /// Exactly what was typed, for a host listed nowhere.
@@ -85,12 +87,67 @@ pub fn candidates(hosts: &[Host], devices: Option<&[Device]>, raw: &str) -> Vec<
     rows
 }
 
-/// The row Enter acts on before any arrow key: the first one that can be reached, once
-/// something has been typed. An empty field never connects by accident.
+/// Saved pairs precede recent folders. Keep a single result for a pinned location.
+pub fn with_places(
+    book: &crate::workspace::Book,
+    hosts: &[Host],
+    devices: Option<&[Device]>,
+    raw: &str,
+) -> Vec<Candidate> {
+    let needle = raw.trim().to_lowercase();
+    let mut list = Vec::new();
+    for (saved, places) in [(true, &book.pairs), (false, &book.recent)] {
+        for (index, pair) in places.iter().enumerate() {
+            if !saved && book.pairs.iter().any(|p| p.same(pair)) {
+                continue;
+            }
+            if !needle.is_empty()
+                && ![
+                    pair.name.as_str(),
+                    &pair.label(),
+                    &pair.local.display().to_string(),
+                ]
+                .iter()
+                .any(|s| s.to_lowercase().contains(&needle))
+            {
+                continue;
+            }
+            list.push(Candidate {
+                name: pair.name.clone(),
+                address: pair.label(),
+                destination: pair.label(),
+                online: true,
+                source: if saved {
+                    Source::Saved(index)
+                } else {
+                    Source::Recent(index)
+                },
+            });
+        }
+    }
+    list.extend(candidates(hosts, devices, raw));
+    list
+}
+
 pub fn default_cursor(rows: &[Candidate], raw: &str) -> Option<usize> {
     if raw.trim().is_empty() {
         None
     } else {
+        let (_, alias) = split_login(raw);
+        if let Some(i) = rows
+            .iter()
+            .position(|r| r.source == Source::Config && r.destination == alias)
+        {
+            return Some(i);
+        }
+        if raw.starts_with("wsl://") && raw.ends_with('/') {
+            return rows
+                .iter()
+                .position(|r| r.source == Source::Config && r.destination.starts_with(raw));
+        }
+        if raw.contains(['/', ':']) {
+            return rows.iter().position(|r| r.source == Source::Typed);
+        }
         rows.iter().position(|r| r.online)
     }
 }

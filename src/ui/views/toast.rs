@@ -11,14 +11,19 @@ use eframe::egui::*;
 const STAY: u64 = 8;
 
 pub fn show(ui: &mut Ui, bounds: Rect, cx: &mut Cx) {
-    let Some((message, since)) = &cx.view.notice else {
+    let switching = cx.connected() && cx.app.connecting();
+    let (message, since) = if let (true, Some(host), Some(started)) =
+        (switching, &cx.app.opening, cx.view.connect_started)
+    {
+        (format!("Connecting to {host}…"), started)
+    } else if let Some((message, since)) = &cx.view.notice
+        && since.elapsed().as_secs() < STAY
+    {
+        (message.clone(), *since)
+    } else {
         return;
     };
-    if since.elapsed().as_secs() >= STAY {
-        return;
-    }
     let p = Palette::get(ui);
-    let message = message.clone();
     let age = since.elapsed().as_secs_f32();
     let ui = &mut surface::region(ui, bounds, "notice");
     let appear = motion::reveal(ui, age);
@@ -47,10 +52,20 @@ pub fn show(ui: &mut Ui, bounds: Rect, cx: &mut Cx) {
         metric::CONTROL,
         metric::CONTROL,
     );
-    if IconButton::new(Icon::Close, "Dismiss")
-        .show(ui, close)
-        .clicked()
+    if IconButton::new(
+        Icon::Close,
+        if switching {
+            "Cancel connection (Esc)"
+        } else {
+            "Dismiss"
+        },
+    )
+    .show(ui, close)
+    .clicked()
     {
+        if switching {
+            cx.emit(super::Action::CancelConnect);
+        }
         cx.view.notice = None;
     }
 }

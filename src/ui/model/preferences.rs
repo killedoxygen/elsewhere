@@ -2,7 +2,7 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// Store only UI preferences. Hostnames and addresses are session data.
+/// UI preferences live separately from optional activity history.
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {

@@ -11,7 +11,7 @@ use crate::{
 };
 use eframe::egui::*;
 
-const WIDTH: f32 = 224.;
+const WIDTH: f32 = 264.;
 
 /// A shortcut written the way this platform writes it.
 fn keys(ui: &Ui, modifiers: Modifiers, key: Key) -> String {
@@ -43,8 +43,53 @@ pub fn row(ui: &mut Ui, side: Side, index: usize, cx: &mut Cx) {
         cx.emit(Action::Send(side));
         ui.close();
     }
+    if menu::item(
+        ui,
+        Icon::Copy,
+        "Copy",
+        &keys(ui, Modifiers::COMMAND, Key::C),
+    ) {
+        cx.emit(Action::Copy(side, false));
+        ui.close();
+    }
+    if side == Side::Remote {
+        if menu::item(ui, Icon::Copy, "Copy for file manager", "") {
+            cx.emit(Action::Copy(side, true));
+            ui.close();
+        }
+        for host in cx.app.pool.keys().filter(|h| **h != cx.app.target) {
+            if let Some(place) = cx.app.visited.get(host)
+                && menu::Item::new(Icon::Host, &format!("Copy to {host}"))
+                    .show(ui)
+                    .on_hover_text(place.label())
+                    .clicked()
+            {
+                cx.emit(Action::SendTo(
+                    side,
+                    crate::transfer::Node::Remote(host.clone(), place.remote.clone()),
+                ));
+                ui.close();
+            }
+        }
+    }
     if !single {
         return;
+    }
+    if entry.kind == Kind::File {
+        if menu::item(ui, Icon::Eye, "Quick preview", "Space") {
+            cx.emit(Action::Preview(side, index));
+            ui.close();
+        }
+        if menu::item(
+            ui,
+            Icon::Rename,
+            "Edit in text editor…",
+            &keys(ui, Modifiers::COMMAND, Key::E),
+        ) && let Ok(node) = cx.app.node(side).child(&entry.name)
+        {
+            cx.emit(Action::EditFile(node));
+            ui.close();
+        }
     }
     if can_open
         && menu::item(
@@ -96,6 +141,10 @@ pub fn folder(ui: &mut Ui, side: Side, cx: &mut Cx) {
         cx.view.ask(Dialog::NewFolder(side), String::new());
         ui.close();
     }
+    if menu::item(ui, Icon::Copy, "Paste here", &keys(ui, command, Key::V)) {
+        cx.emit(Action::Paste(side));
+        ui.close();
+    }
     if pane.path.parent().is_some()
         && menu::item(
             ui,
@@ -127,123 +176,57 @@ pub fn folder(ui: &mut Ui, side: Side, cx: &mut Cx) {
         ui.close();
     }
     menu::gap(ui);
-    view_rows(ui, cx);
-}
-
-/// The local pane's chip: places on this computer.
-pub fn places(ui: &mut Ui, cx: &mut Cx) {
-    menu::begin(ui, 204.);
-    let here = &cx.app.local.path;
-    let mut go = None;
-    for place in &cx.view.places {
-        if Item::new(place.icon, place.name)
-            .checked(&place.location == here)
+    if let Some(pair) = cx.app.pair() {
+        if menu::item(
+            ui,
+            Icon::Transfers,
+            "Compare folders…",
+            &keys(ui, command | Modifiers::SHIFT, Key::S),
+        ) {
+            cx.emit(Action::Compare(side));
+            ui.close();
+        }
+        if let Some(saved) = cx.app.book.pairs.iter().find(|p| p.same(&pair)) {
+            if menu::item(ui, Icon::Close, "Remove folder pair", "") {
+                cx.emit(Action::Forget(saved.clone()));
+                ui.close();
+            }
+        } else if menu::item(
+            ui,
+            Icon::Plus,
+            "Save folder pair…",
+            &keys(ui, command, Key::D),
+        ) {
+            cx.view.ask(Dialog::Pin, pair.name);
+            ui.close();
+        }
+        if Item::new(Icon::Swap, "Linked browsing")
+            .checked(cx.app.linked.is_some())
             .show(ui)
             .clicked()
         {
-            go = Some(place.location.clone());
+            cx.emit(Action::ToggleLink);
             ui.close();
         }
-    }
-    if let Some(location) = go {
-        cx.emit(Action::Navigate(Side::Local, location));
-    }
-}
-
-/// The remote pane's chip: who you are connected to, then where else you could go.
-pub fn host(ui: &mut Ui, cx: &mut Cx) {
-    let app = cx.app;
-    menu::begin(ui, 248.);
-    let address = app
-        .hosts
-        .iter()
-        .find(|h| h.alias == app.target)
-        .map(|h| h.detail())
-        .filter(|d| !d.is_empty())
-        .unwrap_or_else(|| app.target.clone());
-    menu::note(ui, Icon::Host, &address);
-    let others: Vec<_> = app
-        .hosts
-        .iter()
-        .filter(|h| h.alias != app.target)
-        .take(6)
-        .collect();
-    if !others.is_empty() {
         menu::gap(ui);
-        menu::caption(ui, "Switch to");
-        for other in others {
-            if menu::item(ui, Icon::Host, &other.alias, "") {
-                cx.emit(Action::Connect(other.alias.clone()));
-                ui.close();
-            }
-        }
     }
-    if menu::item(
-        ui,
-        Icon::Search,
-        "Another host…",
-        &keys(ui, Modifiers::COMMAND, Key::K),
-    ) {
-        cx.emit(Action::ChooseHost);
-        ui.close();
-    }
-    menu::gap(ui);
-    if menu::item(ui, Icon::Refresh, "Reconnect", "") {
-        cx.emit(Action::Reconnect);
-        ui.close();
-    }
-    if Item::new(Icon::Eject, &format!("Disconnect from {}", app.target))
-        .kind(menu::Kind::Danger)
-        .show(ui)
-        .clicked()
+    super::settings::hidden(ui, cx);
+    if !cx.app.edits.is_empty()
+        && menu::item(
+            ui,
+            Icon::Rename,
+            "Active edits…",
+            &cx.app.edits.len().to_string(),
+        )
     {
-        cx.emit(Action::Disconnect);
+        cx.view.ask(Dialog::Edits, String::new());
+        ui.close();
+    }
+    if menu::item(ui, Icon::Sliders, "Settings…", "") {
+        cx.view.ask(Dialog::Settings, String::new());
         ui.close();
     }
 }
 
-/// View options on their own, for the welcome page.
-pub fn view(ui: &mut Ui, cx: &mut Cx) {
-    menu::begin(ui, WIDTH);
-    view_rows(ui, cx);
-    menu::gap(ui);
-    if menu::item(ui, Icon::Refresh, "Reload SSH hosts", "") {
-        cx.emit(Action::ReloadHosts);
-        ui.close();
-    }
-}
-
-fn view_rows(ui: &mut Ui, cx: &mut Cx) {
-    let hidden = if cx.app.show_hidden {
-        "Hide hidden files"
-    } else {
-        "Show hidden files"
-    };
-    if menu::item(ui, Icon::Eye, hidden, &keys(ui, Modifiers::COMMAND, Key::H)) {
-        cx.emit(Action::ToggleHidden);
-        ui.close();
-    }
-    if Item::new(Icon::Sliders, "Reduce motion")
-        .checked(cx.view.preferences.reduce_motion)
-        .show(ui)
-        .clicked()
-    {
-        let preferences = &mut cx.view.preferences;
-        preferences.reduce_motion = !preferences.reduce_motion;
-        preferences.apply_motion(ui.ctx());
-        preferences.save();
-        ui.close();
-    }
-    menu::gap(ui);
-    menu::caption(ui, "Appearance");
-    let themes = [
-        ThemePreference::System,
-        ThemePreference::Light,
-        ThemePreference::Dark,
-    ];
-    let current = ui.ctx().options(|o| o.theme_preference);
-    let at = themes.iter().position(|t| *t == current).unwrap_or(0);
-    if let Some(chosen) = menu::switch(ui, &["System", "Light", "Dark"], at) {
-        ui.ctx().set_theme(themes[chosen]);
-    }
-}
+mod destinations;
+pub use destinations::{host, places};

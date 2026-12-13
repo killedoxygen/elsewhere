@@ -163,7 +163,7 @@ fn drag_and_drop(ui: &Ui, local: Rect, remote: Rect, cx: &mut Cx) {
     };
     let target = if source == Side::Local { remote } else { local };
     let over = ui.input(|i| i.pointer.latest_pos().is_some_and(|at| target.contains(at)));
-    if over || from_outside {
+    if (over || from_outside) && cx.view.drop_folder.is_none() {
         ui.painter()
             .rect_filled(target, 0, p.selected.gamma_multiply(0.6));
         ui.painter()
@@ -186,7 +186,11 @@ fn drag_and_drop(ui: &Ui, local: Rect, remote: Rect, cx: &mut Cx) {
     }
     if ui.input(|i| i.pointer.any_released() || !i.pointer.any_down()) {
         if over && cx.view.drag.is_some() {
-            cx.emit(Action::Send(source));
+            if let Some(to) = cx.view.drop_folder.clone() {
+                cx.emit(Action::SendTo(source, to));
+            } else {
+                cx.emit(Action::Send(source));
+            }
         }
         cx.view.drag = None;
     }

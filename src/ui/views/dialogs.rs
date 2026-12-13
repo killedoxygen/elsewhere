@@ -24,12 +24,19 @@ struct Words {
 
 fn words(dialog: &Dialog) -> Words {
     let (heading, submit, hint) = match dialog {
+        Dialog::Compare => ("Compare folders", "", ""),
+        Dialog::Preview(..) => ("Preview", "", ""),
+        Dialog::Edits => ("Editing remotely", "", ""),
+        Dialog::Settings => ("Settings", "", ""),
+        Dialog::Editor => ("Text editor", "Save", "System default"),
+        Dialog::Pin => ("Save folder pair", "Save", "Pair name"),
+        Dialog::Transfer(_) => ("Transfer details", "", ""),
         Dialog::GoTo(_) => ("Go to folder", "Open", "Path or ~/folder"),
         Dialog::NewFolder(_) => ("New folder", "Create", "Folder name"),
         Dialog::Rename(..) => ("Rename", "Rename", "New name"),
         Dialog::Delete(..) => ("Delete permanently?", "Delete", ""),
         Dialog::Connect => ("Where to?", "", ""),
-        Dialog::Quit => ("Transfers in progress", "Cancel transfers", ""),
+        Dialog::Quit => ("Close Elsewhere?", "Close", ""),
     };
     Words {
         heading,
@@ -42,6 +49,14 @@ pub fn show(ctx: &Context, cx: &mut Cx) {
     let Some(dialog) = cx.view.dialog.clone() else {
         return;
     };
+    if matches!(dialog, Dialog::Compare) {
+        super::compare::show(ctx, cx);
+        return;
+    }
+    if let Dialog::Preview(side, index, ref file) = dialog {
+        super::preview::show(ctx, cx, side, index, file);
+        return;
+    }
     let words = words(&dialog);
     let mut accept = false;
     let mut close = false;
@@ -55,29 +70,41 @@ pub fn show(ctx: &Context, cx: &mut Cx) {
     let response = modal.show(ctx, |ui| {
         let p = Palette::get(ui);
         ui.spacing_mut().item_spacing.y = 0.;
-        let wide = (ctx.content_rect().width() - 64.).min(if matches!(dialog, Dialog::Connect) {
-            460.
-        } else {
-            340.
+        let wide = (ctx.content_rect().width() - 64.).min(match dialog {
+            Dialog::Connect => 460.,
+            Dialog::Transfer(_) => 394.,
+            Dialog::Settings => 280.,
+            _ => 340.,
         });
         ui.set_width(wide);
         let (title, _) = ui.allocate_exact_size(vec2(wide, 22.), Sense::hover());
-        text::label(
-            ui,
-            title.left_center(),
-            Align2::LEFT_CENTER,
-            words.heading,
-            face::heading(),
-            p.ink,
-        );
-        if matches!(dialog, Dialog::Connect) {
-            let x = rect(
-                title.right() - 24.,
-                title.top() - 3.,
-                metric::CONTROL,
-                metric::CONTROL,
-            );
+        let heading = match dialog {
+            Dialog::Transfer(id) => super::details::heading(cx, id),
+            _ => words.heading.to_owned(),
+        };
+        text::clipped(ui, title.with_max_x(title.right() - 30.), &heading, face::heading(), p.ink);
+        if matches!(dialog, Dialog::Transfer(_) | Dialog::Settings | Dialog::Connect) {
+            let x = rect(title.right() - 24., title.top() - 3., metric::CONTROL, metric::CONTROL);
             close = IconButton::new(Icon::Close, "Close").show(ui, x).clicked();
+        }
+        if matches!(dialog, Dialog::Settings) {
+            ui.add_space(12.);
+            super::settings::options(ui, cx);
+            return;
+        }
+        if matches!(dialog, Dialog::Edits) {
+            close = super::edits::show(ui, cx);
+            return;
+        }
+        if matches!(dialog, Dialog::Editor) {
+            ui.add_space(12.);
+            sentence(ui, "Enter an application path or command. Leave blank for the default editor.");
+        }
+        if let Dialog::Transfer(id) = dialog {
+            close |= super::details::show(ui, cx, id);
+            return;
+        }
+        if matches!(dialog, Dialog::Connect) {
             ui.add_space(10.);
             let limit = (ctx.content_rect().height() - 160.).clamp(160., 360.);
             let (area, _) = ui.allocate_exact_size(vec2(wide, limit), Sense::hover());
@@ -85,14 +112,26 @@ pub fn show(ctx: &Context, cx: &mut Cx) {
             return;
         }
         ui.add_space(10.);
+        if matches!(dialog, Dialog::Pin) && let Some(p) = cx.app.pair() {
+            sentence(ui, &format!("{}  ↔  {}", p.local.display(), p.label()));
+            ui.add_space(12.);
+        }
         match &dialog {
             Dialog::Delete(_, name, _) => {
                 sentence(ui, &format!("Delete “{name}”? This can’t be undone."))
             }
-            Dialog::Quit => sentence(
-                ui,
-                "Close Elsewhere? Files already copied will stay in place.",
-            ),
+            Dialog::Quit => {
+                if cx.app.busy() {
+                    sentence(ui, if cx.app.book.private {
+                        "Activity history is off. Unfinished transfers will be canceled."
+                    } else {
+                        "Transfers will pause. Resume them from Transfers when you return."
+                    });
+                }
+                if !cx.app.edits.is_empty() {
+                    sentence(ui, "Editor uploads will stop. Unsynced copies stay in the local editing folder.");
+                }
+            }
             _ => {
                 let (area, _) = ui.allocate_exact_size(vec2(wide, 30.), Sense::hover());
                 let focus = std::mem::take(&mut cx.view.focus_prompt);
@@ -165,7 +204,14 @@ fn submit(dialog: Dialog, cx: &mut Cx) {
     }
     cx.view.dialog = None;
     match dialog {
-        Dialog::Connect => (),
+        Dialog::Settings => (),
+        Dialog::Editor => cx.emit(Action::SetEditor(value)),
+        Dialog::Preview(..)
+        | Dialog::Edits
+        | Dialog::Compare
+        | Dialog::Connect
+        | Dialog::Transfer(_) => (),
+        Dialog::Pin => cx.emit(Action::Pin(value)),
         Dialog::GoTo(side) => {
             let pane = cx.app.pane(side);
             cx.emit(Action::Navigate(

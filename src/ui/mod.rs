@@ -7,6 +7,7 @@
 //! - `actions`: everything a view can ask the app to do.
 //! - `views`: whole regions of the window, composed from widgets.
 mod actions;
+mod controller;
 mod format;
 mod icons;
 mod model;
@@ -28,7 +29,9 @@ impl eframe::App for App {
         if self.view.quitting && !self.busy() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
-        if ctx.input(|i| i.viewport().close_requested()) && self.busy() {
+        if ctx.input(|i| i.viewport().close_requested())
+            && (self.busy() || (!self.view.quitting && !self.edits.is_empty()))
+        {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             if !self.view.quitting {
                 self.view.ask(Dialog::Quit, String::new());

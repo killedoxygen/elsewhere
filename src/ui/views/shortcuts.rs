@@ -34,10 +34,16 @@ pub fn handle(ctx: &Context, cx: &mut Cx) {
         cx.emit(Action::ChooseHost);
         return;
     }
+    if app.connecting() && key(Key::Escape) {
+        cx.emit(Action::CancelConnect);
+        return;
+    }
+    if held.command && key(Key::J) && !cx.connected() && !cx.app.jobs.is_empty() {
+        cx.view.transfers = !cx.view.transfers;
+        return;
+    }
     if !cx.connected() {
-        if app.connecting() && key(Key::Escape) {
-            cx.emit(Action::CancelConnect);
-        } else if key(Key::F5) || (held.command && key(Key::R)) {
+        if key(Key::F5) || (held.command && key(Key::R)) {
             cx.emit(Action::ReloadHosts);
         }
         return;
@@ -70,7 +76,34 @@ pub fn handle(ctx: &Context, cx: &mut Cx) {
         toggle: false,
         reveal: true,
     };
-    if held.command && key(Key::L) {
+    if (held.command && key(Key::C))
+        || ctx.input(|i| i.events.iter().any(|e| matches!(e, Event::Copy)))
+    {
+        if !pane.selected.is_empty() {
+            cx.emit(Action::Copy(side, false));
+        }
+    } else if (held.command && key(Key::V))
+        || ctx.input(|i| i.events.iter().any(|e| matches!(e, Event::Paste(_))))
+    {
+        cx.emit(Action::Paste(side));
+    } else if key(Key::Space)
+        && let Some(i) = focus
+    {
+        cx.emit(Action::Preview(side, i));
+    } else if held.command
+        && key(Key::E)
+        && let Some(entry) = pane.selection().next()
+        && entry.kind == crate::files::Kind::File
+        && let Ok(node) = app.node(side).child(&entry.name)
+    {
+        cx.emit(Action::EditFile(node));
+    } else if held.command && held.shift && key(Key::S) {
+        cx.emit(Action::Compare(side));
+    } else if held.command && key(Key::D) {
+        if let Some(pair) = app.pair() {
+            cx.view.ask(Dialog::Pin, pair.name);
+        }
+    } else if held.command && key(Key::L) {
         cx.view.ask(Dialog::GoTo(side), pane.path.label());
     } else if held.command && key(Key::F) {
         if let Some(other) = cx.view.search.take() {

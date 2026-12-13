@@ -1,0 +1,81 @@
+use super::*;
+
+#[test]
+fn destinations() {
+    for (input, host, port) in [
+        ("prod", "prod", None),
+        (" dev@lab:2202 ", "dev@lab", Some(2202)),
+        ("kim@[2001:db8::1]:22", "kim@2001:db8::1", Some(22)),
+        ("::1", "::1", None),
+    ] {
+        assert_eq!(
+            Destination::parse(input).unwrap(),
+            Destination {
+                host: host.to_owned(),
+                port
+            }
+        );
+    }
+    for bad in [
+        "-V",
+        "",
+        "*",
+        "!lab",
+        "lab:0",
+        "lab:65536",
+        "user@-host",
+        "a\nb",
+        "host/dir",
+        "u@@host",
+        "a:b:c",
+    ] {
+        assert!(Destination::parse(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn includes_support_absolute_paths_and_the_home_token() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let home = dir.path();
+    let base = home.join(".ssh");
+    let config = base.join("config");
+    std::fs::create_dir(&base)?;
+    let extra = home.join("work machines");
+    std::fs::write(&extra, "Host Work\nUser someone\n")?;
+    std::fs::write(home.join("personal"), "Host Home\n")?;
+    std::fs::write(
+        &config,
+        format!("Include \"{}\" %d/personal\n", extra.display()),
+    )?;
+    let mut aliases = Aliases::default();
+    aliases.visit(&config, &base, home, 0);
+    assert_eq!(aliases.names["work"].detail(), "someone@Work");
+    assert_eq!(aliases.names["home"].alias, "Home");
+    Ok(())
+}
+
+#[test]
+fn aliases_are_literal_sorted_deduplicated_and_cycle_safe() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let base = home.join(".ssh");
+    std::fs::create_dir_all(base.join("hosts d")).unwrap();
+    std::fs::write(base.join("config"), "HOST=Dev dev !skip *.net a? # ignore\nInclude \"hosts d/*\"\nHost *\n  HostName internal\n").unwrap();
+    std::fs::write(
+        base.join("hosts d/one"),
+        "include ~/.ssh/config\nhost ci qa\n  HostName example.org\n  User dev\n  Port 2222\nMatch all\n  User other",
+    )
+    .unwrap();
+    let mut aliases = Aliases::default();
+    aliases.visit(&base.join("config"), &base, home, 0);
+    assert_eq!(aliases.names["dev"].detail(), "");
+    assert_eq!(aliases.names["ci"].detail(), "dev@example.org:2222");
+    assert_eq!(
+        aliases
+            .names
+            .into_values()
+            .map(|h| h.alias)
+            .collect::<Vec<_>>(),
+        ["ci", "Dev", "qa"]
+    );
+}
