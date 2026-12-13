@@ -8,7 +8,7 @@ A two-pane SFTP file manager for macOS, Linux and Windows. Elsewhere reads your 
 
 Use a [desktop build](https://github.com/killedoxygen/elsewhere/actions/workflows/desktop.yml) or run `cargo run --release --locked` with stable Rust. Make sure `ssh` is on your PATH.
 
-Choose an SSH alias or enter `user@host:port`. If you use Tailscale, open **Tailscale** to list devices through the local CLI. The selected device needs an SFTP server.
+Choose an SSH alias or enter `user@host:port`. If you use Tailscale, choose **Show devices** to list your tailnet through the local CLI. The selected device needs an SFTP server.
 
 Drag files between panes or select them and press **Ctrl+Enter** (**Command+Enter** on macOS). Open **Transfers** to cancel a copy or return to its destination.
 

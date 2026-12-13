@@ -36,7 +36,7 @@ fn main() -> eframe::Result {
         "Elsewhere",
         options,
         Box::new(move |cc| {
-            ui::fonts(&cc.egui_ctx);
+            ui::install(&cc.egui_ctx);
             // At large row offsets, rounding can keep an overscroll spring
             // repainting indefinitely after End. Stop at the folder boundary.
             cc.egui_ctx

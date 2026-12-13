@@ -70,33 +70,32 @@ win=$(timeout 15s xdotool search --sync --onlyvisible --name '^Elsewhere$' | hea
 xdotool windowfocus "$win"
 xdotool windowsize "$win" 1240 768
 sleep 1
-# Selecting Tailscale opts in to reading the device list. The fake peer
-# fails deliberately so we can exercise the inline Retry and switch back.
+# Asking for tailnet devices opts in to reading the device list. The fake peer
+# fails deliberately so we can exercise the inline Retry, then connect elsewhere.
+xdotool type --delay 25 'demo@stu'
+sleep 0.3
 [[ ! -e "$root/queried" ]]
-xdotool mousemove --window "$win" 834 22 click 1
+xdotool mousemove --window "$win" 860 205 click 1
 for _ in {1..50}; do
     [[ -f "$root/queried" ]] && break
     sleep 0.1
 done
 [[ -f "$root/queried" ]]
-sleep 0.3
-xdotool type --delay 25 'demo@stu'
-xdotool key --delay 70 Down Return
+sleep 0.4
+xdotool key --delay 70 Return
 for _ in {1..50}; do
     [[ -s "$root/peer-request" ]] && break
     sleep 0.1
 done
 [[ -s "$root/peer-request" ]]
 sleep 0.5
-xdotool mousemove --window "$win" 1174 86 click 1
+xdotool mousemove --window "$win" 836 202 click 1
 for _ in {1..50}; do
     [[ $(wc -l < "$root/peer-request") -eq 2 ]] && break
     sleep 0.1
 done
 [[ $(wc -l < "$root/peer-request") -eq 2 ]]
 sleep 0.3
-xdotool mousemove --window "$win" 770 22 click 1
-sleep 0.2
 echo "Opt-in Tailscale selection and retry verified through the GUI"
 xdotool key --delay 70 ctrl+k
 sleep 0.3
@@ -116,9 +115,9 @@ select_and_send() {
     echo "Missing transfer destination $3" >&2
     exit 1
 }
-select_and_send 275 730 "$root/remote/upload.txt"
+select_and_send 275 732 "$root/remote/upload.txt"
 sleep 0.4
-select_and_send 809 706 "$HOME/download.txt"
+select_and_send 809 716 "$HOME/download.txt"
 cmp "$HOME/upload.txt" "$root/remote/upload.txt"
 cmp "$root/remote/download.txt" "$HOME/download.txt"
 
@@ -162,7 +161,7 @@ check_history_row() {
 }
 sleep 0.4
 mkdir "$root/remote/away"
-xdotool mousemove --window "$win" 139 22 click 1
+xdotool mousemove --window "$win" 104 22 click 1
 sleep 0.35
 check_history_row 840 "$root/remote/away" 114 "From upload" "$root/remote"
 check_history_row 398 "$root/remote" 86 "From history" "$HOME"

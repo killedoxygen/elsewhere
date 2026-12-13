@@ -116,7 +116,7 @@ pub fn run() -> ! {
         "Elsewhere — OpenSSH",
         options,
         Box::new(move |cc| {
-            crate::ui::fonts(&cc.egui_ctx);
+            crate::ui::install(&cc.egui_ctx);
             let icon = crate::app_icon();
             let pixels = egui::ColorImage::from_rgba_unmultiplied(
                 [icon.width as usize, icon.height as usize],
