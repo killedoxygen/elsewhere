@@ -571,9 +571,9 @@ impl Desktop {
         let grip = grip.window_control_area(WindowControlArea::Drag);
         grip.on_mouse_down(
             MouseButton::Left,
-            cx.listener(|_, e: &MouseDownEvent, w, _| {
+            cx.listener(|d, e: &MouseDownEvent, w, _| {
                 if e.click_count < 2 {
-                    w.start_window_move()
+                    d.grabbed = true
                 } else if cfg!(target_os = "macos") {
                     w.titlebar_double_click()
                 } else {

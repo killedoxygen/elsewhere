@@ -178,6 +178,8 @@ pub struct Desktop {
     /// The window has no title bar from the system, so the rail carries its buttons.
     own_frame: bool,
     maximized: bool,
+    /// The pointer went down on an empty part of the rail and has not moved yet.
+    grabbed: bool,
     resizing: bool,
     hot_conflict: [Option<u64>; 2],
     progress_timer: Option<Task<()>>,
@@ -279,6 +281,7 @@ impl Desktop {
             text: None,
             own_frame: false,
             maximized: false,
+            grabbed: false,
             resizing: false,
             hot_conflict: [None; 2],
             progress_timer: None,
@@ -488,7 +491,13 @@ impl Render for Desktop {
         let mut root = base(p)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
+                // Hand the window to the system only once the pointer really drags it. A
+                // plain click on the rail must not leave the window following the pointer.
+                if std::mem::take(&mut this.grabbed) && e.dragging() {
+                    w.start_window_move();
+                    return;
+                }
                 if this.resizing && e.dragging() {
                     let layout = this.layout;
                     this.app.view.split = Some(layout.split_at(e.position.x.into()));
@@ -499,7 +508,10 @@ impl Render for Desktop {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.resizing = false),
+                cx.listener(|this, _, _, _| {
+                    this.resizing = false;
+                    this.grabbed = false
+                }),
             );
         root = root.bg(p.back).child(self.workspace(cx));
         if self.own_frame && !self.maximized && cfg!(not(target_os = "windows")) {
