@@ -39,7 +39,17 @@ pub fn local_entry(path: &Path) -> Result<Entry> {
         modified: attr.modified().ok(),
         hidden,
         target,
+        permissions: local_permissions(&attr),
     })
+}
+
+#[cfg(unix)]
+fn local_permissions(attr: &std::fs::Metadata) -> Option<u32> {
+    Some(std::os::unix::fs::PermissionsExt::mode(&attr.permissions()) & 0o777)
+}
+#[cfg(not(unix))]
+fn local_permissions(_: &std::fs::Metadata) -> Option<u32> {
+    None
 }
 
 pub async fn read_remote(remote: &Remote, path: &str) -> Result<Vec<Entry>> {
@@ -82,6 +92,7 @@ fn remote_entry(name: String, attr: russh_sftp::protocol::FileAttributes) -> Res
         size: attr.len(),
         modified: attr.modified().ok(),
         target: None,
+        permissions: attr.permissions.map(|bits| bits & 0o777),
     })
 }
 
@@ -163,67 +174,198 @@ pub async fn prepare(
     })
 }
 
+/// One change made inside a folder.
 #[derive(Clone, Debug)]
 pub enum Edit {
     NewFolder(String),
+    /// An empty file.
+    NewFile(String),
     Rename(String, String),
+    /// Remove for good. A folder goes with everything in it.
     Delete(String, Kind),
+    /// Move to this computer's trash, where it can be put back from.
+    Trash(String),
+    /// Take something from another folder of the same place into this one, under the
+    /// name it has.
+    Take(Location),
+}
+
+/// Folders nested deeper than this are not walked when removing.
+const DEPTH: usize = 128;
+
+/// Remove one thing on a host, and everything under it if it is a folder. Links are
+/// removed, never followed.
+async fn remove_tree(remote: &Remote, path: &str, kind: Kind, depth: usize) -> Result<()> {
+    let folder = kind == Kind::Folder;
+    if folder {
+        anyhow::ensure!(depth < DEPTH, "Folder tree exceeds {DEPTH} levels");
+        for entry in read_remote(remote, path).await? {
+            Box::pin(remove_tree(
+                remote,
+                &join(path, &entry.name),
+                entry.kind,
+                depth + 1,
+            ))
+            .await?;
+        }
+    }
+    if let Some(provider) = remote.storage() {
+        return provider.remove(path, folder).await;
+    }
+    let fs = remote.sftp()?;
+    if folder {
+        fs.remove_dir(path).await?
+    } else {
+        fs.remove_file(path).await?
+    }
+    Ok(())
 }
 
 pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<()> {
     for name in match &op {
-        Edit::NewFolder(name) | Edit::Delete(name, _) => vec![name],
-        Edit::Rename(old, new) => vec![old, new],
+        Edit::NewFolder(name) | Edit::NewFile(name) | Edit::Delete(name, _) | Edit::Trash(name) => {
+            vec![name.as_str()]
+        }
+        Edit::Rename(old, new) => vec![old.as_str(), new.as_str()],
+        Edit::Take(_) => vec![],
     } {
         dir.validate_child(name)?;
     }
+    let exists = || anyhow::anyhow!("A file or folder with that name already exists");
     match dir {
         Location::Local(dir) => {
             use tokio::fs;
+            // A separate exists check races with other file managers.
+            let rename = |from: std::path::PathBuf, to: std::path::PathBuf| async move {
+                let result =
+                    tokio::task::spawn_blocking(move || renamore::rename_exclusive(from, to))
+                        .await?;
+                match result {
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(exists()),
+                    other => Ok(other?),
+                }
+            };
             match op {
                 Edit::NewFolder(name) => fs::create_dir(dir.join(name)).await?,
-                Edit::Rename(old, new) => {
-                    let (from, to) = (dir.join(old), dir.join(new));
-                    // A separate exists check races with other file managers.
-                    let result =
-                        tokio::task::spawn_blocking(move || renamore::rename_exclusive(from, to))
-                            .await?;
-                    if let Err(e) = result {
-                        if e.kind() == std::io::ErrorKind::AlreadyExists {
-                            bail!("A file or folder with that name already exists");
+                Edit::NewFile(name) => {
+                    let made = fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(dir.join(name))
+                        .await;
+                    match made {
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                            return Err(exists());
                         }
-                        return Err(e.into());
+                        other => drop(other?),
                     }
                 }
-                Edit::Delete(name, Kind::Folder) => fs::remove_dir(dir.join(name)).await?,
+                Edit::Rename(old, new) => rename(dir.join(old), dir.join(new)).await?,
+                Edit::Take(Location::Local(from)) => {
+                    let name = from.file_name().context("Nothing to move")?.to_owned();
+                    anyhow::ensure!(
+                        !dir.starts_with(&from),
+                        "A folder cannot be moved into itself."
+                    );
+                    rename(from, dir.join(name)).await?
+                }
+                Edit::Take(_) => bail!("That is in another place. Copy it instead."),
+                Edit::Delete(name, Kind::Folder) => fs::remove_dir_all(dir.join(name)).await?,
                 Edit::Delete(name, _) => fs::remove_file(dir.join(name)).await?,
+                Edit::Trash(name) => {
+                    let path = dir.join(name);
+                    tokio::task::spawn_blocking(move || trash::delete(path)).await??
+                }
             }
         }
         Location::Remote(dir) => {
             let remote = remote.context("Disconnected")?;
             let path = |name: &str| join(dir, name);
+            let free = |to: String| async move {
+                let taken = match remote.storage() {
+                    Some(provider) => provider.stat(&to).await?.is_some(),
+                    None => remote.sftp()?.try_exists(to.as_str()).await?,
+                };
+                if taken { Err(exists()) } else { Ok(to) }
+            };
+            match op {
+                Edit::Delete(name, kind) => {
+                    return remove_tree(remote, &path(&name), kind, 0).await;
+                }
+                Edit::Trash(_) => bail!("Only this computer has a trash."),
+                Edit::Take(Location::Remote(from)) => {
+                    let name = from.rsplit('/').next().context("Nothing to move")?;
+                    anyhow::ensure!(
+                        *dir != from && !dir.starts_with(&format!("{from}/")),
+                        "A folder cannot be moved into itself."
+                    );
+                    let to = free(path(name)).await?;
+                    return match remote.storage() {
+                        Some(provider) => provider.rename(&from, &to, false).await,
+                        None => Ok(remote.sftp()?.rename(from, to).await?),
+                    };
+                }
+                Edit::Take(_) => bail!("That is in another place. Copy it instead."),
+                _ => (),
+            }
             if let Some(provider) = remote.storage() {
                 return match op {
                     Edit::NewFolder(name) => provider.mkdir(&path(&name)).await,
                     Edit::Rename(old, new) => {
                         provider.rename(&path(&old), &path(&new), false).await
                     }
-                    Edit::Delete(name, kind) => {
-                        provider.remove(&path(&name), kind == Kind::Folder).await
-                    }
+                    _ => bail!("This kind of place cannot make an empty file."),
                 };
             }
             let fs = remote.sftp()?;
             match op {
                 Edit::NewFolder(name) => fs.create_dir(path(&name)).await?,
+                Edit::NewFile(name) => {
+                    let to = free(path(&name)).await?;
+                    fs.create(to).await?;
+                }
                 Edit::Rename(old, new) => fs.rename(path(&old), path(&new)).await?,
-                Edit::Delete(name, Kind::Folder) => fs.remove_dir(path(&name)).await?,
-                Edit::Delete(name, _) => fs.remove_file(path(&name)).await?,
+                _ => unreachable!("handled above"),
             }
         }
     }
     Ok(())
 }
+
+/// Put back what was last moved to the trash from these paths. Not every system can.
+pub fn restore(paths: &[std::path::PathBuf]) -> Result<()> {
+    #[cfg(any(target_os = "windows", all(unix, not(target_os = "macos"))))]
+    {
+        let items: Vec<_> = trash::os_limited::list()?
+            .into_iter()
+            .filter(|item| paths.contains(&item.original_path()))
+            .collect();
+        anyhow::ensure!(!items.is_empty(), "It is no longer in the trash.");
+        // Only the newest of each path: an older one of the same name stays binned.
+        let mut newest = std::collections::HashMap::new();
+        for item in items {
+            let slot = newest
+                .entry(item.original_path())
+                .or_insert_with(|| item.clone());
+            if item.time_deleted > slot.time_deleted {
+                *slot = item;
+            }
+        }
+        trash::os_limited::restore_all(newest.into_values())?;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "windows", all(unix, not(target_os = "macos")))))]
+    {
+        let _ = paths;
+        bail!("Open the Trash to put it back.")
+    }
+}
+
+/// Whether this system can put back what it moved to the trash.
+pub const CAN_RESTORE: bool = cfg!(any(
+    target_os = "windows",
+    all(unix, not(target_os = "macos"))
+));
 
 #[cfg(test)]
 mod tests;

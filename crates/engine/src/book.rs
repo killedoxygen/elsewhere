@@ -1,6 +1,6 @@
 //! What the user asked to keep: sites, folder pairs, recent places.
 pub mod sites;
-use crate::{Side, address::Request};
+use crate::address::Request;
 use explorer::Location;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -28,9 +28,10 @@ impl Pair {
     pub fn same(&self, other: &Self) -> bool {
         self.local == other.local && self.host == other.host && self.remote == other.remote
     }
-    pub fn matching(&self, side: Side, path: &Location) -> Option<Location> {
-        match (side, path) {
-            (Side::Local, Location::Local(p)) => {
+    /// The folder at the other end of the pair that corresponds to `path` at this end.
+    pub fn matching(&self, path: &Location) -> Option<Location> {
+        match path {
+            Location::Local(p) => {
                 let relative = p.strip_prefix(&self.local).ok()?;
                 let mut other = Location::Remote(self.remote.clone());
                 for part in relative.components() {
@@ -38,7 +39,7 @@ impl Pair {
                 }
                 Some(other)
             }
-            (Side::Remote, Location::Remote(p)) => {
+            Location::Remote(p) => {
                 if p == &self.remote {
                     return Some(Location::Local(self.local.clone()));
                 }
@@ -52,7 +53,6 @@ impl Pair {
                 }
                 Some(other)
             }
-            _ => None,
         }
     }
 }
@@ -151,16 +151,10 @@ mod tests {
         };
         let remote = |value: &str| Location::Remote(value.to_owned());
         let local = Location::Local(PathBuf::from("local").join("a").join("b"));
-        assert_eq!(
-            pair.matching(Side::Remote, &remote("/sites/a/b")),
-            Some(local.clone())
-        );
-        assert_eq!(
-            pair.matching(Side::Local, &local),
-            Some(remote("/sites/a/b"))
-        );
+        assert_eq!(pair.matching(&remote("/sites/a/b")), Some(local.clone()));
+        assert_eq!(pair.matching(&local), Some(remote("/sites/a/b")));
         for other in ["/sites2", "/sites/../tmp", "/sites/./a"] {
-            assert_eq!(pair.matching(Side::Remote, &remote(other)), None);
+            assert_eq!(pair.matching(&remote(other)), None);
         }
         let mut book = Book::default();
         book.remember(pair.clone());

@@ -7,7 +7,8 @@ const CACHE_BYTES: usize = 4 * 1024 * 1024;
 pub(super) struct Index {
     order: Vec<usize>,
     folded: Vec<String>,
-    column: Option<Column>,
+    /// The column and folders-first choice the order was last built for.
+    sorted: Option<(Column, bool)>,
     query: Option<String>,
     cache: Vec<(String, Matches)>,
     hidden: usize,
@@ -29,22 +30,34 @@ impl Index {
         &entries[self.order[pos]]
     }
 
-    pub fn sort(&mut self, entries: &[Entry], column: Column) {
-        if self.column != Some(column) {
-            self.order.sort_unstable_by_key(|&i| {
-                let e = &entries[i];
-                (
-                    e.kind != Kind::Folder,
-                    (column == Column::Size).then_some(e.size),
-                    (column == Column::Modified).then_some(e.modified),
-                    &self.folded[i],
-                    &e.name,
-                )
-            });
-            self.column = Some(column);
-            self.query = None;
-            self.cache.clear();
+    pub fn sort(&mut self, entries: &[Entry], column: Column, folders_first: bool) {
+        if self.sorted == Some((column, folders_first)) {
+            return;
         }
+        // Extensions are only worked out when the order asks for them.
+        let extensions: Vec<String> = if column == Column::Kind {
+            entries.iter().map(Entry::extension).collect()
+        } else {
+            Vec::new()
+        };
+        self.order.sort_unstable_by_key(|&i| {
+            let e = &entries[i];
+            (
+                folders_first && e.kind != Kind::Folder,
+                (column == Column::Size).then_some(e.size),
+                (column == Column::Modified).then_some(e.modified),
+                extensions.get(i),
+                &self.folded[i],
+                &e.name,
+            )
+        });
+        self.sorted = Some((column, folders_first));
+        self.query = None;
+        self.cache.clear();
+    }
+
+    fn folders_first(&self) -> bool {
+        self.sorted.is_none_or(|(_, first)| first)
     }
 
     pub fn current(&self, search: &str, hidden: bool) -> bool {
@@ -149,9 +162,13 @@ impl Matches {
     }
 
     fn measure(&mut self, index: &Index, entries: &[Entry]) {
-        self.folders = self
-            .positions
-            .partition_point(|&pos| index.entry(entries, pos).kind == Kind::Folder);
+        // Without folders first there is one partition, and it holds everything.
+        self.folders = if index.folders_first() {
+            self.positions
+                .partition_point(|&pos| index.entry(entries, pos).kind == Kind::Folder)
+        } else {
+            0
+        };
         self.bytes.clear();
         self.bytes.reserve(self.positions.len() + 1);
         self.bytes.push(0);

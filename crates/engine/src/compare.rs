@@ -9,8 +9,10 @@ pub use scan::{Visibility, scan, scan_filtered};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Difference {
-    Local,
-    Remote,
+    /// Only on the left.
+    Left,
+    /// Only on the right.
+    Right,
     Modified,
     Unsupported,
 }
@@ -18,10 +20,10 @@ pub enum Difference {
 pub struct Change {
     pub relative: String,
     pub difference: Difference,
-    pub local: Option<Entry>,
-    pub remote: Option<Entry>,
-    left: Node,
-    right: Node,
+    pub left: Option<Entry>,
+    pub right: Option<Entry>,
+    left_path: Node,
+    right_path: Node,
     hashes: Option<(Fingerprint, Fingerprint)>,
     /// A single origin makes sending the same path both ways impossible.
     pub source: Option<Side>,
@@ -32,8 +34,8 @@ impl Change {
         matches!(
             (self.difference, source),
             (Difference::Modified, _)
-                | (Difference::Local, Side::Local)
-                | (Difference::Remote, Side::Remote)
+                | (Difference::Left, Side::Left)
+                | (Difference::Right, Side::Right)
         )
     }
     /// A bulk action must never reverse the direction of an individual file.
@@ -42,29 +44,29 @@ impl Change {
     }
 
     pub fn newer(&self) -> Option<Side> {
-        let a = self.local.as_ref()?.modified?;
-        let b = self.remote.as_ref()?.modified?;
-        (a != b).then_some(if a > b { Side::Local } else { Side::Remote })
+        let a = self.left.as_ref()?.modified?;
+        let b = self.right.as_ref()?.modified?;
+        (a != b).then_some(if a > b { Side::Left } else { Side::Right })
     }
     pub fn entry(&self, side: Side) -> Option<&Entry> {
         match side {
-            Side::Local => self.local.as_ref(),
-            Side::Remote => self.remote.as_ref(),
+            Side::Left => self.left.as_ref(),
+            Side::Right => self.right.as_ref(),
         }
     }
 
     fn transfer(&self, source: Side) -> Option<Transfer> {
-        let upload = source == Side::Local;
-        let (from, to) = if upload {
-            (&self.left, &self.right)
+        let rightward = source == Side::Left;
+        let (from, to) = if rightward {
+            (&self.left_path, &self.right_path)
         } else {
-            (&self.right, &self.left)
+            (&self.right_path, &self.left_path)
         };
         let meta = self.entry(source)?;
         let mut task = Transfer::new(from.clone(), to.clone(), meta.kind);
         if let Some((a, b)) = self.hashes {
             task.policy = Policy::Replace;
-            let (src, dst) = if upload { (a, b) } else { (b, a) };
+            let (src, dst) = if rightward { (a, b) } else { (b, a) };
             task.guard = Some(Guard {
                 source: Some(src),
                 destination: Some(dst),
@@ -83,15 +85,15 @@ impl Change {
 /// Top-level entries from the scan, including matches. Their children refer to
 /// the exact files we compared, even if a pane refreshes during review.
 pub struct Root {
-    pub local: Option<Entry>,
-    pub remote: Option<Entry>,
+    pub left: Option<Entry>,
+    pub right: Option<Entry>,
     pub changes: Vec<usize>,
 }
 impl Root {
     pub fn entry(&self, side: Side) -> Option<&Entry> {
         match side {
-            Side::Local => self.local.as_ref(),
-            Side::Remote => self.remote.as_ref(),
+            Side::Left => self.left.as_ref(),
+            Side::Right => self.right.as_ref(),
         }
     }
     pub fn nested(&self, plan: &Plan) -> bool {
@@ -114,8 +116,8 @@ impl Scope {
 }
 
 pub struct Plan {
-    pub local: Node,
-    pub remote: Node,
+    pub left: Node,
+    pub right: Node,
     pub rows: Vec<Change>,
     pub roots: Vec<Root>,
     /// Count unchanged entries at the same level as the pane captions.
@@ -129,7 +131,7 @@ impl Plan {
             .iter_mut()
             .map(|root| {
                 root.changes.clear();
-                let entry = root.local.as_ref().or(root.remote.as_ref()).unwrap();
+                let entry = root.left.as_ref().or(root.right.as_ref()).unwrap();
                 (entry.name.as_str(), &mut root.changes)
             })
             .collect();
@@ -168,10 +170,10 @@ impl Plan {
         self.selected(scope)
             .filter_map(|(row, source)| {
                 let mut task = row.transfer(source)?;
-                task.root = Some(if source == Side::Local {
-                    self.remote.clone()
+                task.root = Some(if source == Side::Left {
+                    self.right.clone()
                 } else {
-                    self.local.clone()
+                    self.left.clone()
                 });
                 Some(task)
             })

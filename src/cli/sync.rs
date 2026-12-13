@@ -1,8 +1,8 @@
 use super::*;
-use crate::{
-    pane::Side,
+use engine::{
+    Side,
+    compare::{self, Difference, Scope, Visibility},
     transfer::file_limit,
-    workspace::compare::{self, Difference, Scope, Visibility},
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use glob::Pattern;
@@ -99,8 +99,8 @@ impl Rule {
             to,
             ctx.engine.pool.clone(),
             Visibility {
-                local: self.hidden,
-                remote: self.hidden,
+                left: self.hidden,
+                right: self.hidden,
             },
             |p, dir| !excluded.iter().any(|g| g.matches(p)) && (dir || accept(p)),
         )
@@ -108,7 +108,7 @@ impl Rule {
         let mut conflicts = 0;
         for row in &mut plan.rows {
             row.source = None;
-            if row.local.is_none() || !accept(&row.relative) {
+            if row.left.is_none() || !accept(&row.relative) {
                 continue;
             }
             match row.difference {
@@ -120,17 +120,17 @@ impl Rule {
                     ctx.options.event("conflict", &row.relative, json!({}));
                     conflicts += 1;
                 }
-                _ => row.source = Some(Side::Local),
+                _ => row.source = Some(Side::Left),
             }
         }
-        let jobs = plan.jobs(Scope::From(Side::Local));
+        let jobs = plan.jobs(Scope::From(Side::Left));
         ctx.options.event(
             "plan",
             &self.destination,
             json!({"changes":jobs.len(),"conflicts":conflicts}),
         );
         if let Some(path) = save {
-            self.save(path, &plan.local, &plan.remote)?;
+            self.save(path, &plan.left, &plan.right)?;
         }
         ensure!(
             ctx.options.dry_run || conflicts == 0,

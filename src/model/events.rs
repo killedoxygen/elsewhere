@@ -1,0 +1,197 @@
+//! What the workers report back, applied to the model in the order it arrived.
+use super::*;
+use sessions::Opened;
+
+type Compared = Result<Box<(engine::compare::Plan, Table)>>;
+type Listed = Result<(Location, Option<Box<Listing>>)>;
+
+pub(super) enum Event {
+    Hosts(u64, Vec<hosts::Host>),
+    Tailnet(Devices),
+    SignIn(u64, engine::remote::native::Challenge),
+    Connected(String, u64, Result<Opened>),
+    Lost(String, std::sync::Weak<Remote>),
+    Listed(TabId, u64, Nav, bool, Listed),
+    /// A folder beside the one in front was read, for a tree or a column.
+    Branch(TabId, u64, Location, Result<Vec<explorer::Entry>, String>),
+    Edited(Node, Result<()>),
+    Found(u64, Result<Vec<(Node, Kind)>>),
+    Finished {
+        index: usize,
+        id: u64,
+        result: Result<()>,
+        stale: Vec<(String, std::sync::Weak<Remote>)>,
+    },
+    Compared(u64, Compared),
+    Preview(u64, Result<engine::preview::Content>),
+    OpenedEditor(Result<engine::editor::WorkingCopy>),
+    Saved(u64, engine::transfer::Fingerprint),
+    Exported(u64, Result<folders::Export>),
+    Notice(String),
+    #[cfg(windows)]
+    Distributions(Vec<String>),
+    #[cfg(windows)]
+    Wsl(Result<Vec<hosts::Host>>),
+}
+
+#[derive(Clone)]
+pub(super) struct Sender {
+    pub events: mpsc::Sender<Event>,
+    // A single outstanding wakeup is enough. The UI drains all events together.
+    pub wake: async_channel::Sender<()>,
+}
+
+impl Sender {
+    pub fn send(&self, event: Event) {
+        let _ = self.events.send(event);
+        let _ = self.wake.try_send(());
+    }
+    pub fn report(&self) -> impl Fn(String) + Send + 'static + use<> {
+        let tx = self.clone();
+        move |s| tx.send(Event::Notice(s))
+    }
+}
+
+impl Model {
+    pub fn update(&mut self) {
+        let mut finished = false;
+        while let Ok(event) = self.events.try_recv() {
+            match event {
+                Event::SignIn(id, challenge) => {
+                    if self.attempts.values().any(|attempt| attempt.id == id)
+                        && !challenge.respond.is_closed()
+                    {
+                        self.sign_in.push_back((id, challenge));
+                    }
+                }
+                Event::Hosts(id, list) => {
+                    if id == self.host_revision {
+                        self.hosts = list;
+                        #[cfg(windows)]
+                        self.hosts.extend(self.wsl_hosts.iter().cloned());
+                    }
+                }
+                Event::Tailnet(devices) => self.devices = devices,
+                Event::Connected(host, id, result) => self.opened(host, id, result),
+                Event::Lost(host, session) => self.lost(host, session),
+                Event::Preview(id, result) => self.ready(id, result),
+                Event::OpenedEditor(result) => self.opened_editor(result),
+                Event::Saved(id, hash) => self.saved(id, hash),
+                Event::Exported(serial, result) => self.exported(serial, result),
+                Event::Notice(message) => self.notice(message),
+                Event::Compared(token, result) => self.compared(token, result),
+                #[cfg(windows)]
+                Event::Distributions(list) => self.distros = list,
+                #[cfg(windows)]
+                Event::Wsl(list) => match list {
+                    Ok(aliases) => {
+                        if aliases.is_empty() {
+                            self.notice("No configured aliases in this distribution. Enter the host name to connect.");
+                        }
+                        self.wsl_hosts = aliases;
+                        self.reload_hosts();
+                    }
+                    Err(e) => self.notice(e.to_string()),
+                },
+                Event::Finished {
+                    index,
+                    id,
+                    result,
+                    stale,
+                } => {
+                    let interrupted = !stale.is_empty();
+                    for (host, session) in stale {
+                        self.lost(host, session);
+                    }
+                    self.finished(index, id, result, interrupted);
+                    finished = true;
+                }
+                Event::Found(id, result) => {
+                    if let Some(search) = self.search.as_mut().filter(|s| s.id == id) {
+                        search.result = Some(result)
+                    }
+                }
+                Event::Edited(folder, result) => {
+                    if let Err(e) = result {
+                        self.notice(format!("{e:#}"))
+                    }
+                    self.folder_changed(&folder);
+                }
+                Event::Branch(id, generation, at, result) => {
+                    if let Some(tab) = self.folders.tab_mut(id)
+                        && tab.folder.generation == generation
+                    {
+                        tab.folder.supply(at, result);
+                    }
+                }
+                Event::Listed(id, generation, nav, follow, result) => {
+                    self.listed(id, generation, nav, follow, result)
+                }
+            }
+        }
+        if finished {
+            // Refill all available slots in one scan, after processing the batch.
+            self.start_next();
+        }
+        self.flush_completions(finished);
+        self.retry_due();
+        self.read_branches();
+    }
+
+    fn listed(&mut self, id: TabId, generation: u64, nav: Nav, follow: bool, result: Listed) {
+        let Some(tab) = self.folders.tab_mut(id) else {
+            return;
+        };
+        if tab.folder.generation != generation {
+            return;
+        }
+        let pane = &mut tab.folder;
+        pane.loading = false;
+        let reveal = pane.reveal.take();
+        let dirty = std::mem::take(&mut pane.dirty);
+        match result {
+            Ok((path, entries)) => {
+                let changed = pane.path != path && !matches!(nav, Nav::Refresh);
+                pane.install(nav, path, entries);
+                if let Some((request, name)) = reveal
+                    && request == generation
+                    && let Some(i) = pane.find(&name)
+                {
+                    pane.select(i, false, false);
+                    pane.scroll_to = Some(i);
+                }
+                tab.ask.error = None;
+                if changed {
+                    tab.arrived_at();
+                }
+                // A pair that was asked for is joined once both of its folders are known.
+                if let Some(local) = tab.link.take()
+                    && let Some(host) = tab.host()
+                {
+                    self.linked = Some(Pair {
+                        name: String::new(),
+                        local,
+                        host: host.to_owned(),
+                        remote: tab.folder.path.label(),
+                    });
+                }
+                if follow {
+                    self.follow(id);
+                }
+                self.remember();
+            }
+            Err(e) => {
+                let message = format!("{e:#}");
+                // A folder that never showed anything says why where its files would be.
+                if tab.folder.entries.is_empty() && tab.opened.is_none() {
+                    tab.ask.error = Some(message);
+                } else {
+                    self.notice(message);
+                }
+            }
+        }
+        if dirty {
+            self.refresh_tab(id);
+        }
+    }
+}

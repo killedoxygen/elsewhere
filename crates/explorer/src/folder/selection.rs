@@ -49,7 +49,8 @@ impl Selection {
         }
     }
 
-    pub(super) fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+    /// The selected rows, in display order.
+    pub fn iter(&self) -> impl Iterator<Item = usize> + '_ {
         self.toggles
             .range(..self.span.start)
             .copied()

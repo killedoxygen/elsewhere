@@ -74,16 +74,16 @@ async fn reviewed_rows_are_the_only_changes_in_either_direction() -> Result<()> 
             change.source = None;
         }
         if change.difference == Difference::Modified {
-            change.source = Some(Side::Remote);
+            change.source = Some(Side::Right);
         }
     }
-    assert_eq!(plan.jobs(Scope::From(Side::Remote)).len(), 2);
+    assert_eq!(plan.jobs(Scope::From(Side::Right)).len(), 2);
     for change in &mut plan.rows {
         if change.difference == Difference::Modified {
-            change.source = Some(Side::Local);
+            change.source = Some(Side::Left);
         }
     }
-    let jobs = plan.jobs(Scope::From(Side::Local));
+    let jobs = plan.jobs(Scope::From(Side::Left));
     assert_eq!(jobs.len(), 3);
     fs::write(left.join("new/unreviewed"), "surprise")?;
     for task in jobs {
@@ -97,17 +97,17 @@ async fn reviewed_rows_are_the_only_changes_in_either_direction() -> Result<()> 
         assert!(!right.join(name).exists());
     }
     let reverse = scan(
-        plan.local,
-        plan.remote,
+        plan.left,
+        plan.right,
         Pool::new(),
         Visibility {
-            local: true,
-            remote: true,
+            left: true,
+            right: true,
         },
     )
     .await?;
     assert!(reverse.rows.iter().any(|r| r.relative == ".private"));
-    for task in reverse.jobs(Scope::From(Side::Remote)) {
+    for task in reverse.jobs(Scope::From(Side::Right)) {
         task.run(engine(), Arc::default()).await?;
     }
     assert_eq!(fs::read(left.join("other"))?, b"keep");
@@ -131,10 +131,10 @@ async fn both_versions_are_checked_after_review_even_for_same_size_edits() -> Re
     .await?;
     for change in &mut plan.rows {
         if change.difference == Difference::Modified {
-            change.source = Some(Side::Local);
+            change.source = Some(Side::Left);
         }
     }
-    let mut task = plan.jobs(Scope::From(Side::Local)).pop().unwrap();
+    let mut task = plan.jobs(Scope::From(Side::Left)).pop().unwrap();
     fs::write(&right, "edit")?;
     assert!(
         task.run(engine(), Arc::default())
@@ -157,7 +157,7 @@ async fn both_versions_are_checked_after_review_even_for_same_size_edits() -> Re
             .is::<Conflict>()
     );
     assert_eq!(fs::read(&right)?, b"another edit");
-    let task = plan.jobs(Scope::From(Side::Local)).pop().unwrap();
+    let task = plan.jobs(Scope::From(Side::Left)).pop().unwrap();
     fs::write(&right, "into")?;
     fs::write(&left, "more")?;
     assert!(task.run(engine(), Arc::default()).await.is_err());
@@ -179,14 +179,14 @@ async fn a_directory_changed_to_a_link_is_not_followed() -> Result<()> {
         Node::Local(b.path().into()),
         Pool::new(),
         Visibility {
-            local: true,
-            remote: true,
+            left: true,
+            right: true,
         },
     )
     .await?;
     std::os::unix::fs::symlink(other.path(), b.path().join("dir"))?;
     assert!(
-        plan.jobs(Scope::From(Side::Local))[0]
+        plan.jobs(Scope::From(Side::Left))[0]
             .run(engine(), Arc::default())
             .await
             .is_err()

@@ -13,6 +13,7 @@ fn focus_follows_selected_files_when_the_listing_refreshes() {
                 modified: None,
                 hidden: false,
                 target: None,
+                permissions: None,
             })
             .collect()
     };
@@ -38,6 +39,7 @@ fn folders_stay_first_and_filter_resets_selection() {
             modified: None,
             hidden: s.starts_with('.'),
             target: None,
+            permissions: None,
         })
         .collect();
     p.loaded(Nav::Go, Location::Remote("/tmp".into()), files);
@@ -73,6 +75,7 @@ fn visibility_follows_each_pane_and_keeps_the_selection() {
                 modified: None,
                 hidden: name.starts_with('.'),
                 target: None,
+                permissions: None,
             })
             .collect()
     };
@@ -109,6 +112,7 @@ fn ranges_and_toggles_preserve_counts_order_and_file_bytes() {
             modified: None,
             hidden: i % 8 == 0,
             target: None,
+            permissions: None,
         })
         .collect();
     p.loaded(Nav::Go, path, entries);
@@ -162,6 +166,7 @@ fn changing_and_widening_a_filter_includes_new_matches() {
             size: 3,
             modified: None,
             target: None,
+            permissions: None,
         })
         .collect();
     p.loaded(Nav::Go, path, rows);
@@ -194,6 +199,7 @@ fn reversed_ranges_and_search_history_agree_with_the_displayed_files() {
             modified: None,
             hidden: i % 5 == 0,
             target: None,
+            permissions: None,
         })
         .collect();
     p.loaded(Nav::Go, path.clone(), entries.clone());
@@ -269,6 +275,7 @@ fn prepared_listings_respect_changes_made_while_waiting_for_the_server() {
             kind: Kind::File,
             modified: None,
             target: None,
+            permissions: None,
         })
         .collect();
     let listing = pending.build(&path, entries);
@@ -276,4 +283,155 @@ fn prepared_listings_respect_changes_made_while_waiting_for_the_server() {
     assert_eq!(pane.visible.len(), 1111);
     assert_eq!(pane.at(0).name, "file-1999");
     assert_eq!(pane.at(1110).name, "file-1");
+}
+
+fn named(name: &str, kind: Kind, size: u64) -> Entry {
+    Entry {
+        name: name.into(),
+        kind,
+        size,
+        modified: None,
+        hidden: name.starts_with('.'),
+        target: None,
+        permissions: None,
+    }
+}
+
+fn tree() -> Folder {
+    let root = Location::Remote("/site".into());
+    let mut folder = Folder::new(root.clone());
+    folder.loaded(
+        Nav::Refresh,
+        root,
+        vec![
+            named("src", Kind::Folder, 0),
+            named("tests", Kind::Folder, 0),
+            named("app.ts", Kind::File, 10),
+        ],
+    );
+    folder.set_mode(Mode::Tree);
+    folder
+}
+
+#[test]
+fn a_tree_opens_folders_in_place_and_selects_across_depths() {
+    let mut folder = tree();
+    assert_eq!(folder.rows(), 3);
+    assert_eq!(folder.unfolded(0), Some(false));
+    assert_eq!(folder.unfolded(2), None);
+    folder.unfold(0, true);
+    let src = Location::Remote("/site/src".into());
+    assert_eq!(folder.wanted(), vec![src.clone()]);
+    // Asked once: a second frame does not start a second read.
+    assert!(folder.wanted().is_empty());
+    assert_eq!(folder.rows(), 3);
+    folder.supply(
+        src.clone(),
+        Ok(vec![
+            named("main.ts", Kind::File, 4),
+            named("lib", Kind::Folder, 0),
+            named(".cache", Kind::File, 9),
+        ]),
+    );
+    let names: Vec<_> = (0..folder.rows())
+        .map(|i| (folder.depth(i), folder.at(i).name.clone()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (0, "src".into()),
+            (1, "lib".into()),
+            (1, "main.ts".into()),
+            (0, "tests".into()),
+            (0, "app.ts".into()),
+        ]
+    );
+    assert_eq!(folder.relative(2), "src/main.ts");
+    assert_eq!(folder.parent_row(2), Some(0));
+    assert_eq!(folder.location(2), src.child("main.ts"));
+    folder.select(2, false, false);
+    folder.select(4, true, false);
+    assert_eq!(folder.selected.len(), 3);
+    assert_eq!(folder.selected_bytes(), 14);
+    // Closing the folder drops what was chosen inside it and keeps the rest.
+    folder.unfold(0, false);
+    assert_eq!(folder.rows(), 3);
+    let kept: Vec<_> = folder.selection().map(|e| e.name.clone()).collect();
+    assert_eq!(kept, ["tests", "app.ts"]);
+}
+
+#[test]
+fn a_folder_chosen_with_its_contents_is_sent_once() {
+    let mut folder = tree();
+    folder.unfold(0, true);
+    folder.supply(
+        Location::Remote("/site/src".into()),
+        Ok(vec![named("main.ts", Kind::File, 4)]),
+    );
+    folder.select_all();
+    let paths: Vec<_> = folder
+        .selected_paths()
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(paths, ["src", "tests", "app.ts"]);
+}
+
+#[test]
+fn columns_read_the_parents_and_the_folder_they_peek_into() {
+    let path = Location::Remote("/home/sam/site".into());
+    let mut folder = Folder::new(path.clone());
+    folder.loaded(Nav::Refresh, path, vec![named("src", Kind::Folder, 0)]);
+    assert!(folder.wanted().is_empty());
+    folder.set_mode(Mode::Columns);
+    let parents: Vec<_> = ["/", "/home", "/home/sam"]
+        .map(|p| Location::Remote(p.into()))
+        .into();
+    assert_eq!(folder.ancestors(3), parents);
+    assert_eq!(folder.wanted(), parents);
+    folder.select(0, false, false);
+    assert_eq!(
+        folder.peek(),
+        Some(Location::Remote("/home/sam/site/src".into()))
+    );
+    assert_eq!(folder.wanted().len(), 1);
+}
+
+#[test]
+fn an_incoming_name_finds_its_place_in_any_order() {
+    let path = Location::Remote("/".into());
+    let mut folder = Folder::new(path.clone());
+    folder.loaded(
+        Nav::Refresh,
+        path,
+        vec![
+            named("b", Kind::Folder, 0),
+            named("d", Kind::Folder, 0),
+            named("a.txt", Kind::File, 1),
+            named("c.txt", Kind::File, 3),
+        ],
+    );
+    assert_eq!(folder.slot(&named("c", Kind::Folder, 0)), 1);
+    assert_eq!(folder.slot(&named("b.txt", Kind::File, 2)), 3);
+    folder.set_descending(true);
+    // Shown as d, b, c.txt, a.txt.
+    assert_eq!(folder.slot(&named("c", Kind::Folder, 0)), 1);
+    assert_eq!(folder.slot(&named("b.txt", Kind::File, 2)), 3);
+    folder.set_folders_first(false);
+    folder.set_descending(false);
+    // Shown as a.txt, b, c.txt, d.
+    assert_eq!(folder.at(1).name, "b");
+    assert_eq!(folder.slot(&named("b.txt", Kind::File, 2)), 2);
+    folder.sort_by(Column::Kind);
+    let kinds: Vec<_> = (0..4).map(|i| folder.at(i).name.clone()).collect();
+    assert_eq!(kinds, ["b", "d", "a.txt", "c.txt"]);
+}
+
+#[test]
+fn typing_jumps_to_the_next_name_that_starts_that_way() {
+    let folder = tree();
+    assert_eq!(folder.jump("t", 0), Some(1));
+    assert_eq!(folder.jump("A", 0), Some(2));
+    assert_eq!(folder.jump("s", 1), Some(0));
+    assert_eq!(folder.jump("zz", 0), None);
 }

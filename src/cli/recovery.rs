@@ -1,9 +1,9 @@
 //! An opt-in file checkpoint belongs to a single destination. Take an OS lock
 //! while it is active and reconstruct paths exclusively from this invocation.
 use super::*;
-use crate::{
+use engine::{
+    store,
     transfer::{Fingerprint, Pool, Stamp},
-    workspace::store,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

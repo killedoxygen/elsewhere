@@ -1,0 +1,193 @@
+//! Everything about a file, and who may do what with it. Permissions are tick boxes with
+//! the number beside them.
+use super::*;
+use kit::{format, object};
+
+/// What the sheet shows about the items it was opened on.
+pub(in crate::ui) struct Info {
+    pub name: String,
+    pub facts: String,
+    pub icon: Icon,
+    pub place: String,
+    pub modified: String,
+    pub leads: Option<String>,
+    /// The permission bits as they were, when every item agrees on them.
+    original: Option<u32>,
+    /// The bits as ticked now.
+    bits: u32,
+    /// Permissions are known for some item and can be set here.
+    pub changeable: bool,
+}
+
+impl Info {
+    /// The bits to set, when the ticks no longer say what the files have.
+    pub fn changed(&self) -> Option<u32> {
+        (self.changeable && self.original != Some(self.bits)).then_some(self.bits)
+    }
+}
+
+impl Desktop {
+    /// Open the sheet about a selection, reading what the folder already lists of it.
+    pub(in crate::ui) fn open_info(&mut self, items: Arc<Selection>) {
+        let app = &self.app;
+        let Some(tab) = app
+            .folders
+            .iter()
+            .find(|tab| tab.node().as_ref() == Some(&items.root))
+        else {
+            return;
+        };
+        let entries: Vec<&explorer::Entry> = items
+            .names
+            .iter()
+            .filter_map(|name| tab.folder.entries.iter().find(|entry| &entry.name == name))
+            .collect();
+        let Some(first) = entries.first() else { return };
+        let bytes: u64 = entries
+            .iter()
+            .filter(|entry| entry.kind == Kind::File)
+            .map(|entry| entry.size)
+            .sum();
+        let (name, facts) = match entries.as_slice() {
+            [one] if one.kind == Kind::File => (
+                one.name.clone(),
+                format!("{}, {}", one.kind_label(), format::bytes(one.size)),
+            ),
+            [one] => (one.name.clone(), one.kind_label()),
+            many => {
+                let kinds: Vec<Kind> = many.iter().map(|entry| entry.kind).collect();
+                (
+                    counted(&kinds),
+                    if bytes > 0 {
+                        format::bytes(bytes)
+                    } else {
+                        String::new()
+                    },
+                )
+            }
+        };
+        let modes: Vec<u32> = entries.iter().filter_map(|e| e.permissions).collect();
+        let agreed = modes
+            .first()
+            .copied()
+            .filter(|first| modes.len() == entries.len() && modes.iter().all(|m| m == first));
+        let storage = items.root.storage(&app.pool).is_some();
+        let here = items.root.host().is_none();
+        let info = Info {
+            name,
+            facts,
+            icon: if first.kind == Kind::Folder && here {
+                Icon::LocalFolder
+            } else {
+                explorer::view::object_for(&first.name, first.kind)
+            },
+            place: words::paths::sentence(app, &items.root),
+            modified: if entries.len() == 1 {
+                format::date(first.modified)
+            } else {
+                String::new()
+            },
+            leads: first.target.clone().filter(|_| entries.len() == 1),
+            original: agreed,
+            bits: agreed.or(modes.first().copied()).unwrap_or(0o644),
+            changeable: !modes.is_empty()
+                && !storage
+                && (cfg!(unix) || !here)
+                && entries
+                    .iter()
+                    .all(|e| matches!(e.kind, Kind::File | Kind::Folder)),
+        };
+        self.info = Some(info);
+        self.ask(Dialog::Info(items), "");
+    }
+
+    pub(super) fn info(&self, _items: &Selection, cx: &Context<Self>) -> Div {
+        let p = self.palette;
+        let Some(info) = &self.info else {
+            return div();
+        };
+        let fact = |title: &'static str, value: String| {
+            row()
+                .min_h(px(24.))
+                .gap(px(10.))
+                .items_start()
+                .child(detail(title, p.ink_3).w(px(74.)).flex_none().pt(px(2.)))
+                .child(div().flex_1().min_w_0().child(value))
+        };
+        let mut body = col().gap(px(12.)).child(
+            row()
+                .gap(px(12.))
+                .child(object(info.icon).size(px(40.)))
+                .child(
+                    col()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().font_weight(STRONG).child(info.name.clone()))
+                        .child(detail(info.facts.clone(), p.ink_3)),
+                ),
+        );
+        let mut facts = col().child(fact("Where", info.place.clone()));
+        if !info.modified.is_empty() {
+            facts = facts.child(fact("Modified", info.modified.clone()));
+        }
+        if let Some(leads) = &info.leads {
+            facts = facts.child(fact("Leads to", leads.clone()));
+        }
+        body = body.child(facts);
+        if info.changeable {
+            let bits = info.bits;
+            let mut grid = col().gap(px(2.)).child(
+                row().h(px(22.)).child(div().flex_1()).children(
+                    ["Read", "Write", "Run"]
+                        .map(|word| row().w(px(44.)).justify_center().child(caption(word, p))),
+                ),
+            );
+            for (who, shift) in [("Owner", 6), ("Group", 3), ("Everyone", 0)] {
+                let mut line = row().h(px(24.)).child(label(who).flex_1());
+                for (n, bit) in [4u32, 2, 1].into_iter().enumerate() {
+                    let mask = bit << shift;
+                    let on = bits & mask != 0;
+                    line = line.child(row().w(px(44.)).justify_center().child(
+                        tick(on, false, p).tap(
+                            ("bit", shift * 3 + n as u32),
+                            cx,
+                            move |d: &mut Self| {
+                                if let Some(info) = &mut d.info {
+                                    info.bits ^= mask;
+                                }
+                            },
+                        ),
+                    ));
+                }
+                grid = grid.child(line);
+            }
+            body = body
+                .child(
+                    row()
+                        .gap(px(8.))
+                        .child(detail("Who can do what", p.ink_3))
+                        .child(detail(format!("{bits:03o}"), p.ink_2)),
+                )
+                .child(grid);
+        }
+        let changed = info.changed().is_some();
+        body.child(
+            row()
+                .justify_end()
+                .gap(px(6.))
+                .pt(px(4.))
+                .when(changed, |r| {
+                    r.child(button("Cancel", p).bg(p.pill).font_weight(STRONG).tap(
+                        "cancel-info",
+                        cx,
+                        Self::dismiss,
+                    ))
+                })
+                .child(primary(if changed { "Change" } else { "Done" }, p).tap(
+                    "done-info",
+                    cx,
+                    Self::submit,
+                )),
+        )
+    }
+}

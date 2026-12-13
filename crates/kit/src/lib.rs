@@ -5,6 +5,7 @@
 //! [`col`], [`label`] and the controls; anything that reacts goes through [`Tap`].
 mod controls;
 pub mod format;
+mod halftone;
 pub mod icons;
 pub mod input;
 mod layout;
@@ -15,6 +16,7 @@ mod tooltip;
 pub mod window;
 
 pub use controls::{Tap, button, cap, control, field, primary, surface, tick};
+pub use halftone::halftone_corner;
 pub use icons::{Icon, glyph, image_frame, object};
 pub use input::Input;
 pub use layout::{base, col, row};

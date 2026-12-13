@@ -1,11 +1,13 @@
 //! Cut only the SSH process owned by a disposable fixture. Never run on a live host.
 use crate::{
-    app::{App, Status},
-    destination::Launch,
-    pane::Side,
-    transfer::{Node, Policy},
+    launch::Launch,
+    model::{Model, Status},
 };
 use anyhow::{Result, ensure};
+use engine::{
+    Side,
+    transfer::{Node, Policy},
+};
 use explorer::Kind;
 use std::{
     fs,
@@ -14,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn wait(app: &mut App, condition: impl Fn(&App) -> bool) -> Result<()> {
+fn wait(app: &mut Model, condition: impl Fn(&Model) -> bool) -> Result<()> {
     let start = Instant::now();
     loop {
         app.update();
@@ -29,7 +31,7 @@ fn wait(app: &mut App, condition: impl Fn(&App) -> bool) -> Result<()> {
         ensure!(
             start.elapsed() < Duration::from_secs(40),
             "timed out: {:?}",
-            app.view.connection_error
+            app.folders.front(Side::Right).ask.error
         );
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -56,7 +58,7 @@ fn interrupted_copies() -> Result<()> {
             && std::env::var("ELSEWHERE_WAN_HOST")? == "fixture"
     );
     let (wake, _) = async_channel::bounded(1);
-    let mut app = App::new(
+    let mut app = Model::new(
         Launch {
             folder: Some(root.join("home")),
             remote: None,
@@ -64,8 +66,9 @@ fn interrupted_copies() -> Result<()> {
         },
         wake,
     )?;
-    app.connect("fixture".into());
-    wait(&mut app, |a| a.connection.is_some())?;
+    let asking = app.folders.front(Side::Right).id;
+    app.connect(asking, "fixture".into());
+    wait(&mut app, |a| !a.pool.is_empty())?;
     let mut data = vec![0; 64 * 1024 * 1024 + 57];
     fastrand::Rng::with_seed(81).fill(&mut data);
     let src = root.join("payload");
@@ -79,12 +82,12 @@ fn interrupted_copies() -> Result<()> {
             fs::remove_file(&server)?;
         }
         let path = if upload {
-            app.drop_paths(vec![src.clone()]);
+            app.drop_paths(vec![src.clone()], app.node(Side::Right).unwrap());
             server.clone()
         } else {
             app.send_to(
-                vec![(app.node(Side::Remote).child("payload")?, Kind::File)],
-                Node::Local(dest.clone()),
+                vec![(app.node(Side::Right).unwrap().child("payload")?, Kind::File)],
+                &[Node::Local(dest.clone())],
             );
             dest.join("payload")
         };
@@ -99,26 +102,29 @@ fn interrupted_copies() -> Result<()> {
             );
         }
         let start = Instant::now();
-        let session = std::sync::Arc::downgrade(app.connection.as_ref().unwrap());
+        let session = std::sync::Arc::downgrade(app.pool.values().next().unwrap());
         if helper_only {
-            app.connection
-                .as_ref()
+            app.pool
+                .values()
+                .next()
                 .unwrap()
                 .channels
                 .as_ref()
                 .unwrap()
                 .interrupt_one()?;
         } else {
-            app.connection.as_ref().unwrap().abort();
+            app.pool.values().next().unwrap().abort();
         }
         wait(&mut app, |a| {
-            !a.busy() && a.connection.is_some() && !a.remote.loading
+            !a.busy() && !a.pool.is_empty() && !a.pane(Side::Right).loading
         })?;
         let job = app.jobs.last().unwrap();
         ensure!(matches!(job.status, Status::Done) && job.interruptions == 1);
         ensure!(
             helper_only
-                == session.ptr_eq(&std::sync::Arc::downgrade(app.connection.as_ref().unwrap()))
+                == session.ptr_eq(&std::sync::Arc::downgrade(
+                    app.pool.values().next().unwrap()
+                ))
         );
         if helper_only {
             ensure!(
@@ -154,7 +160,7 @@ fn interrupted_copies() -> Result<()> {
     // The previous destination must survive until an explicit fresh start.
     fs::write(&server, b"keep this version")?;
     let index = app.jobs.len();
-    app.drop_paths(vec![src.clone()]);
+    app.drop_paths(vec![src.clone()], app.node(Side::Right).unwrap());
     wait(&mut app, |a| {
         matches!(a.jobs[index].status, Status::Conflict(_))
     })?;
@@ -162,7 +168,7 @@ fn interrupted_copies() -> Result<()> {
     wait(&mut app, |a| {
         a.jobs[index].progress.bytes.load(Relaxed) >= 5 * 1024 * 1024
     })?;
-    app.connection.as_ref().unwrap().abort();
+    app.pool.values().next().unwrap().abort();
     data.extend_from_slice(b"new ending");
     fs::write(&src, &data)?;
     wait(&mut app, |a| a.jobs[index].restart_required)?;
@@ -171,7 +177,7 @@ fn interrupted_copies() -> Result<()> {
     let partial = PathBuf::from(app.jobs[index].task.partial()?.location().label());
     ensure!(partial.exists());
     app.retry(index, true);
-    wait(&mut app, |a| !a.busy() && !a.remote.loading)?;
+    wait(&mut app, |a| !a.busy() && !a.pane(Side::Right).loading)?;
     ensure!(matches!(app.jobs[index].status, Status::Done));
     ensure!(fs::read(server)? == data && !partial.exists());
     println!("changed source preserved original until explicit restart");

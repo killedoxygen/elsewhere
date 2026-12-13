@@ -1,14 +1,15 @@
 use super::*;
-use crate::{
-    destination::Request,
-    files::Location,
+use engine::{
+    address::Request,
+    book::{Book, sites::Site},
     remote::{
         Remote,
         native::{Answer, Prompt, Question},
     },
+    store,
     transfer::PARALLEL_FILES,
-    workspace::{Book, sites::Site, store},
 };
+use explorer::Location;
 use std::{
     io::{BufRead, Read},
     path::Path,
@@ -96,7 +97,7 @@ impl Session {
             !path.split('/').any(|p| p == ".."),
             "Use a direct path without .."
         );
-        let path = crate::remote::storage::canonical(&path)?;
+        let path = engine::remote::storage::canonical(&path)?;
         Ok(Node::Remote(host, path))
     }
     pub async fn folder(&self, root: &Node) -> Result<()> {

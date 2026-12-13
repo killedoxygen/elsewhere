@@ -84,6 +84,26 @@ impl Node {
             self.host().unwrap_or(""),
         ))
     }
+    /// Follow a relative path of several names, one validated step at a time.
+    pub fn descend(&self, relative: &str) -> Result<Self> {
+        Ok(Self::from_location(
+            &self.location().descend(relative)?,
+            self.host().unwrap_or(""),
+        ))
+    }
+    /// Whether this path is inside `folder`, at any depth.
+    pub fn within(&self, folder: &Self) -> bool {
+        match (self, folder) {
+            (Self::Local(path), Self::Local(folder)) => path != folder && path.starts_with(folder),
+            (Self::Remote(host, path), Self::Remote(other, folder)) => {
+                host == other
+                    && path
+                        .strip_prefix(folder.trim_end_matches('/'))
+                        .is_some_and(|rest| rest.starts_with('/') && rest.len() > 1)
+            }
+            _ => false,
+        }
+    }
     pub fn fs<'a>(&self, pool: &'a Pool) -> Result<&'a SftpSession> {
         let host = self.host().context("Expected remote path")?;
         pool.get(host)

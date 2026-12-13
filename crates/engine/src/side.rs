@@ -2,15 +2,15 @@
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Side {
-    Local,
-    Remote,
+    Left,
+    Right,
 }
 
 impl Side {
     pub fn opposite(self) -> Self {
         match self {
-            Self::Local => Self::Remote,
-            Self::Remote => Self::Local,
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
         }
     }
 }

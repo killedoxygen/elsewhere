@@ -2,16 +2,22 @@
 use crate::{Entry, Kind, Location};
 mod index;
 mod listing;
-pub use listing::{Listing, Prepare};
+mod order;
 mod selection;
+mod tree;
 use index::{Index, Matches};
-use selection::Selection;
+pub use listing::{Listing, Prepare};
+pub use selection::Selection;
+use std::{borrow::Cow, collections::HashMap, sync::Arc};
+pub use tree::Branch;
+use tree::{Spot, Tree, Twig};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Column {
     Name,
     Size,
     Modified,
+    Kind,
 }
 
 #[derive(Clone, Copy)]
@@ -22,12 +28,38 @@ pub enum Nav {
     Refresh,
 }
 
+/// How a folder is laid out. Each folder remembers its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    List,
+    Icons,
+    Tree,
+    Columns,
+}
+
+impl Mode {
+    pub const ALL: [Self; 4] = [Self::List, Self::Icons, Self::Tree, Self::Columns];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::List => "List",
+            Self::Icons => "Icons",
+            Self::Tree => "Tree",
+            Self::Columns => "Columns",
+        }
+    }
+}
+
+/// How many parents the columns layout reads ahead of being asked.
+const ANCESTORS: usize = 3;
+
 pub struct Folder {
     pub home: Location,
     pub path: Location,
     pub back: Vec<Location>,
     pub forward: Vec<Location>,
-    pub entries: std::sync::Arc<Vec<Entry>>,
+    pub entries: Arc<Vec<Entry>>,
     pub visible: Matches,
     pub selected: Selection,
     index: Index,
@@ -37,12 +69,18 @@ pub struct Folder {
     pub show_hidden: bool,
     pub column: Column,
     pub descending: bool,
+    pub folders_first: bool,
+    mode: Mode,
     pub loading: bool,
     pub dirty: bool,
     pub generation: u64,
     /// Only reveal a search hit in the listing that was requested for it.
     pub reveal: Option<(u64, String)>,
     pub scroll_to: Option<usize>,
+    tree: Tree,
+    branches: HashMap<Location, Branch>,
+    /// The branches on show were read before the folder was last read.
+    stale: bool,
 }
 
 /// Map between the displayed and ascending orders. Reversing the folder
@@ -74,11 +112,16 @@ impl Folder {
             show_hidden: false,
             column: Column::Name,
             descending: false,
+            folders_first: true,
+            mode: Mode::List,
             loading: false,
             dirty: false,
             generation: 0,
             reveal: None,
             scroll_to: None,
+            tree: Tree::default(),
+            branches: HashMap::new(),
+            stale: false,
         }
     }
 
@@ -90,20 +133,14 @@ impl Folder {
 
     pub fn install(&mut self, nav: Nav, path: Location, listing: Option<Box<Listing>>) {
         self.loading = false;
+        let same = self.path == path;
+        // What hangs off this folder may have changed with it.
+        self.stale |= same;
         let Some(listing) = listing else {
             return;
         };
-        let same = self.path == path;
-        let selection = if same {
-            self.selected
-                .iter()
-                .map(|i| {
-                    (
-                        self.at(i).name.clone(),
-                        (self.focus == Some(i), self.anchor == Some(i)),
-                    )
-                })
-                .collect::<std::collections::HashMap<_, _>>()
+        let kept = if same {
+            self.chosen()
         } else {
             Default::default()
         };
@@ -126,38 +163,117 @@ impl Folder {
             self.search.clear();
             self.path = path;
             self.scroll_to = Some(0);
+            self.tree.open.clear();
+            // A parent read for one folder is still the parent of its neighbour.
+            let near = self.ancestors(ANCESTORS);
+            self.branches.retain(|at, _| near.contains(at));
         }
         self.index = listing.index;
         self.entries = listing.entries;
         self.visible = listing.visible;
         // The user may have filtered or changed the sort while the server replied.
         self.sort();
-        if !selection.is_empty() {
-            for i in 0..self.visible.len() {
-                if let Some(&(focus, anchor)) = selection.get(&self.at(i).name) {
-                    self.toggle(i);
-                    if focus {
-                        self.focus = Some(i);
-                    }
-                    if anchor {
-                        self.anchor = Some(i);
-                    }
+        self.choose(kept);
+    }
+
+    /// The selected rows by their path under this folder, with whether each holds the
+    /// focus and the anchor. Rows move when a listing changes; names do not.
+    fn chosen(&self) -> HashMap<String, (bool, bool)> {
+        self.selected
+            .iter()
+            .map(|i| {
+                (
+                    self.relative(i).into_owned(),
+                    (self.focus == Some(i), self.anchor == Some(i)),
+                )
+            })
+            .collect()
+    }
+
+    fn choose(&mut self, kept: HashMap<String, (bool, bool)>) {
+        if kept.is_empty() {
+            return;
+        }
+        for i in 0..self.rows() {
+            if let Some(&(focus, anchor)) = kept.get(self.relative(i).as_ref()) {
+                self.toggle(i);
+                if focus {
+                    self.focus = Some(i);
+                }
+                if anchor {
+                    self.anchor = Some(i);
                 }
             }
         }
     }
 
     pub fn sort(&mut self) {
-        self.index.sort(&self.entries, self.column);
+        self.index
+            .sort(&self.entries, self.column, self.folders_first);
         if self.index.current(&self.search, self.show_hidden) {
             self.clear_selection();
+            self.reflow();
         } else {
             self.filter();
         }
     }
 
+    /// Order by a column. Asking for the same one again turns the order round; sizes and
+    /// dates start with the largest and the newest.
+    pub fn sort_by(&mut self, column: Column) {
+        self.descending = if self.column == column {
+            !self.descending
+        } else {
+            matches!(column, Column::Size | Column::Modified)
+        };
+        self.column = column;
+        self.sort();
+        self.scroll_to = Some(0);
+    }
+
+    pub fn set_descending(&mut self, descending: bool) {
+        if self.descending != descending {
+            self.descending = descending;
+            self.clear_selection();
+            self.reflow();
+            self.scroll_to = Some(0);
+        }
+    }
+
+    pub fn set_folders_first(&mut self, first: bool) {
+        if self.folders_first != first {
+            self.folders_first = first;
+            self.sort();
+            self.scroll_to = Some(0);
+        }
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    pub fn set_mode(&mut self, mode: Mode) {
+        if self.mode == mode {
+            return;
+        }
+        let kept = self.chosen();
+        self.clear_selection();
+        self.mode = mode;
+        self.reflow();
+        // Only what is still on show can stay chosen.
+        self.choose(kept);
+        self.scroll_to = self.focus.or(Some(0));
+    }
+
     pub fn toggle_hidden(&mut self) {
         self.show_hidden = !self.show_hidden;
+        if self.nested() {
+            let kept = self.chosen();
+            self.filter();
+            self.choose(kept);
+            self.scroll_to = self.focus;
+            return;
+        }
         // Remap selected rows to entries in the new visible list.
         let old = std::mem::take(&mut self.visible);
         let folders = old.folders;
@@ -189,10 +305,26 @@ impl Folder {
             self.show_hidden,
         );
         self.clear_selection();
+        self.reflow();
     }
 
+    /// Everything in the folder that the hidden-files choice lets through.
     pub fn total(&self) -> usize {
         self.index.total
+    }
+
+    /// How many rows are on show, whatever the layout.
+    pub fn rows(&self) -> usize {
+        if self.nested() {
+            self.tree.rows.len()
+        } else {
+            self.visible.len()
+        }
+    }
+
+    /// Rows can sit at different depths. Only the tree does that.
+    fn nested(&self) -> bool {
+        self.mode == Mode::Tree
     }
 
     fn position(&self, row: usize) -> usize {
@@ -203,20 +335,31 @@ impl Folder {
             self.descending,
         )
     }
+
     // Folder bytes are always zero. In reverse order the file prefix is
     // the total less the suffix of the ascending list.
     fn prefix(&self, end: usize) -> u128 {
-        if self.descending && end > self.visible.folders {
+        if self.nested() {
+            self.tree.bytes[end]
+        } else if self.descending && end > self.visible.folders {
             let n = self.visible.len();
             self.visible.bytes[n] - self.visible.bytes[n - (end - self.visible.folders)]
         } else {
             self.visible.bytes[end]
         }
     }
+
+    fn weight(&self, row: usize) -> u128 {
+        if self.nested() {
+            self.tree.bytes[row + 1] - self.tree.bytes[row]
+        } else {
+            let i = self.position(row);
+            self.visible.bytes[i + 1] - self.visible.bytes[i]
+        }
+    }
+
     fn toggle(&mut self, row: usize) {
-        let i = self.position(row);
-        self.selected
-            .toggle(row, self.visible.bytes[i + 1] - self.visible.bytes[i]);
+        self.selected.toggle(row, self.weight(row));
     }
 
     pub fn clear_selection(&mut self) {
@@ -226,7 +369,7 @@ impl Folder {
     }
 
     pub fn select(&mut self, row: usize, extend: bool, toggle: bool) {
-        if row >= self.visible.len() {
+        if row >= self.rows() {
             return;
         }
         self.focus = Some(row);
@@ -244,23 +387,348 @@ impl Folder {
         }
     }
 
-    pub fn at(&self, row: usize) -> &Entry {
+    /// The entry of the folder itself at a display position, whatever the layout.
+    fn listed(&self, row: usize) -> &Entry {
         self.index
             .entry(&self.entries, self.visible[self.position(row)])
+    }
+
+    pub fn at(&self, row: usize) -> &Entry {
+        if !self.nested() {
+            return self.listed(row);
+        }
+        match self.tree.rows[row].spot {
+            Spot::Root(r) => self.listed(r as usize),
+            Spot::Branch { list, index } => &self.tree.lists[list as usize].1[index as usize],
+        }
+    }
+
+    /// The first row showing this name at the top level.
+    pub fn find(&self, name: &str) -> Option<usize> {
+        (0..self.rows()).find(|&i| self.depth(i) == 0 && self.at(i).name == name)
+    }
+
+    /// The first row at or after `from`, wrapping round, whose name starts with `typed`.
+    pub fn jump(&self, typed: &str, from: usize) -> Option<usize> {
+        let typed = typed.to_lowercase();
+        let n = self.rows();
+        (0..n)
+            .map(|i| (from + i) % n)
+            .find(|&i| self.at(i).name.to_lowercase().starts_with(&typed))
     }
 
     pub fn selection(&self) -> impl Iterator<Item = &Entry> {
         self.selected.iter().map(|i| self.at(i))
     }
 
+    /// The selected entries with their paths under this folder. In the tree a path can be
+    /// several names deep; a folder chosen together with something inside it counts once.
+    pub fn selected_paths(&self) -> Vec<(String, &Entry)> {
+        let mut paths: Vec<(String, &Entry)> = self
+            .selected
+            .iter()
+            .map(|i| (self.relative(i).into_owned(), self.at(i)))
+            .collect();
+        if self.nested() {
+            let folders: Vec<String> = paths
+                .iter()
+                .filter(|(_, e)| e.kind == Kind::Folder)
+                .map(|(path, _)| format!("{path}/"))
+                .collect();
+            paths.retain(|(path, _)| !folders.iter().any(|folder| path.starts_with(folder)));
+        }
+        paths
+    }
+
     pub fn select_all(&mut self) {
-        let n = self.visible.len();
-        self.selected =
-            Selection::range(0..n, self.visible.bytes.last().copied().unwrap_or_default());
+        let n = self.rows();
+        self.selected = Selection::range(0..n, self.prefix(n));
     }
 
     pub fn selected_bytes(&self) -> u64 {
         self.selected.bytes()
+    }
+
+    /// Where an entry that is not listed yet would be shown, as a top-level position.
+    pub fn slot(&self, incoming: &Entry) -> usize {
+        let n = self.visible.len();
+        let folders = self.visible.folders;
+        let (mut low, mut high) = if !self.folders_first {
+            (0, n)
+        } else if incoming.kind == Kind::Folder {
+            (0, folders)
+        } else {
+            (folders, n)
+        };
+        let wanted = if self.descending {
+            std::cmp::Ordering::Greater
+        } else {
+            std::cmp::Ordering::Less
+        };
+        while low < high {
+            let middle = (low + high) / 2;
+            let listed = self.listed(middle);
+            if order::compare(listed, incoming, self.column, self.folders_first) == wanted {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        low
+    }
+
+    /// The row a top-level position is drawn on.
+    pub fn row_of(&self, position: usize) -> usize {
+        if self.nested() {
+            self.tree
+                .roots
+                .get(position)
+                .map_or(self.tree.rows.len(), |&row| row as usize)
+        } else {
+            position
+        }
+    }
+}
+
+/// The tree: folders opened in place.
+impl Folder {
+    pub fn depth(&self, row: usize) -> usize {
+        if self.nested() {
+            usize::from(self.tree.rows[row].depth)
+        } else {
+            0
+        }
+    }
+
+    /// The row of the folder this row is inside.
+    pub fn parent_row(&self, row: usize) -> Option<usize> {
+        self.nested()
+            .then(|| self.tree.rows[row].parent)
+            .flatten()
+            .map(|parent| parent as usize)
+    }
+
+    /// The folder a row is listed in.
+    fn container(&self, row: usize) -> &Location {
+        match (self.nested(), self.tree.rows.get(row).map(|twig| twig.spot)) {
+            (true, Some(Spot::Branch { list, .. })) => &self.tree.lists[list as usize].0,
+            _ => &self.path,
+        }
+    }
+
+    pub fn location(&self, row: usize) -> Location {
+        self.container(row).child(&self.at(row).name)
+    }
+
+    /// The row's path under this folder: its name, or several names joined by slashes.
+    pub fn relative(&self, row: usize) -> Cow<'_, str> {
+        let name = &self.at(row).name;
+        let Some(parent) = self.parent_row(row) else {
+            return Cow::Borrowed(name);
+        };
+        Cow::Owned(format!("{}/{name}", self.relative(parent)))
+    }
+
+    /// Whether a folder row is open in place. `None` for anything that cannot be.
+    pub fn unfolded(&self, row: usize) -> Option<bool> {
+        (self.nested() && row < self.rows() && self.at(row).kind == Kind::Folder)
+            .then(|| self.tree.open.contains(&self.location(row)))
+    }
+
+    /// Open or close a folder row in place. The host reads what [`Folder::wanted`] then asks for.
+    pub fn unfold(&mut self, row: usize, open: bool) {
+        if self.unfolded(row).is_none_or(|now| now == open) {
+            return;
+        }
+        let at = self.location(row);
+        let kept = self.chosen();
+        if open {
+            self.tree.open.insert(at);
+        } else {
+            // Closing a folder closes what was open inside it.
+            let inside = format!("{}/", at.label());
+            self.tree
+                .open
+                .retain(|other| *other != at && !other.label().starts_with(&inside));
+        }
+        self.clear_selection();
+        self.reflow();
+        self.choose(kept);
+        if self.focus.is_none() && row < self.rows() {
+            self.focus = Some(row);
+        }
+    }
+
+    /// Positions of some other folder's entries, in this folder's order.
+    pub fn ordered(&self, entries: &[Entry]) -> Vec<usize> {
+        order::ordered(
+            entries,
+            self.column,
+            self.descending,
+            self.folders_first,
+            self.show_hidden,
+        )
+    }
+
+    /// Lay the tree's rows out again after anything that changes them.
+    fn reflow(&mut self) {
+        self.tree.rows.clear();
+        self.tree.bytes.clear();
+        self.tree.lists.clear();
+        self.tree.roots.clear();
+        if !self.nested() {
+            return;
+        }
+        let mut rows = Vec::with_capacity(self.visible.len());
+        let mut lists = Vec::new();
+        let mut roots = Vec::with_capacity(self.visible.len());
+        for position in 0..self.visible.len() {
+            let row = rows.len() as u32;
+            roots.push(row);
+            rows.push(Twig {
+                depth: 0,
+                parent: None,
+                spot: Spot::Root(position as u32),
+            });
+            let entry = self.listed(position);
+            if entry.kind == Kind::Folder {
+                self.hang(self.path.child(&entry.name), row, 1, &mut rows, &mut lists);
+            }
+        }
+        let mut bytes = Vec::with_capacity(rows.len() + 1);
+        let mut total = 0u128;
+        bytes.push(total);
+        for twig in &rows {
+            let entry = match twig.spot {
+                Spot::Root(r) => self.listed(r as usize),
+                Spot::Branch { list, index } => {
+                    let (_, entries): &(Location, Arc<Vec<Entry>>) = &lists[list as usize];
+                    &entries[index as usize]
+                }
+            };
+            if entry.kind == Kind::File {
+                total += u128::from(entry.size);
+            }
+            bytes.push(total);
+        }
+        self.tree.rows = rows;
+        self.tree.bytes = bytes;
+        self.tree.lists = lists;
+        self.tree.roots = roots;
+    }
+
+    /// Add an open folder's entries under its row, and under them whatever is open inside.
+    fn hang(
+        &self,
+        at: Location,
+        parent: u32,
+        depth: u16,
+        rows: &mut Vec<Twig>,
+        lists: &mut Vec<(Location, Arc<Vec<Entry>>)>,
+    ) {
+        if !self.tree.open.contains(&at) {
+            return;
+        }
+        let Some(Branch::Ready(entries)) = self.branches.get(&at) else {
+            return;
+        };
+        let list = lists.len() as u32;
+        lists.push((at.clone(), entries.clone()));
+        for index in self.ordered(entries) {
+            let row = rows.len() as u32;
+            rows.push(Twig {
+                depth,
+                parent: Some(parent),
+                spot: Spot::Branch {
+                    list,
+                    index: index as u32,
+                },
+            });
+            let entry = &entries[index];
+            if entry.kind == Kind::Folder {
+                self.hang(at.child(&entry.name), row, depth + 1, rows, lists);
+            }
+        }
+    }
+}
+
+/// Listings of folders other than the one in front.
+impl Folder {
+    /// The parents of this folder, nearest last, no more than `most` of them.
+    pub fn ancestors(&self, most: usize) -> Vec<Location> {
+        let mut above = Vec::new();
+        let mut at = self.path.parent();
+        while let Some(parent) = at
+            && above.len() < most
+        {
+            at = parent.parent();
+            above.push(parent);
+        }
+        above.reverse();
+        above
+    }
+
+    /// The one selected folder, which the columns layout shows the inside of.
+    pub fn peek(&self) -> Option<Location> {
+        if self.mode != Mode::Columns || self.selected.len() != 1 {
+            return None;
+        }
+        let row = self.selected.iter().next()?;
+        (self.at(row).kind == Kind::Folder).then(|| self.location(row))
+    }
+
+    /// The listings this layout shows and nobody has asked for yet. They count as being
+    /// read from now on: read each and hand it to [`Folder::supply`].
+    pub fn wanted(&mut self) -> Vec<Location> {
+        let mut wanted: Vec<Location> = match self.mode {
+            Mode::Tree => self.tree.open.iter().cloned().collect(),
+            Mode::Columns => {
+                let mut near = self.ancestors(ANCESTORS);
+                near.extend(self.peek());
+                near
+            }
+            Mode::List | Mode::Icons => Vec::new(),
+        };
+        // After a refresh everything on show is read again, and stays drawn meanwhile.
+        let again = std::mem::take(&mut self.stale);
+        wanted.retain(|at| again || !self.branches.contains_key(at));
+        for at in &wanted {
+            self.branches.entry(at.clone()).or_insert(Branch::Reading);
+        }
+        wanted
+    }
+
+    /// Ask for one more listing, whatever the layout. True when it has to be read.
+    pub fn want(&mut self, at: Location) -> bool {
+        match self.branches.entry(at) {
+            std::collections::hash_map::Entry::Occupied(_) => false,
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(Branch::Reading);
+                true
+            }
+        }
+    }
+
+    pub fn supply(&mut self, at: Location, listing: Result<Vec<Entry>, String>) {
+        let branch = match listing {
+            Ok(entries) => Branch::Ready(Arc::new(entries)),
+            Err(why) => Branch::Failed(why),
+        };
+        self.branches.insert(at, branch);
+        if self.nested() {
+            let kept = self.chosen();
+            let focus = self.focus;
+            self.clear_selection();
+            self.reflow();
+            self.choose(kept);
+            if self.focus.is_none() {
+                self.focus = focus.filter(|&row| row < self.rows());
+            }
+        }
+    }
+
+    pub fn branch(&self, at: &Location) -> Option<&Branch> {
+        self.branches.get(at)
     }
 }
 

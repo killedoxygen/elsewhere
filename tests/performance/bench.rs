@@ -1,13 +1,12 @@
 //! Run with cargo test --release performance:: -- --ignored --nocapture --test-threads=1
 //! Local fixtures by default. WAN benchmarks require an explicit target in wan.sh.
-use crate::{
-    files::{Entry, Kind, Location},
-    pane::{Nav, Pane},
+use anyhow::Result;
+use engine::{
+    compare::{self, Visibility},
     remote::Remote,
     transfer::{Engine, Node, PARALLEL_FILES, Pool, Transfer},
-    workspace::compare::{self, Visibility},
 };
-use anyhow::Result;
+use explorer::{Entry, Folder, Kind, Location, folder::Nav};
 use std::{fs, hint::black_box, sync::Arc, time::Instant};
 use tokio::{process::Command, sync::Semaphore};
 
@@ -28,7 +27,7 @@ fn time(name: &str, count: u32, mut run: impl FnMut()) {
 #[ignore = "performance measurement"]
 fn pane() {
     let path = Location::Remote("/".into());
-    let mut pane = Pane::new(path.clone());
+    let mut pane = Folder::new(path.clone());
     let entries = (0..25_000)
         .map(|i| Entry {
             name: format!("Photo-{i:05}.jpg"),
@@ -37,6 +36,7 @@ fn pane() {
             size: i,
             modified: None,
             target: None,
+            permissions: None,
         })
         .collect();
     pane.loaded(Nav::Go, path, entries);
@@ -134,7 +134,7 @@ async fn sftp() -> Result<()> {
             assert!(plan.rows.is_empty());
             assert_eq!(plan.matching_roots, 48);
             let start = Instant::now();
-            let (_, rows) = crate::files::list(
+            let (_, rows) = engine::files::list(
                 &Location::Remote("links".into()),
                 Some(&engine.pool["local"]),
             )

@@ -5,14 +5,14 @@ use tokio::{sync::Semaphore, task::JoinSet};
 
 #[derive(Clone, Copy, Default)]
 pub struct Visibility {
-    pub local: bool,
-    pub remote: bool,
+    pub left: bool,
+    pub right: bool,
 }
 
 impl Visibility {
-    fn includes(self, local: Option<&Entry>, remote: Option<&Entry>) -> bool {
-        (self.local || !local.is_some_and(|e| e.hidden))
-            && (self.remote || !remote.is_some_and(|e| e.hidden))
+    fn includes(self, left: Option<&Entry>, right: Option<&Entry>) -> bool {
+        (self.left || !left.is_some_and(|e| e.hidden))
+            && (self.right || !right.is_some_and(|e| e.hidden))
     }
 }
 
@@ -38,26 +38,26 @@ async fn listing(folder: Folder, pool: &Pool) -> Result<(Folder, Vec<Entry>, Vec
     Ok((folder, left, right))
 }
 
-pub async fn scan(local: Node, remote: Node, pool: Pool, visible: Visibility) -> Result<Plan> {
-    scan_filtered(local, remote, pool, visible, |_, _| true).await
+pub async fn scan(left: Node, right: Node, pool: Pool, visible: Visibility) -> Result<Plan> {
+    scan_filtered(left, right, pool, visible, |_, _| true).await
 }
 
 pub async fn scan_filtered(
-    local: Node,
-    remote: Node,
+    left: Node,
+    right: Node,
     pool: Pool,
     visible: Visibility,
     accept: impl Fn(&str, bool) -> bool,
 ) -> Result<Plan> {
     let mut todo = vec![Folder {
-        left: local.clone(),
-        right: remote.clone(),
+        left: left.clone(),
+        right: right.clone(),
         exists: (true, true),
         prefix: String::new(),
     }];
     let mut plan = Plan {
-        local,
-        remote,
+        left,
+        right,
         rows: Vec::new(),
         matching_roots: 0,
         roots: Vec::new(),
@@ -115,8 +115,8 @@ pub async fn scan_filtered(
             }
             if folder.prefix.is_empty() {
                 plan.roots.push(Root {
-                    local: a.clone(),
-                    remote: b.clone(),
+                    left: a.clone(),
+                    right: b.clone(),
                     changes: Vec::new(),
                 });
             }
@@ -141,25 +141,25 @@ pub async fn scan_filtered(
             let difference = if !dir && !file {
                 Difference::Unsupported
             } else if b.is_none() {
-                Difference::Local
+                Difference::Left
             } else if a.is_none() {
-                Difference::Remote
+                Difference::Right
             } else {
                 Difference::Modified
             };
             let mut row = Change {
                 relative,
-                local: a,
-                remote: b,
-                left,
-                right,
+                left: a,
+                right: b,
+                left_path: left,
+                right_path: right,
                 difference,
                 hashes: None,
                 source: None,
             };
             row.source = match difference {
-                Difference::Local => Some(Side::Local),
-                Difference::Remote => Some(Side::Remote),
+                Difference::Left => Some(Side::Left),
+                Difference::Right => Some(Side::Right),
                 Difference::Modified => row.newer(),
                 Difference::Unsupported => None,
             };
@@ -167,7 +167,7 @@ pub async fn scan_filtered(
                 if checks.len() >= small_limit {
                     plan.rows.extend(checks.join_next().await.unwrap()??);
                 }
-                let large = [&row.local, &row.remote]
+                let large = [&row.left, &row.right]
                     .into_iter()
                     .flatten()
                     .any(|e| e.size > 128 * 1024);
@@ -180,10 +180,10 @@ pub async fn scan_filtered(
                         None
                     };
                     let (a, b) = tokio::try_join!(
-                        row.left
-                            .compare_digest(&sessions, row.local.as_ref().unwrap()),
-                        row.right
-                            .compare_digest(&sessions, row.remote.as_ref().unwrap())
+                        row.left_path
+                            .compare_digest(&sessions, row.left.as_ref().unwrap()),
+                        row.right_path
+                            .compare_digest(&sessions, row.right.as_ref().unwrap())
                     )?;
                     if a == b {
                         return Ok(None);
@@ -209,7 +209,7 @@ pub async fn scan_filtered(
     }
     plan.rows.retain(|row| !parents.contains(&row.relative));
     plan.roots.sort_by_cached_key(|root| {
-        let entry = root.local.as_ref().or(root.remote.as_ref()).unwrap();
+        let entry = root.left.as_ref().or(root.right.as_ref()).unwrap();
         (entry.kind != Kind::Folder, entry.name.to_lowercase())
     });
     plan.index();

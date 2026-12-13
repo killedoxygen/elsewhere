@@ -37,6 +37,7 @@ shlex = { workspace = true }
 suppaftp = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true }
+trash = { workspace = true }
 tokio-util = { workspace = true }
 url = { workspace = true }
 whoami = { workspace = true }

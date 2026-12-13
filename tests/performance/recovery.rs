@@ -1,10 +1,11 @@
 //! Exercise real worker events that arrive after history removal shifts job indices.
 use super::*;
-use crate::app::{Answer, Batch};
+use crate::model::{Answer, Batch};
+use engine::Side;
 use std::path::Path;
 
 pub(super) fn exercise(
-    app: &mut App,
+    app: &mut Model,
     updates: &async_channel::Receiver<()>,
     root: &Path,
 ) -> Result<()> {
@@ -16,14 +17,14 @@ pub(super) fn exercise(
         fs::write(&path, format!("payload {i}"))?;
         paths.push(path);
     }
-    let settle = |app: &mut App| -> Result<()> {
-        while app.busy() || app.remote.loading {
+    let settle = |app: &mut Model| -> Result<()> {
+        while app.busy() || app.pane(Side::Right).loading {
             updates.recv_blocking()?;
             app.update();
         }
         Ok(())
     };
-    app.drop_paths(paths.clone());
+    app.drop_paths(paths.clone(), app.node(Side::Right).unwrap());
     app.batch(Batch::Pause);
     app.clear_history();
     settle(app)?;
@@ -39,7 +40,7 @@ pub(super) fn exercise(
         );
         fs::write(path, "must not overwrite")?;
     }
-    app.drop_paths(paths);
+    app.drop_paths(paths, app.node(Side::Right).unwrap());
     settle(app)?;
     let conflicts: Vec<_> = app
         .jobs

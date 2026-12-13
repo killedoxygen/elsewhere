@@ -1,0 +1,188 @@
+//! What the window knows and does. Nothing here draws.
+mod compare;
+mod editing;
+mod events;
+mod folders;
+mod pairs;
+mod persistence;
+mod preferences;
+mod rows;
+mod sessions;
+mod transfers;
+
+pub use compare::{Comparison, Line, Table};
+pub use editing::EditSession;
+pub use folders::{
+    Ask, BatchEdit, Folders, MAX_RESULTS, Place, Preview, Search, Selection, Stage, Tab, TabId,
+};
+pub use preferences::Preferences;
+pub use rows::Rows;
+pub use transfers::{Answer, Batch, Group, Job, Jobs, Status, copy_name};
+
+use crate::launch::Launch;
+use anyhow::Result;
+use engine::{
+    Side,
+    address::Request,
+    book::{Book, Pair},
+    hosts,
+    remote::Remote,
+    store,
+    tailscale::Devices,
+    transfer::{
+        Bandwidth, Conflict, Engine, Node, PARALLEL_FILES, Policy, Pool, Progress, Transfer,
+    },
+};
+use events::{Event, Sender};
+use explorer::{
+    Folder, Kind, Location,
+    folder::{Listing, Nav},
+};
+use sessions::{Attempt, Retry};
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    sync::{Arc, atomic::Ordering::Relaxed, mpsc},
+    time::{Duration, Instant},
+};
+use tokio::{runtime::Runtime, sync::Semaphore};
+
+pub struct Model {
+    runtime: Runtime,
+    send: Sender,
+    events: mpsc::Receiver<Event>,
+    pub folders: Folders,
+    pub hosts: Vec<hosts::Host>,
+    #[cfg(windows)]
+    pub distros: Vec<String>,
+    #[cfg(windows)]
+    pub wsl_hosts: Vec<hosts::Host>,
+    pub devices: Devices,
+    host_revision: u64,
+    /// Every open session, by the name it was asked for.
+    pub pool: Pool,
+    /// Where each open session starts.
+    homes: BTreeMap<String, Location>,
+    attempts: BTreeMap<String, Attempt>,
+    sign_in: std::collections::VecDeque<(u64, engine::remote::native::Challenge)>,
+    retries: BTreeMap<String, Retry>,
+    pub book: Book,
+    pub comparison: Comparison,
+    pub preview: [Preview; 2],
+    pub search: Option<Search>,
+    clipboard: folders::Clipboard,
+    pub edits: BTreeMap<u64, EditSession>,
+    pub linked: Option<Pair>,
+    pub jobs: Jobs,
+    checkpoint: Option<Instant>,
+    history: Option<store::Writer<persistence::Snapshot>>,
+    slots: Arc<Semaphore>,
+    bandwidth: Option<Arc<Bandwidth>>,
+    pub preferences: Preferences,
+    /// A sentence to show for a few seconds.
+    pub notice: Option<(String, Instant)>,
+    /// What was last moved to the trash, while it can still be put back.
+    pub binned: Vec<PathBuf>,
+    /// The window is closing once what is being written has settled.
+    pub quitting: bool,
+    /// Set when a transfer started asking somewhere that may be out of view.
+    pub asking: bool,
+}
+
+impl Model {
+    pub fn new(start: Launch, wake: async_channel::Sender<()>) -> Result<Self> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(3)
+            .enable_all()
+            .build()?;
+        let (send, events) = mpsc::channel();
+        let send = Sender { events: send, wake };
+        let home = dirs::home_dir().unwrap_or(std::env::current_dir()?);
+        let here = match start.folder {
+            Some(path) => dunce::canonicalize(path)?,
+            None => home.clone(),
+        };
+        let preferences = Preferences::load();
+        let (book, jobs, history) = persistence::open(send.report());
+        let mut app = Self {
+            runtime,
+            events,
+            folders: Folders::new(Location::Local(home), Location::Local(here)),
+            #[cfg(windows)]
+            distros: vec![],
+            #[cfg(windows)]
+            wsl_hosts: vec![],
+            hosts: vec![],
+            devices: Devices::Idle,
+            host_revision: 0,
+            pool: Pool::new(),
+            homes: BTreeMap::new(),
+            attempts: BTreeMap::new(),
+            sign_in: Default::default(),
+            retries: BTreeMap::new(),
+            book,
+            comparison: Comparison::Closed,
+            preview: Default::default(),
+            search: None,
+            clipboard: Default::default(),
+            edits: BTreeMap::new(),
+            linked: None,
+            history,
+            jobs: jobs.into(),
+            checkpoint: None,
+            slots: Arc::new(Semaphore::new(PARALLEL_FILES)),
+            bandwidth: Bandwidth::new(preferences.bandwidth_kib),
+            preferences,
+            notice: None,
+            binned: Vec::new(),
+            quitting: false,
+            asking: false,
+            send,
+        };
+        app.reload_hosts();
+        if app.preferences.tailnet {
+            app.reload_devices();
+        }
+        app.refresh(Side::Left);
+        let asking = app.folders.front(Side::Right).id;
+        if let Some(tab) = app.folders.tab_mut(asking) {
+            tab.ask.error = start.error;
+        }
+        match start.remote {
+            Some(target) => app.connect(asking, target),
+            // Nothing was asked for: the first thing to do is say where to.
+            None => app.folders.active = Side::Right,
+        }
+        Ok(app)
+    }
+
+    pub fn notice(&mut self, message: impl Into<String>) {
+        self.notice = Some((message.into(), Instant::now()));
+        self.wake_after(Duration::from_secs(6));
+    }
+
+    fn wake_after(&self, delay: Duration) {
+        let wake = self.send.wake.clone();
+        self.runtime.spawn(async move {
+            tokio::time::sleep(delay).await;
+            let _ = wake.try_send(());
+        });
+    }
+
+    fn engine(&self) -> Engine {
+        Engine {
+            pool: self.pool.clone(),
+            slots: self.slots.clone(),
+        }
+    }
+
+    pub fn limit(&mut self, kib: u64) {
+        self.bandwidth = Bandwidth::new(kib);
+        self.preferences.bandwidth_kib = kib;
+        self.preferences.save();
+    }
+
+    pub fn busy(&self) -> bool {
+        !self.jobs.group(Group::Active).is_empty()
+    }
+}

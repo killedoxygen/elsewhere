@@ -12,6 +12,7 @@ pub struct Listing {
 pub struct Prepare {
     previous: Option<(Location, Arc<Vec<Entry>>)>,
     column: Column,
+    folders_first: bool,
     hidden: bool,
     query: String,
 }
@@ -22,6 +23,7 @@ impl Folder {
         Prepare {
             previous: refresh.then(|| (self.path.clone(), self.entries.clone())),
             column: self.column,
+            folders_first: self.folders_first,
             hidden: self.show_hidden,
             query: if refresh {
                 self.search.clone()
@@ -38,6 +40,7 @@ impl Prepare {
         Self {
             previous: None,
             column: Column::Name,
+            folders_first: true,
             hidden,
             query: String::new(),
         }
@@ -53,7 +56,7 @@ impl Prepare {
             return None;
         }
         let mut index = Index::new(&entries);
-        index.sort(&entries, self.column);
+        index.sort(&entries, self.column, self.folders_first);
         let mut visible = Matches::default();
         index.filter(&entries, &mut visible, &self.query, self.hidden);
         Some(Box::new(Listing {

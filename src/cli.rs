@@ -3,13 +3,13 @@ mod recovery;
 mod session;
 mod sync;
 
-use crate::{
-    files::Kind,
-    transfer::{Bandwidth, Engine, Guard, Node, Policy, Progress, Transfer, permission_mode},
-    workspace::search,
-};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand};
+use engine::{
+    search,
+    transfer::{Bandwidth, Engine, Guard, Node, Policy, Progress, Transfer, permission_mode},
+};
+use explorer::Kind;
 use serde_json::{Value, json};
 use session::Session;
 use std::{

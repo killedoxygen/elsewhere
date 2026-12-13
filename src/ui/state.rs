@@ -1,6 +1,10 @@
-//! What the interface remembers between frames. None of it is app data.
-use super::model::{places, preferences::Preferences};
-use crate::{files::Kind, pane::Side};
+//! What the window remembers between frames. None of it is the model's.
+use super::words::places;
+use crate::model::{Selection, TabId};
+use engine::{Side, transfer::Node};
+use std::sync::Arc;
+
+/// Whether a text field should take the keyboard on the next frame.
 #[derive(Default, Clone, Copy, PartialEq)]
 pub enum Focus {
     #[default]
@@ -8,19 +12,20 @@ pub enum Focus {
     Take,
     TakeAndSelect,
 }
-use std::time::Instant;
 
-/// A question the window is asking. One at a time.
+/// A question the window is asking over everything else. One at a time.
 #[derive(Clone)]
 pub enum Dialog {
-    /// Choose another host while one is connected.
-    Connect,
-    Server(super::views::connect::form::ServerForm),
+    Server(super::connect::form::ServerForm),
     Transfer(u64),
+    /// Name the two folders in front as a pair.
     Pin,
-    Preview(Side, usize, crate::transfer::Node),
-    Versions(std::sync::Arc<[crate::files::Entry; 2]>, Side),
+    Preview(Side, usize, Node),
+    /// The same name on both sides, and which of the two is being looked at.
+    Versions(String, Side),
+    Info(Arc<Selection>),
     Settings,
+    Keys,
     Review {
         source: Side,
         both: bool,
@@ -29,143 +34,145 @@ pub enum Dialog {
     Bandwidth,
     Find(Side),
     Results(Side),
-    Permissions(std::sync::Arc<crate::app::Selection>),
-    Prefix(std::sync::Arc<crate::app::Selection>),
+    /// Change part of several names at once.
+    Rename(Arc<Selection>),
     Sites,
     SiteAddress(Option<u64>),
     SiteName(Option<u64>, String),
     ForgetSite(u64),
-    ImportSites(crate::workspace::sites::Import),
+    ImportSites(engine::book::sites::Import),
     Edits,
-    GoTo(Side),
-    Rename(Side, String),
-    NewFolder(Side),
-    Delete(Side, String, Kind),
-    /// Closing would abandon transfers.
+    Delete(Arc<Selection>),
+    /// A host still has files crossing, and its last tab is being closed.
+    Leave(String),
+    /// Closing the window would stop what is crossing.
     Quit,
 }
 
-/// The "Where to?" field and the list under it.
-#[derive(Default)]
-pub struct Connect {
-    /// The local folder can own the keyboard even before a server is open.
-    pub local: bool,
-    /// The user asked to see tailnet devices. Nothing is read from Tailscale before that.
-    pub tailnet: bool,
-    /// The highlighted row, once an arrow key has moved it.
-    pub cursor: Option<usize>,
-    /// The line OpenSSH gave is shown under the sentence about it.
-    pub details: bool,
-    /// Hand the field the keyboard on the next frame.
-    pub focus: Focus,
+/// A name being typed where the name is shown: in the row itself.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Naming {
+    /// An entry that exists, by the name it has now.
+    Rename(String),
+    NewFolder,
+    NewFile,
+}
+
+/// The one text field that has the keyboard.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    /// The "Where to?" field of a tab that is asking.
+    Address(TabId),
+    Filter(Side),
+    /// The tab of one side turned into a path to type.
+    Path(Side),
+    /// A name being typed in a row.
+    Name(TabId),
+    /// The field of the open sheet.
+    Prompt,
+    /// The second field of a sheet that has two.
+    Second,
+}
+
+/// A menu that is open, and what it is about.
+#[derive(Clone, Copy)]
+pub enum Menu {
+    /// What to do with everything that is crossing.
+    Transfers,
+    Protocols(usize),
+    /// One tab: its place, and what can be done with the tab.
+    Tab(TabId),
+    /// The tabs that did not fit on one side's rail.
+    Tabs(Side),
+    /// The folder in front on one side: new things, layout, what is shown.
+    Folder(Side),
+    /// The selection of one side, from the row that was clicked.
+    File(Side, usize),
+    /// Both folders: compare, save as a pair, swap, browse together.
+    Pair,
+    RemovePair(usize),
+    /// The folders beside one part of a path.
+    Beside(Side, usize),
+    /// Where the folder on one side has been.
+    Past(Side),
+    /// The ways to order the folder on one side.
+    Order(Side),
 }
 
 #[derive(Default)]
 pub struct View {
-    pub notice: Option<(String, Instant)>,
-    pub connection_error: Option<String>,
-    /// The sidebar shows the queue instead of places.
+    /// The list of everything crossing is open.
     pub transfers: bool,
-    /// Briefly mark completed files when their folder refreshes.
-    pub(super) arrivals: [std::collections::VecDeque<(String, Instant)>; 2],
-    pub conflict_set: [Vec<u64>; 2],
-    pub table: super::model::sides::Table,
-    /// Text in the "Where to?" field.
-    pub address: String,
-    pub connect_started: Option<Instant>,
-    pub preferences: Preferences,
-    pub(super) places: Vec<places::Place>,
-    pub(super) connect: Connect,
-    pub(super) dialog: Option<Dialog>,
-    /// Text in the open dialog's field.
-    pub(super) prompt: String,
-    pub(super) focus_prompt: Focus,
-    /// The pane whose toolbar has turned into a filter field.
-    pub(super) search: Option<Side>,
-    pub(super) search_text: String,
-    pub(super) focus_search: Focus,
-    /// The user's choice about the sidebar, where the window is wide enough to honour it.
-    pub(super) sidebar: Option<bool>,
-    /// Share of the width given to the local pane.
-    pub(super) split: Option<f32>,
-    pub(super) opened: [Option<Instant>; 2],
-    pub quitting: bool,
-    pub(super) sidebar_visible: bool,
+    pub dialog: Option<Dialog>,
+    /// Text in the open sheet's field, and in its second field.
+    pub prompt: String,
+    pub second: String,
+    /// Which of a sheet's two fields is being typed into.
+    pub on_second: bool,
+    pub focus_prompt: Focus,
+    /// The side whose tab has turned into a filter field.
+    pub filter: Option<Side>,
+    pub filter_text: String,
+    /// The side whose tab has turned into a path to type.
+    pub path: Option<Side>,
+    pub path_text: String,
+    /// A row whose name is being typed, in the folder in front of this tab.
+    pub naming: Option<(TabId, Naming)>,
+    pub name_text: String,
+    /// Hand the field in a tab or a row the keyboard on the next frame.
+    pub focus_field: Focus,
+    /// Hand the "Where to?" field the keyboard on the next frame.
+    pub focus_address: Focus,
+    /// The user asked to see tailnet devices. Nothing is read from Tailscale before that.
+    pub tailnet: bool,
+    /// Share of the width given to the left folder.
+    pub split: Option<f32>,
+    pub places: Vec<places::Place>,
+    /// The shelf is on show this frame.
+    pub shelf: bool,
+    /// The files on the clipboard were cut: they are drawn fainter until pasted.
+    pub cut: Vec<Node>,
 }
 
 impl View {
-    pub fn arrived(&mut self, side: Side, name: &str) {
-        if self.preferences.reduce_motion {
-            return;
-        }
-        let arrivals = &mut self.arrivals[side as usize];
-        if arrivals.len() == 32 {
-            arrivals.pop_front();
-        }
-        arrivals.push_back((name.to_owned(), Instant::now()));
-    }
-    pub fn has_sidebar(&self) -> bool {
-        self.sidebar_visible
-    }
-    pub fn preview(&mut self, side: Side, row: usize, file: crate::transfer::Node) {
-        self.ask(Dialog::Preview(side, row, file), String::new());
-    }
-    pub fn versions(&mut self, files: [crate::files::Entry; 2], active: Side) {
-        self.ask(
-            Dialog::Versions(std::sync::Arc::new(files), active),
-            String::new(),
-        );
-    }
-
-    pub fn new() -> Self {
-        let preferences = Preferences::load();
+    pub fn new(tailnet: bool, kept: &[std::path::PathBuf]) -> Self {
         Self {
-            places: places::standard(),
-            connect: Connect {
-                focus: Focus::TakeAndSelect,
-                tailnet: preferences.tailnet,
-                ..Default::default()
-            },
-            preferences,
+            places: places::all(kept),
+            focus_address: Focus::TakeAndSelect,
+            tailnet,
             ..Default::default()
         }
     }
 
-    /// A folder finished loading somewhere new. Its rows fade in.
-    pub fn folder_opened(&mut self, side: Side) {
-        self.arrivals[side as usize].clear();
-        self.conflict_set[side as usize].clear();
-        self.opened[side as usize] = Some(Instant::now());
-    }
-
-    /// Forget everything tied to one connection attempt.
-    pub fn reset_connection(&mut self) {
-        self.conflict_set = Default::default();
-        self.connect_started = None;
-        if matches!(self.dialog, Some(Dialog::Connect)) {
-            self.dialog = None;
-        }
-        self.connect.local = false;
-        self.connect.cursor = None;
-        self.connect.details = false;
-        self.connect.focus = Focus::TakeAndSelect;
-        self.connection_error = None;
-        self.address.clear();
-        if self.search == Some(Side::Remote) {
-            self.search = None;
-            self.search_text.clear();
-        }
-    }
-
-    pub(super) fn ask(&mut self, dialog: Dialog, prompt: String) {
+    pub fn ask(&mut self, dialog: Dialog, prompt: String) {
         self.dialog = Some(dialog);
         self.prompt = prompt;
+        self.second.clear();
+        self.on_second = false;
         self.focus_prompt = Focus::TakeAndSelect;
     }
 
-    pub(super) fn open_search(&mut self, side: Side) {
-        self.search = Some(side);
-        self.search_text.clear();
-        self.focus_search = Focus::TakeAndSelect;
+    pub fn open_filter(&mut self, side: Side) {
+        self.path = None;
+        self.filter = Some(side);
+        self.filter_text.clear();
+        self.focus_field = Focus::TakeAndSelect;
+    }
+
+    pub fn open_path(&mut self, side: Side, text: String) {
+        self.filter = None;
+        self.path = Some(side);
+        self.path_text = text;
+        self.focus_field = Focus::TakeAndSelect;
+    }
+
+    pub fn name(&mut self, tab: TabId, naming: Naming) {
+        self.name_text = match &naming {
+            Naming::Rename(name) => name.clone(),
+            Naming::NewFolder => "untitled folder".into(),
+            Naming::NewFile => "untitled".into(),
+        };
+        self.naming = Some((tab, naming));
+        self.focus_field = Focus::TakeAndSelect;
     }
 }

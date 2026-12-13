@@ -1,20 +1,18 @@
-use super::{Pool, Transfer};
+use super::{Node, Pool, Transfer};
 use anyhow::{Result, ensure};
 use explorer::Kind;
 
 impl Transfer {
-    /// Walk only below the reviewed root. Concurrent siblings can share a new parent.
-    pub(super) async fn ensure_parents(&self, pool: &Pool) -> Result<()> {
-        let Some(root) = &self.root else {
-            return Ok(());
-        };
+    /// Make the folders between `root` and the destination. Walk only below the root;
+    /// concurrent siblings can share a new parent.
+    pub(super) async fn ensure_parents(&self, root: &Node, pool: &Pool) -> Result<()> {
         let mut missing = Vec::new();
         let mut current = self.to.parent();
         while &current != root {
             let parent = current.parent();
             ensure!(
                 parent != current,
-                "Destination is outside the reviewed folder"
+                "Destination is outside the folder it was sent to"
             );
             missing.push(current);
             current = parent;

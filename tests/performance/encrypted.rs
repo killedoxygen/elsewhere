@@ -3,12 +3,11 @@ use explorer::Kind;
 #[path = "recovery.rs"]
 mod recovery;
 use crate::{
-    app::{App, Comparison, Status},
-    destination::Launch,
-    pane::Side::{Local, Remote},
-    transfer::Node,
+    launch::Launch,
+    model::{Comparison, Model, Status},
 };
 use anyhow::{Result, ensure};
+use engine::{Side, transfer::Node};
 use std::{fs, hint::black_box, path::PathBuf, process::Command, time::Instant};
 
 #[test]
@@ -48,7 +47,7 @@ fn workload() -> Result<()> {
     }
     let (wake, updates) = async_channel::bounded(1);
     let start = Instant::now();
-    let mut app = App::new(
+    let mut app = Model::new(
         Launch {
             folder: Some(local.clone()),
             remote: Some("fixture".into()),
@@ -56,12 +55,12 @@ fn workload() -> Result<()> {
         },
         wake,
     )?;
-    let wait = |app: &mut App| -> Result<std::time::Duration> {
+    let wait = |app: &mut Model| -> Result<std::time::Duration> {
         let mut foreground = std::time::Duration::ZERO;
         while app.connecting()
             || app.busy()
-            || app.local.loading
-            || app.remote.loading
+            || app.pane(Side::Left).loading
+            || app.pane(Side::Right).loading
             || matches!(app.comparison, Comparison::Loading { .. })
         {
             updates.recv_blocking()?;
@@ -70,9 +69,9 @@ fn workload() -> Result<()> {
             foreground += tick.elapsed();
         }
         ensure!(
-            app.connection.is_some(),
+            !app.pool.is_empty(),
             "connection failed: {:?}",
-            app.view.connection_error
+            app.folders.front(Side::Right).ask.error
         );
         ensure!(
             app.jobs.iter().all(|j| matches!(j.status, Status::Done)),
@@ -83,12 +82,12 @@ fn workload() -> Result<()> {
     wait(&mut app)?;
     report("startup", start);
     let start = Instant::now();
-    app.local.select_all();
-    app.enqueue(Local);
+    app.pane_mut(Side::Left).select_all();
+    app.send(Side::Left);
     wait(&mut app)?;
     report("batch", start);
     assert_eq!(app.jobs.len(), N);
-    assert_eq!(app.remote.visible.len(), N);
+    assert_eq!(app.pane(Side::Right).visible.len(), N);
     for i in 0..N {
         assert_eq!(
             fs::read(remote.join(format!("data-{i}.txt")))?,
@@ -99,22 +98,22 @@ fn workload() -> Result<()> {
     app.compare();
     wait(&mut app)?;
     report("compare", start);
-    let Comparison::Ready(plan) = &app.comparison else {
+    let Comparison::Ready(plan, _) = &app.comparison else {
         anyhow::bail!("no plan")
     };
     assert!(plan.rows.is_empty() && plan.matching_roots == N);
     app.close_comparison();
 
     let start = Instant::now();
-    app.drop_paths(vec![source]);
+    app.drop_paths(vec![source], app.node(Side::Right).unwrap());
     wait(&mut app)?;
     report("upload", start);
     let dest = root.join("out");
     fs::create_dir(&dest)?;
     let start = Instant::now();
     app.send_to(
-        vec![(app.node(Remote).child("payload")?, Kind::File)],
-        Node::Local(dest.clone()),
+        vec![(app.node(Side::Right).unwrap().child("payload")?, Kind::File)],
+        &[Node::Local(dest.clone())],
     );
     wait(&mut app)?;
     report("download", start);
@@ -124,40 +123,44 @@ fn workload() -> Result<()> {
         fs::write(remote.join(format!("row-{i}.txt")), [])?;
     }
     let start = Instant::now();
-    app.refresh(Remote);
+    app.refresh(Side::Right);
     let foreground = wait(&mut app)?;
     report("browse", start);
     println!(
         "encrypted browsecpu {:.6} ms",
         foreground.as_secs_f64() * 1000.
     );
-    assert_eq!(app.remote.visible.len(), N + 10_001);
-    app.remote.select_all();
+    assert_eq!(app.pane(Side::Right).visible.len(), N + 10_001);
+    app.pane_mut(Side::Right).select_all();
     let start = Instant::now();
-    app.refresh(Remote);
+    app.refresh(Side::Right);
     let foreground = wait(&mut app)?;
     report("refresh", start);
     println!(
         "encrypted refreshcpu {:.6} ms",
         foreground.as_secs_f64() * 1000.
     );
-    assert_eq!(app.remote.selected.len(), N + 10_001);
+    assert_eq!(app.pane(Side::Right).selected.len(), N + 10_001);
     app.compare();
     wait(&mut app)?;
     let start = Instant::now();
     for i in 0..1000 {
-        app.tick(&[i], Remote, false);
-        black_box(&app.view.table);
+        app.tick(&[i], Side::Right, false);
+        black_box(app.comparison.table());
     }
     report("ticks", start);
-    assert_eq!(app.view.table.totals(Remote).count, 9001);
+    assert_eq!(
+        app.comparison.table().unwrap().totals(Side::Right).count,
+        9001
+    );
 
     // Time the same model calls used by the desktop against the live listing.
     let start = Instant::now();
     for _ in 0..1000 {
-        app.remote.descending = !app.remote.descending;
-        app.remote.sort();
-        black_box(app.remote.at(0));
+        let pane = app.pane_mut(Side::Right);
+        pane.descending = !pane.descending;
+        app.pane_mut(Side::Right).sort();
+        black_box(app.pane(Side::Right).at(0));
     }
     report("reverse", start);
     let start = Instant::now();
@@ -169,13 +172,13 @@ fn workload() -> Result<()> {
     let start = Instant::now();
     for _ in 0..50 {
         for query in ["2", "23", "234", "23", "2", ""] {
-            app.remote.search = query.into();
-            app.remote.filter();
-            black_box(&app.remote.visible);
+            app.pane_mut(Side::Right).search = query.into();
+            app.pane_mut(Side::Right).filter();
+            black_box(&app.pane(Side::Right).visible);
         }
     }
     report("filter", start);
-    assert_eq!(app.remote.visible.len(), N + 10_001);
+    assert_eq!(app.pane(Side::Right).visible.len(), N + 10_001);
     let tree = root.join("tree");
     let other = remote.join("tree");
     for i in 0..192 {
@@ -188,9 +191,9 @@ fn workload() -> Result<()> {
     let plan = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(crate::workspace::compare::scan(
+        .block_on(engine::compare::scan(
             Node::Local(tree),
-            app.node(Remote).child("tree")?,
+            app.node(Side::Right).unwrap().child("tree")?,
             app.pool.clone(),
             Default::default(),
         ))?;

@@ -1,0 +1,442 @@
+//! Reaching hosts. A session belongs to a host, not to a tab: any number of tabs can show
+//! its folders, and transfers use it whether or not a tab does.
+mod discovery;
+mod recovery;
+
+use super::*;
+use engine::remote::native::{Answer as LoginAnswer, Challenge, LoginStopped};
+use tokio::task::JoinHandle;
+
+pub(super) struct Attempt {
+    pub id: u64,
+    pub handle: JoinHandle<()>,
+    pub request: Request,
+    /// The tabs that will show this host when it answers.
+    pub tabs: Vec<TabId>,
+}
+
+pub(super) struct Opened {
+    session: Arc<Remote>,
+    home: Location,
+}
+
+pub(super) struct Retry {
+    tries: u8,
+    next: Instant,
+}
+
+impl Model {
+    /// What a tab shows in place of files, or that it shows files.
+    pub fn stage(&self, id: TabId) -> Stage {
+        let Some(tab) = self.folders.tab(id) else {
+            return Stage::Asking;
+        };
+        match &tab.place {
+            Place::Here => Stage::Open,
+            Place::Host(host) if self.pool.contains_key(host) => Stage::Open,
+            Place::Host(_) => Stage::Lost,
+            Place::Asking if self.opening(id).is_some() => Stage::Opening,
+            Place::Asking => Stage::Asking,
+        }
+    }
+
+    /// The host a tab is waiting for.
+    pub fn opening(&self, id: TabId) -> Option<&str> {
+        self.attempts
+            .iter()
+            .find(|(_, attempt)| attempt.tabs.contains(&id))
+            .map(|(host, _)| host.as_str())
+    }
+
+    /// Whether anything is being reached, for a tab or for a transfer.
+    pub fn connecting(&self) -> bool {
+        !self.attempts.is_empty()
+    }
+
+    /// The question a host is asking before it lets this tab in.
+    pub fn login(&self, id: TabId) -> Option<&Challenge> {
+        let (_, attempt) = self
+            .attempts
+            .iter()
+            .find(|(_, attempt)| attempt.tabs.contains(&id))?;
+        self.sign_in
+            .iter()
+            .find(|(asked_by, _)| *asked_by == attempt.id)
+            .map(|(_, question)| question)
+    }
+
+    /// A question asked on behalf of no tab at all: a reconnect for a transfer.
+    pub fn stray_login(&self) -> Option<&Challenge> {
+        self.sign_in
+            .iter()
+            .find(|(asked_by, _)| {
+                self.attempts
+                    .values()
+                    .any(|attempt| attempt.id == *asked_by && attempt.tabs.is_empty())
+            })
+            .map(|(_, question)| question)
+    }
+
+    /// Ignore stale file picker results, including a selection made for a
+    /// previous login to the very same host.
+    pub fn answer_login(&mut self, ticket: u64, answer: Option<LoginAnswer>) {
+        let Some(at) = self.sign_in.iter().position(|(_, q)| q.id == ticket) else {
+            return;
+        };
+        let (id, question) = self
+            .sign_in
+            .remove(at)
+            .expect("the question was just found");
+        if let Some(value) = answer {
+            let _ = question.respond.send(value);
+            return;
+        }
+        // Cancel only the attempt that asked this question. A reconnect
+        // for another host can be waiting behind it.
+        let Some(host) = self
+            .attempts
+            .iter()
+            .find(|(_, a)| a.id == id)
+            .map(|(host, _)| host.clone())
+        else {
+            return;
+        };
+        self.stop_attempt(&host);
+    }
+
+    fn remove_attempt(&mut self, host: &str) -> Option<Attempt> {
+        let attempt = self.attempts.remove(host)?;
+        self.sign_in.retain(|(id, _)| *id != attempt.id);
+        Some(attempt)
+    }
+
+    /// Take a tab where the user typed.
+    pub fn connect(&mut self, tab: TabId, input: String) {
+        match Request::parse(&input) {
+            Ok(request) => self.open_request(request, Some(tab)),
+            Err(e) => {
+                if let Some(tab) = self.folders.tab_mut(tab) {
+                    tab.ask.error = Some(e.to_string());
+                    tab.ask.address = input;
+                }
+            }
+        }
+    }
+
+    /// Show a place in a tab on one side: the tab in front if it is still asking, or a
+    /// new one behind it.
+    pub fn open_in(&mut self, side: Side, request: Request) {
+        let front = self.folders.front(side);
+        let tab = if front.place == Place::Asking && self.opening(front.id).is_none() {
+            front.id
+        } else {
+            self.folders.open(side, Place::Asking)
+        };
+        self.open_request(request, Some(tab));
+    }
+
+    /// A folder on this computer, in a tab of its own on one side.
+    pub fn open_here(&mut self, side: Side, path: PathBuf) {
+        let front = self.folders.front(side);
+        let tab = if front.place == Place::Asking && self.opening(front.id).is_none() {
+            let id = front.id;
+            self.settle(id, Place::Here);
+            id
+        } else {
+            self.folders.open(side, Place::Here)
+        };
+        self.list(tab, Nav::Go, Location::Local(path), false);
+    }
+
+    /// Turn a tab that was asking into one that lists.
+    fn settle(&mut self, id: TabId, place: Place) {
+        let home = match &place {
+            Place::Host(host) => self.homes.get(host).cloned(),
+            _ => dirs::home_dir().map(Location::Local),
+        };
+        let hidden = self.preferences.show_hidden;
+        let folders_first = self.preferences.folders_first;
+        let Some(tab) = self.folders.tab_mut(id) else {
+            return;
+        };
+        tab.place = place;
+        tab.ask = Ask::default();
+        let generation = tab.folder.generation + 1;
+        tab.folder = Folder::new(home.unwrap_or(Location::Remote(".".into())));
+        tab.folder.generation = generation;
+        tab.folder.show_hidden = hidden;
+        tab.folder.folders_first = folders_first;
+        self.preferences.welcome_done();
+    }
+
+    /// Reach a host, and show it in a tab if one asked. With no tab the session is opened
+    /// for what is already waiting on it: transfers, and the tabs it was lost from.
+    pub fn open_request(&mut self, request: Request, tab: Option<TabId>) {
+        let host = request.host.clone();
+        // A pair names a folder on this computer for the other side.
+        if let (Some(id), Some(local)) = (tab, &request.local) {
+            let side = self.folders.side_of(id).unwrap_or(Side::Right).opposite();
+            self.show_local(side, local.clone());
+            if request.linked
+                && let Some(tab) = self.folders.tab_mut(id)
+            {
+                tab.link = Some(local.clone());
+            }
+        }
+        if self.pool.contains_key(&host) {
+            if let Some(id) = tab {
+                self.arrive(id, &host, request.path.as_deref());
+            }
+            return;
+        }
+        if let Some(id) = tab
+            && let Some(tab) = self.folders.tab_mut(id)
+        {
+            tab.wanted = request.path.clone();
+            tab.ask.address = request.address();
+            tab.ask.error = None;
+            tab.ask.started = Some(Instant::now());
+        }
+        if let Some(attempt) = self.attempts.get_mut(&host) {
+            // Already on the way. This tab arrives with it.
+            attempt.tabs.extend(tab);
+            return;
+        }
+        let id = fastrand::u64(..);
+        let send = self.send.clone();
+        let system_ssh = self.preferences.system_ssh;
+        let name = host.clone();
+        let handle = self.runtime.spawn(async move {
+            let result = async {
+                let tx = send.clone();
+                let prompt = Arc::new(move |challenge| tx.send(Event::SignIn(id, challenge)));
+                let (conn, exited) = Remote::open(&name, system_ssh, prompt).await?;
+                let session = Arc::new(conn);
+                let weak = Arc::downgrade(&session);
+                let tx = send.clone();
+                let key = name.clone();
+                tokio::spawn(async move {
+                    if exited.await.is_ok() {
+                        tx.send(Event::Lost(key, weak));
+                    }
+                });
+                let home = Location::Remote(session.home().await?);
+                if let Err(e) = session.confirm_login().await {
+                    send.send(Event::Notice(e.to_string()));
+                }
+                Ok(Opened { session, home })
+            }
+            .await;
+            send.send(Event::Connected(name, id, result));
+        });
+        self.attempts.insert(
+            host,
+            Attempt {
+                id,
+                handle,
+                request,
+                tabs: tab.into_iter().collect(),
+            },
+        );
+    }
+
+    /// Bring a folder on this computer to the front of one side, in the tab that already
+    /// shows it if there is one.
+    fn show_local(&mut self, side: Side, path: PathBuf) {
+        let at = Location::Local(path.clone());
+        let showing = self
+            .folders
+            .stack(side)
+            .find(|tab| tab.is_here() && tab.folder.path == at)
+            .map(|tab| tab.id);
+        let active = self.folders.active;
+        match showing {
+            Some(id) => self.folders.bring(id),
+            None => {
+                let front = self.folders.front(side);
+                if front.is_here() {
+                    let id = front.id;
+                    self.list(id, Nav::Go, at, false);
+                } else {
+                    self.open_here(side, path);
+                }
+            }
+        }
+        self.folders.active = active;
+    }
+
+    /// A tab reaches a host whose session is open.
+    fn arrive(&mut self, id: TabId, host: &str, path: Option<&str>) {
+        self.settle(id, Place::Host(host.to_owned()));
+        let Some(home) = self.homes.get(host).cloned() else {
+            return;
+        };
+        let dest = path.map_or_else(|| home.clone(), |p| home.resolve(p, &home));
+        self.list(id, Nav::Go, dest, false);
+    }
+
+    /// Stop waiting for a host on behalf of one tab.
+    pub fn cancel_open(&mut self, tab: TabId) {
+        let Some(host) = self.opening(tab).map(str::to_owned) else {
+            return;
+        };
+        if let Some(tab) = self.folders.tab_mut(tab) {
+            tab.ask.started = None;
+        }
+        let attempt = self.attempts.get_mut(&host).expect("the attempt was found");
+        attempt.tabs.retain(|&waiting| waiting != tab);
+        if attempt.tabs.is_empty() {
+            self.stop_attempt(&host);
+        }
+    }
+
+    fn stop_attempt(&mut self, host: &str) {
+        if let Some(attempt) = self.remove_attempt(host) {
+            attempt.handle.abort();
+            for id in attempt.tabs {
+                if let Some(tab) = self.folders.tab_mut(id) {
+                    tab.ask.started = None;
+                }
+            }
+        }
+        self.retries.remove(host);
+        self.pause_waiting(host);
+    }
+
+    pub fn forget_password(&self, account: String) {
+        let send = self.send.clone();
+        self.runtime.spawn(async move {
+            let result = engine::remote::vault::forget(account).await;
+            send.send(Event::Notice(
+                result
+                    .map(|_| "Saved password removed.".into())
+                    .unwrap_or_else(|e| e.to_string()),
+            ));
+        });
+    }
+
+    /// How many transfers are still under way to or from a host.
+    pub fn crossing(&self, host: &str) -> usize {
+        self.jobs
+            .iter()
+            .filter(|job| job.pending() && job.task.hosts().any(|h| h == host))
+            .count()
+    }
+
+    /// Close a host's session and every tab that shows it. What was crossing is paused and
+    /// carries on from there next time.
+    pub fn disconnect(&mut self, host: &str) {
+        self.pause_host(host);
+        self.stop_attempt(host);
+        self.pool.remove(host);
+        self.homes.remove(host);
+        if self.linked.as_ref().is_some_and(|pair| pair.host == host) {
+            self.linked = None;
+        }
+        let showing: Vec<TabId> = self.folders.on_host(host).map(|tab| tab.id).collect();
+        if showing.iter().any(|&id| self.folders.is_front(id)) {
+            self.close_comparison();
+        }
+        for id in showing {
+            self.folders.close(id);
+        }
+    }
+
+    /// Close one tab. The session goes with the last tab that shows its host, unless
+    /// something is still crossing.
+    pub fn close_tab(&mut self, id: TabId) {
+        if self.folders.is_front(id) {
+            self.close_comparison();
+        }
+        self.cancel_open(id);
+        let Some(tab) = self.folders.close(id) else {
+            return;
+        };
+        if let Some(host) = tab.host()
+            && self.folders.on_host(host).next().is_none()
+            && self.crossing(host) == 0
+        {
+            self.pool.remove(host);
+            self.homes.remove(host);
+            self.retries.remove(host);
+            if self.linked.as_ref().is_some_and(|pair| pair.host == host) {
+                self.linked = None;
+            }
+        }
+    }
+
+    pub fn reconnect(&mut self, host: &str) {
+        if self.pool.contains_key(host) && self.crossing(host) > 0 {
+            self.notice("Pause or finish transfers before reconnecting.");
+            return;
+        }
+        self.pool.remove(host);
+        self.reopen(host);
+    }
+
+    pub(super) fn opened(&mut self, host: String, id: u64, result: Result<Opened>) {
+        if self.attempts.get(&host).is_none_or(|a| a.id != id) {
+            return;
+        }
+        let attempt = self
+            .remove_attempt(&host)
+            .expect("the attempt was just found");
+        let opened = match result {
+            Ok(o) => o,
+            Err(error) => {
+                let message = format!("{error:#}");
+                if error.is::<LoginStopped>() {
+                    self.retries.remove(&host);
+                }
+                if self.retries.contains_key(&host) {
+                    self.schedule_retry(host.clone())
+                } else {
+                    self.pause_waiting(&host);
+                }
+                let waiting = !attempt.tabs.is_empty();
+                for tab in attempt.tabs {
+                    if let Some(tab) = self.folders.tab_mut(tab) {
+                        tab.ask.address = attempt.request.address();
+                        tab.ask.error = Some(message.clone());
+                        tab.ask.started = None;
+                    }
+                }
+                if !waiting && self.folders.on_host(&host).next().is_none() {
+                    self.notice(message);
+                }
+                return;
+            }
+        };
+        self.retries.remove(&host);
+        self.pool.insert(host.clone(), opened.session);
+        self.homes.insert(host.clone(), opened.home);
+        // Keep a selection made before sign-in ready to send.
+        let chosen = !self.pane(self.folders.active).selected.is_empty();
+        let active = self.folders.active;
+        for tab in &attempt.tabs {
+            let path = self.folders.tab_mut(*tab).and_then(|tab| tab.wanted.take());
+            self.arrive(*tab, &host, path.as_deref());
+        }
+        if let Some(&first) = attempt.tabs.first()
+            && self.folders.is_front(first)
+            && !chosen
+        {
+            self.folders.active = self.folders.side_of(first).unwrap_or(active);
+        }
+        // The tabs this host was lost from pick up where they were.
+        let back: Vec<TabId> = self
+            .folders
+            .on_host(&host)
+            .filter(|tab| !attempt.tabs.contains(&tab.id))
+            .map(|tab| tab.id)
+            .collect();
+        for id in back {
+            if let Some(tab) = self.folders.tab_mut(id) {
+                tab.ask.error = None;
+            }
+            self.refresh_tab(id);
+        }
+        self.start_next();
+        self.flush_edits();
+    }
+}

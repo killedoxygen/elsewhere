@@ -17,6 +17,8 @@ pub enum Icon {
     Host,
     Plus,
     Sliders,
+    /// Two small chevrons, one up and one down: a choice among a few.
+    Stepper,
     ChevronDown,
     Back,
     Forward,
@@ -35,6 +37,8 @@ pub enum Icon {
     Warning,
     SortUp,
     SortDown,
+    /// A small chevron pointing right: something that opens.
+    ChevronRight,
     Eye,
     Copy,
     Rename,
@@ -77,6 +81,7 @@ impl Icon {
             Self::Host => (9, 0),
             Self::Plus => (10, 0),
             Self::Sliders => (11, 0),
+            Self::Stepper => (0, 1),
             Self::ChevronDown => (1, 1),
             Self::Back => (2, 1),
             Self::Forward => (3, 1),
@@ -95,6 +100,7 @@ impl Icon {
             Self::Warning => (4, 2),
             Self::SortUp => (5, 2),
             Self::SortDown => (6, 2),
+            Self::ChevronRight => (7, 2),
             Self::Eye => (8, 2),
             Self::Copy => (9, 2),
             Self::Rename => (10, 2),

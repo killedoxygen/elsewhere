@@ -79,6 +79,13 @@ impl Input {
         window.notify_text_input_changed(&self.focus);
         cx.notify();
     }
+    /// Select part of the text, by byte positions.
+    pub fn select(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        let end = range.end.min(self.value.len());
+        self.anchor = range.start.min(end);
+        self.cursor = end;
+        cx.notify();
+    }
     fn selection(&self) -> Range<usize> {
         self.cursor.min(self.anchor)..self.cursor.max(self.anchor)
     }

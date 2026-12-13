@@ -1,0 +1,210 @@
+//! Copying files to paste somewhere else: another folder here, or the desktop.
+use crate::model::{Event, Model};
+use anyhow::{Context, Result, ensure};
+use engine::{
+    Side,
+    transfer::{Node, Progress, Transfer},
+};
+use explorer::Kind;
+use std::{
+    path::PathBuf,
+    sync::{Arc, atomic::Ordering::Relaxed},
+};
+
+pub struct Export {
+    pub _directory: tempfile::TempDir,
+    pub paths: Vec<PathBuf>,
+}
+
+#[derive(Default)]
+pub struct Clipboard {
+    system: Option<arboard::Clipboard>,
+    references: Vec<(Node, Kind)>,
+    /// The references were cut: pasting them moves them.
+    cut: bool,
+    export: Option<Export>,
+    pub(in crate::model) serial: u64,
+}
+
+impl Clipboard {
+    fn system(&mut self) -> Result<&mut arboard::Clipboard> {
+        if self.system.is_none() {
+            self.system = Some(arboard::Clipboard::new()?);
+        }
+        Ok(self.system.as_mut().unwrap())
+    }
+    fn label(&self) -> String {
+        self.references
+            .iter()
+            .map(|(node, _)| node.label())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    fn set(&mut self, items: Vec<(Node, Kind)>) -> Result<()> {
+        ensure!(!items.is_empty(), "Choose files to copy.");
+        self.serial = self.serial.wrapping_add(1);
+        self.cut = false;
+        self.references = items;
+        self.export = None;
+        let paths: Vec<_> = self
+            .references
+            .iter()
+            .filter_map(|(p, _)| match p {
+                Node::Local(p) => Some(p.clone()),
+                _ => None,
+            })
+            .collect();
+        if paths.is_empty() {
+            let label = self.label();
+            self.system()?.set_text(label)?;
+        } else {
+            self.system()?.set().file_list(&paths)?;
+        }
+        Ok(())
+    }
+    fn read(&mut self) -> Result<Vec<(Node, Kind)>> {
+        if let Ok(paths) = self.system()?.get().file_list()
+            && !paths.is_empty()
+        {
+            if self.export.as_ref().is_some_and(|e| paths == e.paths) {
+                return Ok(self.references.clone());
+            }
+            return Ok(paths
+                .into_iter()
+                .map(|p| (Node::Local(p), Kind::File))
+                .collect());
+        }
+        let text = self
+            .system()?
+            .get_text()
+            .context("Copy files in Elsewhere or your file manager first.")?;
+        ensure!(
+            !self.references.is_empty() && text == self.label(),
+            "The clipboard has no files."
+        );
+        Ok(self.references.clone())
+    }
+}
+
+impl Model {
+    pub fn copy(&mut self, side: Side, desktop: bool) {
+        let items = self.selection(side);
+        if let Err(error) = self.clipboard.set(items.clone()) {
+            self.notice(error.to_string());
+            return;
+        }
+        if self.folders.front(side).is_here() {
+            self.notice("Files copied to the clipboard.");
+            return;
+        }
+        if !desktop {
+            self.notice("Copied. Paste into a folder here or on another connected host.");
+            return;
+        }
+        let engine = self.engine();
+        let send = self.send.clone();
+        let serial = self.clipboard.serial;
+        self.notice("Preparing files for your desktop…");
+        self.runtime.spawn(async move {
+            let result = async {
+                let directory = tempfile::Builder::new()
+                    .prefix("elsewhere-copy-")
+                    .tempdir()?;
+                let folder = Node::Local(directory.path().to_owned());
+                let mut paths = Vec::new();
+                for (src, kind) in items {
+                    let dest = folder.child(src.name())?;
+                    if let Node::Local(file) = &dest {
+                        paths.push(file.clone());
+                    }
+                    let meter = Arc::new(Progress::default());
+                    Transfer::new(src, dest, kind)
+                        .run(engine.clone(), meter.clone())
+                        .await?;
+                    ensure!(
+                        meter.skipped.load(Relaxed) == 0,
+                        "Some files can’t be copied to the clipboard."
+                    );
+                }
+                Ok(Export {
+                    _directory: directory,
+                    paths,
+                })
+            }
+            .await;
+            send.send(Event::Exported(serial, result));
+        });
+    }
+    pub(in crate::model) fn exported(&mut self, serial: u64, result: Result<Export>) {
+        if self.clipboard.serial != serial {
+            return;
+        }
+        let result = result.and_then(|export| {
+            let text = self.clipboard.label();
+            let system = self.clipboard.system()?;
+            ensure!(
+                system.get_text().ok().as_ref() == Some(&text),
+                "The clipboard has changed. Copy again to export."
+            );
+            system.set().file_list(&export.paths)?;
+            self.clipboard.export = Some(export);
+            Ok(())
+        });
+        self.notice(match result {
+            Ok(()) => {
+                "Ready to paste in your file manager. Keep Elsewhere open until you paste.".into()
+            }
+            Err(e) => e.to_string(),
+        });
+    }
+    /// Copy the selection so that pasting it moves it. Returns what was cut.
+    pub fn cut(&mut self, side: Side) -> Vec<Node> {
+        let items = self.selection(side);
+        if let Err(error) = self.clipboard.set(items.clone()) {
+            self.notice(error.to_string());
+            return Vec::new();
+        }
+        self.clipboard.cut = true;
+        self.notice("Cut. Paste somewhere to move it there.");
+        items.into_iter().map(|(node, _)| node).collect()
+    }
+
+    /// How many files a paste would bring, when the clipboard holds any of ours.
+    pub fn pasteable(&self) -> usize {
+        self.clipboard.references.len()
+    }
+
+    pub fn paste(&mut self, side: Side) {
+        let moving = std::mem::take(&mut self.clipboard.cut);
+        match self.clipboard.read() {
+            Ok(items) => {
+                if let Some(host) = items
+                    .iter()
+                    .filter_map(|(p, _)| p.host())
+                    .find(|host| !self.pool.contains_key(*host))
+                {
+                    self.notice(format!("Connect to {host} again before pasting."));
+                    return;
+                }
+                let Some(folder) = self.node(side) else {
+                    return;
+                };
+                if !moving {
+                    return self.send_to(items, &[folder]);
+                }
+                // Within one place a move is a rename. Across places it is a copy that
+                // removes what it copied once it has arrived.
+                let (near, far): (Vec<_>, Vec<_>) = items
+                    .into_iter()
+                    .partition(|(node, _)| node.host() == folder.host());
+                for (node, _) in near {
+                    if node.parent() != folder {
+                        self.edit(folder.clone(), engine::files::Edit::Take(node.location()));
+                    }
+                }
+                self.move_to(far, folder);
+            }
+            Err(err) => self.notice(err.to_string()),
+        }
+    }
+}

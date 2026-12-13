@@ -18,8 +18,8 @@ pub fn object_for(name: &str, kind: Kind) -> Icon {
         "jpg" | "png" | "gif" | "webp" | "jpeg" | "heic" | "svg" | "avif" => Icon::ImageObject,
         "mp4" | "mov" | "mkv" => Icon::VideoObject,
         "mp3" | "aac" | "flac" | "wav" => Icon::AudioObject,
-        "sh" | "py" | "js" | "ts" | "go" | "cpp" | "rs" | "toml" | "html" | "json" | "yaml"
-        | "yml" | "css" => Icon::CodeObject,
+        "sh" | "py" | "js" | "jsx" | "ts" | "tsx" | "go" | "cpp" | "rs" | "toml" | "html"
+        | "json" | "yaml" | "yml" | "css" => Icon::CodeObject,
         "zip" | "tar" | "gz" | "xz" | "7z" | "bz2" => Icon::ArchiveObject,
         "pdf" => Icon::PdfObject,
         "csv" | "xls" | "xlsx" => Icon::TableObject,

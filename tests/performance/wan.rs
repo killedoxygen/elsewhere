@@ -79,7 +79,7 @@ async fn workload() -> Result<()> {
             ("small", local("files"), remote("files")),
             ("tree", remote("files"), local("copies")),
         ] {
-            let meter = Arc::new(crate::transfer::Progress::default());
+            let meter = Arc::new(engine::transfer::Progress::default());
             meter.configure(verify, None);
             let transfer = Transfer::new(from, to, Kind::Folder);
             let start = Instant::now();
@@ -114,11 +114,11 @@ async fn workload() -> Result<()> {
     let expected =
         std::env::var_os("ELSEWHERE_WAN_VERIFY").map(|_| format!("{:x}", Sha256::digest(&bytes)));
     let meter = || {
-        let progress = Arc::new(crate::transfer::Progress::default());
+        let progress = Arc::new(engine::transfer::Progress::default());
         progress.configure(expected.is_some(), None);
         progress
     };
-    let check = |progress: &crate::transfer::Progress, count: u64| -> Result<()> {
+    let check = |progress: &engine::transfer::Progress, count: u64| -> Result<()> {
         if let Some(expected) = &expected {
             ensure!(progress.verified.load(Relaxed) == count);
             if count == 1 {
@@ -238,7 +238,7 @@ fn report(name: &str, start: Instant) {
 async fn probe(
     folder: &Node,
     pool: &Pool,
-    progress: &crate::transfer::Progress,
+    progress: &engine::transfer::Progress,
     times: &mut Vec<f64>,
 ) -> Result<()> {
     loop {

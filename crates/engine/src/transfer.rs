@@ -94,6 +94,10 @@ pub struct Transfer {
     pub policy: Policy,
     pub guard: Option<Guard>,
     pub root: Option<Node>,
+    /// The folder this was sent to, when it lands deeper: the folders between are made on
+    /// the way. Unlike `root`, a folder sent this way is still copied whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under: Option<Node>,
     pub resume: bool,
     /// Interrupted parallel writes can leave a noncontiguous tail.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -145,6 +149,7 @@ impl Transfer {
             policy: Policy::Ask,
             guard: None,
             root: None,
+            under: None,
             resume: false,
             confirmed: None,
             interrupted_source: None,
@@ -232,7 +237,10 @@ impl Transfer {
             );
         }
         let _ = progress.source.set(meta.clone());
-        if self.root.is_some() {
+        if let Some(under) = &self.under {
+            self.ensure_parents(under, &engine.pool).await?;
+        }
+        if let Some(root) = &self.root {
             ensure!(
                 meta.kind == self.kind,
                 "The source type changed since review."
@@ -243,7 +251,7 @@ impl Transfer {
                     "The source changed since review. Compare again."
                 );
             }
-            self.ensure_parents(&engine.pool).await?;
+            self.ensure_parents(root, &engine.pool).await?;
             if self.kind == Kind::Folder {
                 return self.to.create_dir(&engine.pool).await;
             }
