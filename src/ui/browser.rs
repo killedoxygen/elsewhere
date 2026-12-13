@@ -116,7 +116,7 @@ impl App {
             } else {
                 self.target.clone()
             };
-            let wide = (width(ui, &name, font(12.5)) + 37.).min((right - x - 55.).clamp(60., 158.));
+            let wide = (width(ui, &name, font(12.5)) + 41.).min((right - x - 55.).clamp(60., 158.));
             let chip = rect(x, y - 12., wide, 24.);
             let button = ui
                 .interact(chip, ui.make_persistent_id("source"), Sense::click())
@@ -141,7 +141,7 @@ impl App {
             );
             clipped(
                 ui,
-                rect(x + 26., chip.top(), wide - 30., 24.),
+                rect(x + 29., chip.top(), wide - 34., 24.),
                 &name,
                 font(12.5),
                 ink,

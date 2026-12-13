@@ -10,8 +10,6 @@ pub struct Colors {
     pub track: Color32,
     pub sidebar_selection: Color32,
     pub subdued: Color32,
-    pub folder_back: Color32,
-    pub folder_face: Color32,
     pub hover: Color32,
     pub raised: Color32,
     pub raised_line: Color32,
@@ -46,8 +44,6 @@ impl Colors {
                 track: rgb(0x33353c),
                 sidebar_selection: rgb(0x282a30),
                 subdued: rgb(0x5a5d66),
-                folder_back: rgb(0x525fc4),
-                folder_face: rgb(0x6f7bdd),
                 hover: rgb(0x25272c),
                 raised: rgb(0x26282d),
                 raised_line: rgb(0x3b3e46),
@@ -72,8 +68,6 @@ impl Colors {
                 track: rgb(0xdededa),
                 sidebar_selection: rgb(0xe6e6e2),
                 subdued: rgb(0xa9abb2),
-                folder_back: rgb(0x7c89e6),
-                folder_face: rgb(0xa3adf2),
                 hover: rgb(0xefefec),
                 raised: rgb(0xffffff),
                 raised_line: rgb(0xd0d0cb),
@@ -135,7 +129,6 @@ pub mod ic {
     pub const TRASH: Icon = Icon(11, 2);
     pub const GO_TO: Icon = Icon(0, 3);
     pub const EJECT: Icon = Icon(1, 3);
-    pub const FOLDER_BACK: Icon = Icon(4, 3);
 
     // Objects keep their own colours.
     pub const FOLDER: Icon = Icon(0, 4);
@@ -211,20 +204,7 @@ pub fn icon_large(ui: &Ui, at: Pos2, glyph: Icon, color: Color32) {
     sprite(ui, at, glyph, color, 2.);
 }
 pub fn object(ui: &Ui, at: Pos2, glyph: Icon, opacity: f32) {
-    let c = Colors::new(ui);
-    let tone = if glyph == ic::FOLDER {
-        sprite(
-            ui,
-            at,
-            ic::FOLDER_BACK,
-            c.folder_back.gamma_multiply(opacity),
-            1.,
-        );
-        c.folder_face
-    } else {
-        c.faint
-    };
-    sprite(ui, at, glyph, tone.gamma_multiply(opacity), 1.);
+    sprite(ui, at, glyph, Color32::WHITE.gamma_multiply(opacity), 1.);
 }
 
 pub fn file_glyph(name: &str, kind: Kind) -> Icon {
@@ -309,7 +289,6 @@ pub fn boundary(ui: &Ui, r: Rect) {
     );
 }
 
-/// A floating surface for toasts and badges.
 pub fn lifted(ui: &Ui, r: Rect, radius: u8) {
     let visuals = ui.visuals();
     ui.painter().add(visuals.popup_shadow.as_shape(r, radius));
@@ -327,7 +306,6 @@ pub fn focus_ring(ui: &Ui, r: Rect, radius: u8, focused: bool) {
             .rect_stroke(r, radius, (1.5, Colors::new(ui).accent), StrokeKind::Inside);
     }
 }
-/// The raised half of a switch, or the place you are in.
 pub fn raised(ui: &Ui, r: Rect, radius: u8) {
     let c = Colors::new(ui);
     if !ui.visuals().dark_mode {
@@ -430,7 +408,6 @@ pub fn menu_caption(ui: &mut Ui, label: &str) {
         c.faint,
     );
 }
-/// Groups in a menu are set apart by air, never by a rule.
 pub fn menu_gap(ui: &mut Ui) {
     ui.add_space(6.);
 }

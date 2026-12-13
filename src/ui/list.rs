@@ -16,7 +16,7 @@ impl Columns {
         let end = r.right() - 14.;
         let modified = (r.width() >= 440.).then_some(end - 104.);
         Self {
-            name: r.left() + 38.,
+            name: r.left() + 40.,
             size: modified.map_or(end, |x| x - 12.),
             modified,
             end,

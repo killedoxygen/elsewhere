@@ -12,7 +12,6 @@ fn pending(job: &Job) -> bool {
     matches!(job.status, Status::Running | Status::Waiting)
 }
 
-/// How far along, how fast, and the fraction when the size is known.
 fn progress(job: &Job) -> (String, String, Option<f32>) {
     let n = job.progress.bytes.load(Relaxed);
     let elapsed = job
@@ -286,7 +285,6 @@ impl App {
         self.view.transfers = open;
     }
 
-    /// The file being copied shows up where it will land, before it has landed.
     pub(super) fn incoming(&mut self, ui: &Ui, body: Rect, side: Side) -> bool {
         let Some(job) = self.running() else {
             return false;
@@ -337,9 +335,9 @@ impl App {
         clipped(
             ui,
             rect(
-                row.left() + 32.,
+                row.left() + 34.,
                 row.top(),
-                bar.left() - row.left() - 44.,
+                bar.left() - row.left() - 46.,
                 ROW,
             ),
             &job.task.name,
