@@ -118,6 +118,10 @@ pub(super) fn chooser(ui: &mut Ui, area: Rect, on_page: bool, cx: &mut Cx) {
             let mut group = None;
             let mut tailnet_shown = false;
             for (index, candidate) in rows.iter().enumerate() {
+                if candidate.source == Source::Typed && !tailnet_shown {
+                    tailnet(ui, &take, cx);
+                    tailnet_shown = true;
+                }
                 let category = std::mem::discriminant(&candidate.source);
                 if group != Some(category) {
                     group = Some(category);
@@ -152,7 +156,7 @@ pub(super) fn chooser(ui: &mut Ui, area: Rect, on_page: bool, cx: &mut Cx) {
                     clicked = Some(index);
                 }
             }
-            if !tailnet_shown && (!typed || cx.view.connect.tailnet) {
+            if !tailnet_shown {
                 tailnet(ui, &take, cx);
             }
             #[cfg(windows)]
