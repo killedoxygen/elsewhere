@@ -122,21 +122,35 @@ select_and_send 809 706 "$HOME/download.txt"
 cmp "$HOME/upload.txt" "$root/remote/upload.txt"
 cmp "$root/remote/download.txt" "$HOME/download.txt"
 
+# Give software-rendered frames time to register modifiers before the key.
+open_location_field() {
+    xdotool keydown ctrl
+    sleep 0.1
+    xdotool key l
+    sleep 0.1
+    xdotool keyup ctrl
+    sleep 0.35
+    xdotool key --delay 70 ctrl+a
+}
+
 # Each compact history row should open its own destination. Navigate away
 # first, then create a folder to verify both the new path and the focused pane.
 check_history_row() {
     local pane_x=$1 away=$2 row_y=$3 folder=$4 expected=$5
     xdotool mousemove --window "$win" "$pane_x" 464 click 1
-    xdotool key --delay 70 ctrl+l
-    sleep 0.35
-    xdotool key --delay 70 ctrl+a
+    sleep 0.3
+    open_location_field
     xdotool type --delay 25 "$away"
     xdotool key --delay 70 Return
     sleep 0.4
-    xdotool mousemove --window "$win" 98 "$row_y" click 1
-    sleep 0.4
-    xdotool key --delay 70 ctrl+shift+n
+    xdotool mousemove --window "$win" 98 "$row_y" click 1 mousemove --window "$win" 173 465
     sleep 0.35
+    xdotool keydown ctrl keydown shift
+    sleep 0.1
+    xdotool key n
+    sleep 0.1
+    xdotool keyup shift keyup ctrl
+    sleep 0.55
     xdotool type --delay 25 "$folder"
     xdotool key --delay 70 Return
     for _ in {1..50}; do
@@ -157,9 +171,7 @@ echo "Upload, download and transfer history verified through the GUI"
 if [[ ${ELSEWHERE_STRESS:-0} == 1 ]]; then
     # A large offset used to keep the scroll animation running after End.
     (cd "$HOME/From history" && touch photo-{00001..25000}.jpg)
-    xdotool key --delay 70 ctrl+l
-    sleep 0.35
-    xdotool key --delay 70 ctrl+a
+    open_location_field
     # Pass a literal tilde to exercise home expansion inside Elsewhere.
     # shellcheck disable=SC2088
     xdotool type --delay 25 '~/From history'
