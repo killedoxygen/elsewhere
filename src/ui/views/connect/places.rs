@@ -77,18 +77,15 @@ pub(super) fn place(
     if lit {
         row::fill(ui, area, row::Fill::Hover, false);
     }
-    icons::paint(
-        ui,
-        area.left_center() + vec2(18., 0.),
-        if matches!(candidate.source, Source::Recent(_) | Source::Saved(_)) {
-            Icon::Folder
-        } else if candidate.source == Source::Typed {
-            Icon::Plus
-        } else {
-            Icon::Host
-        },
-        if candidate.online { p.ink_2 } else { p.ink_4 },
-    );
+    let lead = area.left_center() + vec2(18., 0.);
+    let ink = if candidate.online { p.ink_2 } else { p.ink_4 };
+    match candidate.source {
+        // A place you were is a folder, so it looks like one.
+        Source::Recent(_) => icons::paint_object(ui, lead, Icon::FolderObject, 1.),
+        Source::Saved(_) => icons::paint(ui, lead, Icon::Bookmark, ink),
+        Source::Typed => icons::paint(ui, lead, Icon::Plus, ink),
+        _ => icons::paint(ui, lead, Icon::Host, ink),
+    }
     let mut right = area.right() - 10.;
     let meta = if !candidate.online {
         "Offline"

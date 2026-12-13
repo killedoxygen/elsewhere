@@ -1,12 +1,20 @@
+//! Two folders side by side: what differs, and which way to copy it.
 use crate::{
     app::Comparison,
+    files::Kind,
     ui::{
         actions::{Action, Cx},
         format,
-        theme::{Palette, face},
+        icons::{self, Icon},
+        model::paths,
+        theme::{Palette, face, metric},
         widgets::{
-            button::{self, Tone},
-            menu, rect, row, text,
+            button::Tone,
+            check,
+            dialog::{self, Footer, Sheet},
+            menu, progress, row,
+            stop::{self, Stop},
+            text,
         },
     },
     workspace::compare::{Change, Difference, Plan},
@@ -14,170 +22,158 @@ use crate::{
 use eframe::egui::*;
 
 pub fn show(ctx: &Context, cx: &mut Cx) {
-    let mut close = false;
-    let response = Modal::new(Id::unique("compare"))
-        .frame(
-            Frame::window(ctx.global_style().as_ref())
-                .inner_margin(16)
-                .corner_radius(12),
-        )
+    let mut close = matches!(cx.app.comparison, Comparison::Closed);
+    let dismissed = Sheet::new("compare", "Compare folders")
+        .width(620.)
         .show(ctx, |ui| {
-            ui.set_width((ctx.content_rect().width() - 60.).min(680.));
-            ui.spacing_mut().item_spacing.y = 0.;
             let p = Palette::get(ui);
-            ui.label(RichText::new("Compare folders").font(face::heading()));
-            ui.add_space(12.);
+            ui.add_space(10.);
+            let mut send = None;
             match &cx.app.comparison {
+                Comparison::Closed => (),
                 Comparison::Loading { .. } => {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.add_space(8.);
-                        ui.label("Checking names and file contents…");
-                    });
+                    dialog::sentence(ui, "Comparing names and contents…");
+                    ui.add_space(10.);
+                    let (track, _) = ui.allocate_exact_size(vec2(180., 3.), Sense::hover());
+                    progress::meter(ui, track, None);
                 }
-                Comparison::Error(error) => {
-                    ui.label(RichText::new(error).color(p.danger));
-                }
-                Comparison::Closed => close = true,
-                Comparison::Ready(plan) => review(ui, plan, cx, &mut close),
+                Comparison::Error(error) => dialog::sentence_in(ui, error, p.danger),
+                Comparison::Ready(plan) => send = review(ui, plan, cx),
             }
-            ui.add_space(12.);
-            let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::hover());
-            if button::button(
-                ui,
-                rect(bar.left(), bar.top(), 76., 28.),
-                "Cancel",
-                Tone::Quiet,
-            )
-            .clicked()
+            let mut footer = Footer::new(ui);
+            // Return answers with the default, the way it does in every other sheet.
+            // A focused control owns Return. Ignore key repeat so opening a
+            // comparison cannot immediately submit it as well.
+            let enter = ui.memory(|m| m.focused().is_none())
+                && ui.input(|i| {
+                    i.events.iter().any(|e| {
+                        matches!(
+                            e,
+                            Event::Key {
+                                key: Key::Enter,
+                                pressed: true,
+                                repeat: false,
+                                ..
+                            }
+                        )
+                    })
+                });
+            if let Some((label, upload)) = send
+                && (footer.action(ui, &label, Tone::Primary) || enter)
             {
+                cx.emit(Action::Sync(upload));
                 close = true;
             }
-            if let Comparison::Ready(plan) = &cx.app.comparison {
-                let up = !cx.view.sync_download;
-                let count = plan
-                    .rows
-                    .iter()
-                    .filter(|r| r.checked && r.available(up))
-                    .count();
-                if count != 0 {
-                    let label = format!(
-                        "{} {}",
-                        if up { "Upload" } else { "Download" },
-                        format::count(count, "item", "items")
-                    );
-                    let width = button::button_width(ui, &label);
-                    if button::button(
-                        ui,
-                        rect(bar.right() - width, bar.top(), width, 28.),
-                        &label,
-                        Tone::Primary,
-                    )
-                    .clicked()
-                    {
-                        cx.emit(Action::Sync(up));
-                        close = true;
-                    }
-                }
-            }
+            close |= footer.action(ui, "Cancel", Tone::Quiet);
         });
-    if close || response.should_close() {
+    if close || dismissed {
         cx.view.dialog = None;
         cx.emit(Action::CloseCompare);
     }
 }
 
-fn review(ui: &mut Ui, plan: &Plan, cx: &mut Cx, close: &mut bool) {
+/// The differences, ready to tick. Returns the label and direction of the send button, if any row is ticked.
+fn review(ui: &mut Ui, plan: &Plan, cx: &mut Cx) -> Option<(String, bool)> {
     let p = Palette::get(ui);
     if let Some(index) = menu::switch(
         ui,
-        &["Upload changes →", "← Download changes"],
+        &["Upload", "Download"],
         usize::from(cx.view.sync_download),
     ) {
         cx.view.sync_download = index == 1;
     }
-    let up = !cx.view.sync_download;
-    ui.add_space(8.);
-    let dest = if up { &plan.remote } else { &plan.local };
-    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.), Sense::hover());
-    let path = format!("To  {}", dest.label());
-    text::clipped(ui, line, &path, face::body_strong(), p.ink);
-    ui.interact(line, ui.scope_id().with("path"), Sense::hover())
-        .on_hover_text(path);
-    let list = &plan.rows;
-    let available = list.iter().filter(|item| item.available(up)).count();
-    let selected = list
+    let upload = !cx.view.sync_download;
+    ui.add_space(10.);
+    // Source first, then where it is going. The destination is the one in ink.
+    let (from, to) = if upload {
+        (&plan.local, &plan.remote)
+    } else {
+        (&plan.remote, &plan.local)
+    };
+    for (node, strong) in [(from, false), (to, true)] {
+        let place = paths::of(cx.app, node);
+        stop::show(
+            ui,
+            &Stop {
+                host: place.host.as_deref(),
+                path: &place.path,
+            },
+            strong,
+        );
+    }
+
+    let rows = &plan.rows;
+    let available = rows.iter().filter(|r| r.available(upload)).count();
+    let ticked = rows
         .iter()
-        .filter(|item| item.available(up) && item.checked)
+        .filter(|r| r.available(upload) && r.checked)
         .count();
-    let (title, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::hover());
+    let (title, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
     row::caption(
         ui,
-        title,
+        title.translate(vec2(-8., 0.)),
         &format!(
-            "{} · {} identical",
-            format::count(list.len(), "difference", "differences"),
+            "{} · {} the same",
+            format::count(rows.len(), "difference", "differences"),
             plan.identical
         ),
     );
-    if available != 0
-        && row::caption_action(
-            ui,
-            title,
-            if selected == available {
-                "Select none"
-            } else {
-                "Select all"
-            },
-        )
-        .clicked()
-    {
-        cx.emit(Action::CheckChange(None, selected != available));
+    if available > 0 {
+        let all = ticked == available;
+        if row::caption_action(ui, title, if all { "Select none" } else { "Select all" }).clicked()
+        {
+            cx.emit(Action::CheckChange(None, !all));
+        }
     }
-    if list.is_empty() {
-        ui.add_space(15.);
-        ui.label("Both folders have the same files.");
-        ui.add_space(15.);
+    if rows.is_empty() {
+        ui.add_space(8.);
+        dialog::sentence(ui, "Both folders hold the same files.");
     }
-    let limit = (ui.ctx().content_rect().height() - 305.).clamp(72., 380.);
+    let limit = (ui.ctx().content_rect().height() - 330.).clamp(84., 364.);
     ScrollArea::vertical()
         .max_height(limit)
         .auto_shrink([false, true])
-        .show_rows(ui, 28., list.len(), |ui, range| {
-            for i in range {
-                let item = &list[i];
-                if difference(ui, item, up) {
-                    cx.emit(Action::CheckChange(Some(i), !item.checked));
+        .show_rows(ui, metric::ROW, rows.len(), |ui, range| {
+            for index in range {
+                let change = &rows[index];
+                if difference(ui, change, upload) {
+                    cx.emit(Action::CheckChange(Some(index), !change.checked));
                 }
             }
         });
     ui.add_space(10.);
-    let count = list
+    let replaced = rows
         .iter()
-        .filter(|r| r.checked && r.difference == Difference::Modified)
+        .filter(|r| r.checked && r.available(upload) && r.difference == Difference::Modified)
         .count();
-    let hidden = if plan.hidden {
-        "Hidden files included."
-    } else {
-        "Hidden files excluded."
-    };
-    ui.label(
-        RichText::new(format!(
-            "{}. Nothing will be deleted. {hidden}",
-            format::count(count, "replacement", "replacements")
-        ))
-        .font(face::caption())
-        .color(p.ink_2),
-    );
-    if ui.input(|i| i.key_pressed(Key::Escape)) {
-        *close = true;
+    let mut note = String::from("Nothing is deleted.");
+    if replaced > 0 {
+        note.push_str(&format!(
+            " {} will be replaced.",
+            format::count(replaced, "file", "files")
+        ));
     }
+    note.push_str(if plan.hidden {
+        " Hidden files are included."
+    } else {
+        " Hidden files are left out."
+    });
+    dialog::sentence_in(ui, &note, p.ink_3);
+    (ticked > 0).then(|| {
+        let verb = if upload { "Upload" } else { "Download" };
+        (
+            format!("{verb} {}", format::count(ticked, "item", "items")),
+            upload,
+        )
+    })
 }
-fn difference(ui: &mut Ui, item: &Change, up: bool) -> bool {
+
+/// One difference. True when its tick box was toggled.
+fn difference(ui: &mut Ui, change: &Change, upload: bool) -> bool {
     let p = Palette::get(ui);
-    let enabled = item.available(up);
+    let enabled = change.available(upload);
     let (area, response) = ui.allocate_exact_size(
-        vec2(ui.available_width(), 28.),
+        vec2(ui.available_width(), metric::ROW),
         if enabled {
             Sense::click()
         } else {
@@ -187,63 +183,53 @@ fn difference(ui: &mut Ui, item: &Change, up: bool) -> bool {
     if enabled && response.hovered() {
         row::fill(ui, area, row::Fill::Hover, false);
     }
-    let ink = if enabled { p.ink } else { p.ink_3 };
-    let label = match item.difference {
-        Difference::Unsupported => "Unsupported",
-        Difference::Modified => "Replace",
-        Difference::Local if !up => "Local only",
-        Difference::Remote if up => "Remote only",
-        _ => "New",
+    check::paint(
+        ui,
+        area.left_center() + vec2(14., 0.),
+        change.checked,
+        enabled,
+    );
+    let kind = change
+        .local
+        .as_ref()
+        .or(change.remote.as_ref())
+        .map_or(Kind::File, |entry| entry.kind);
+    icons::paint_object(
+        ui,
+        area.left_center() + vec2(40., 0.),
+        Icon::for_entry(&change.relative, kind),
+        if enabled { 1. } else { 0.5 },
+    );
+    let (words, ink) = match change.difference {
+        Difference::Unsupported => ("Can’t be copied".to_owned(), p.ink_3),
+        Difference::Modified if change.checked => ("Replace".to_owned(), p.accent),
+        Difference::Modified => ("Different".to_owned(), p.ink_3),
+        _ if !enabled && upload => ("Remote only".into(), p.ink_3),
+        _ if !enabled => ("Local only".into(), p.ink_3),
+        _ => ("New".to_owned(), p.ink_3),
     };
-    if enabled {
-        let r = Rect::from_center_size(area.left_center() + vec2(12., 0.), Vec2::splat(15.));
-        ui.painter().rect(
-            r,
-            4,
-            if item.checked {
-                p.accent_fill
-            } else {
-                p.surface
-            },
-            (
-                1.,
-                if item.checked {
-                    p.accent_fill
-                } else {
-                    p.line_strong
-                },
-            ),
-            StrokeKind::Inside,
-        );
-        if item.checked {
-            crate::ui::icons::paint(
-                ui,
-                r.center(),
-                crate::ui::icons::Icon::Check,
-                Color32::WHITE,
-            );
-        }
-    }
-    let detail = area.width() >= 510.;
-    if detail {
-        let size = |entry: &Option<crate::files::Entry>| {
-            entry.as_ref().map_or_else(
-                || "—".into(),
-                |entry| {
-                    if entry.kind == crate::files::Kind::Folder {
-                        "Folder".into()
-                    } else {
-                        format::bytes(entry.size)
-                    }
-                },
-            )
+    let label = text::label(
+        ui,
+        area.right_center() - vec2(10., 0.),
+        Align2::RIGHT_CENTER,
+        &words,
+        face::detail(),
+        ink,
+    );
+    // How big each side is, where there is room to say so.
+    let mut right = label.left() - 12.;
+    if area.width() >= 510. {
+        let size = |entry: &Option<crate::files::Entry>| match entry {
+            Some(entry) if entry.kind == Kind::Folder => "Folder".to_owned(),
+            Some(entry) => format::bytes(entry.size),
+            None => String::new(),
         };
-        let (from, to) = if up {
-            (&item.local, &item.remote)
+        let (from, to) = if upload {
+            (&change.local, &change.remote)
         } else {
-            (&item.remote, &item.local)
+            (&change.remote, &change.local)
         };
-        let description = if item.difference == Difference::Modified {
+        let words = if change.difference == Difference::Modified {
             format!("{}  →  {}", size(to), size(from))
         } else if from.is_some() {
             size(from)
@@ -252,49 +238,36 @@ fn difference(ui: &mut Ui, item: &Change, up: bool) -> bool {
         };
         text::label(
             ui,
-            area.right_center() - vec2(108., 0.),
+            pos2(area.right() - 124., area.center().y),
             Align2::RIGHT_CENTER,
-            &description,
-            face::caption(),
+            &words,
+            face::detail(),
             p.ink_3,
         );
+        right = area.right() - 260.;
     }
-    text::clipped(
+    text::clipped_head(
         ui,
-        area.with_min_x(area.left() + 28.)
-            .with_max_x(area.right() - if detail { 260. } else { 96. }),
-        &item.relative,
+        Rect::from_min_max(
+            pos2(area.left() + 58., area.top()),
+            pos2(right, area.bottom()),
+        ),
+        &change.relative,
         face::body(),
-        ink,
+        if enabled { p.ink } else { p.ink_3 },
     );
-    text::label(
-        ui,
-        area.right_center() - vec2(6., 0.),
-        Align2::RIGHT_CENTER,
-        label,
-        face::caption(),
-        if label == "Replace" && item.checked {
-            p.accent
-        } else {
-            p.ink_3
-        },
-    );
-    let meta = |entry: &Option<crate::files::Entry>| {
+    let stamp = |entry: &Option<crate::files::Entry>| {
         entry.as_ref().map_or_else(
-            || "Missing".to_string(),
-            |e| format!("{}  {}", format::bytes(e.size), format::date(e.modified)),
+            || "not there".to_owned(),
+            |e| format!("{}, {}", format::bytes(e.size), format::date(e.modified)),
         )
     };
-    let info = area.with_min_x(area.right() - if detail { 250. } else { 96. });
-    if ui.rect_contains_pointer(info) {
-        return response
-            .on_hover_text(format!(
-                "{}\nLocal     {}\nRemote  {}",
-                item.relative,
-                meta(&item.local),
-                meta(&item.remote)
-            ))
-            .clicked();
-    }
-    response.clicked()
+    response
+        .on_hover_text(format!(
+            "{}\nLocal   {}\nRemote   {}",
+            change.relative,
+            stamp(&change.local),
+            stamp(&change.remote)
+        ))
+        .clicked()
 }

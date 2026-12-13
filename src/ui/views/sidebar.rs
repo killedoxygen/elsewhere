@@ -22,9 +22,23 @@ pub fn show(ui: &mut Ui, area: Rect, cx: &mut Cx) {
     let ui = &mut surface::region(ui, area, "sidebar");
     let head = area.with_max_y(area.top() + metric::TOOLBAR);
     tabs(ui, head, cx);
+    // Settings keep one place at the foot, whichever side of the switch is showing.
+    let foot = Rect::from_min_max(
+        pos2(area.left() + 8., area.bottom() - 8. - metric::ROW),
+        area.right_bottom() - vec2(8., 8.),
+    );
+    let settings = Entry {
+        icon: Icon::Sliders,
+        label: "Settings",
+        current: false,
+        connected: false,
+        quiet: false,
+    }
+    .show(ui, foot);
+    options(&settings, cx);
     let content = Rect::from_min_max(
         pos2(area.left() + 8., head.bottom()),
-        area.right_bottom() - vec2(8., 8.),
+        pos2(foot.right(), foot.top() - 8.),
     );
     if cx.view.transfers {
         transfers::queue(ui, content, cx);
@@ -202,7 +216,7 @@ fn shortcuts(ui: &mut Ui, content: Rect, cx: &mut Cx) {
             for (i, pair) in app.book.pairs.iter().enumerate() {
                 let item = Entry {
                     label: &pair.name,
-                    icon: Icon::Folder,
+                    icon: Icon::Bookmark,
                     current: current_pair.as_ref().is_some_and(|p| pair.same(p)),
                     connected: false,
                     quiet: false,

@@ -30,7 +30,7 @@ Use Command in place of Ctrl on macOS.
 
 Drag between panes or drop desktop files onto a remote folder. For the reverse trip, choose **Copy for file manager** and keep Elsewhere open until you paste.
 
-Remote edits use a local working copy. Keep Elsewhere running while you edit. Saves upload automatically, with a review step if the remote file has changed. **Active edits** shows your working copies.
+Remote edits use a local working copy. Keep Elsewhere running while you edit. Saves upload automatically, with a review step if the remote file has changed. **Open edits** shows your working copies.
 
 Folder copies include hidden files and skip links and special files. Comparison respects **Show hidden files** and never schedules deletions. Manual deletion is permanent.
 

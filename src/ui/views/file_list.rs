@@ -132,8 +132,18 @@ pub fn show(ui: &mut Ui, area: Rect, side: Side, cx: &mut Cx) {
                     || (side == Side::Remote && external))
             {
                 cx.view.drop_folder = app.node(side).child(&entry.name).ok();
-                ui.painter()
-                    .rect(block, 5, p.selected, (1., p.accent), StrokeKind::Inside);
+                // The folder a drop would land in wears the same ring as a focused control.
+                row::fill(
+                    ui,
+                    block,
+                    row::Fill::Selected {
+                        active: true,
+                        joins_above: false,
+                        joins_below: false,
+                    },
+                    false,
+                );
+                surface::focus_ring(ui, block, metric::RADIUS);
             }
             let y = area.center().y;
             icons::paint_object(

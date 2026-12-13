@@ -150,7 +150,7 @@ impl App {
         if matches!(job.status, Status::Canceled) {
             session.uploading = None;
             session.pending = None;
-            self.notice("Save skipped. Your local copy is still open in Active edits.");
+            self.notice("Save skipped. Your local copy is still available under Open edits.");
             return;
         }
         if matches!(job.status, Status::Failed(_))

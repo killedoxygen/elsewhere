@@ -33,6 +33,9 @@ pub fn button(ui: &Ui, area: Rect, cx: &mut Cx) {
             jobs::pace(job).fraction,
         );
     }
+    if cx.view.dialog.is_some() {
+        return;
+    }
     let mut open = cx.view.transfers;
     Popup::from_response(&response)
         .gap(6.)
@@ -45,7 +48,7 @@ pub fn button(ui: &Ui, area: Rect, cx: &mut Cx) {
             let (bounds, _) = ui.allocate_exact_size(vec2(POPOVER_WIDTH, height), Sense::hover());
             queue(ui, bounds, cx);
         });
-    cx.view.transfers = open;
+    cx.view.transfers = open && cx.view.dialog.is_none();
 }
 
 enum Outcome {

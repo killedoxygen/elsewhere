@@ -85,7 +85,7 @@ key ctrl+d
 key Return
 key ctrl+shift+s
 sleep 0.6
-click 884 532
+key Return
 expect_file "$remote/assets/nested.txt" "$local_dir/assets/nested.txt"
 expect_file "$remote/README.md" "$local_dir/README.md"
 expect_file "$remote/Home.txt" "$local_dir/Home.txt"
@@ -120,7 +120,7 @@ echo concurrent > "$remote/README.md"
 echo mine > "$working"
 sleep 2
 click 86 86
-click 770 420
+key Return
 expect_file "$remote/README copy.md" "$working"
 grep -qx concurrent "$remote/README.md"
 # Local file lists have no text representation on X11. Ctrl+V must still work.

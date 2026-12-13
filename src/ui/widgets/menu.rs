@@ -138,23 +138,22 @@ pub fn gap(ui: &mut Ui) {
     ui.add_space(6.);
 }
 
-/// A few choices that fit on one line are a switch, not a list.
+/// A few choices that fit on one line: plain words, with the current one on a filled pill.
 /// Returns the index that was just chosen.
 pub fn switch(ui: &mut Ui, choices: &[&str], current: usize) -> Option<usize> {
     let p = Palette::get(ui);
-    let (track, _) =
-        ui.allocate_exact_size(vec2(ui.available_width(), metric::ROW), Sense::hover());
-    let track = track.shrink2(vec2(1., 0.));
-    ui.painter().rect_filled(track, metric::RADIUS, p.hover);
-    let each = (track.width() - 4.) / choices.len() as f32;
+    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), metric::ROW), Sense::hover());
+    let mut x = line.left() + 2.;
     let mut chosen = None;
     for (i, label) in choices.iter().enumerate() {
-        let part = rect(
-            track.left() + 2. + each * i as f32,
-            track.top() + 2.,
-            each,
-            metric::ROW - 4.,
-        );
+        let on = i == current;
+        let face = if on {
+            face::body_strong()
+        } else {
+            face::body()
+        };
+        let wide = text::measure(ui, label, face.clone()) + 20.;
+        let part = rect(x, line.center().y - 12., wide, 24.);
         let response = ui
             .interact(
                 part,
@@ -162,21 +161,15 @@ pub fn switch(ui: &mut Ui, choices: &[&str], current: usize) -> Option<usize> {
                 Sense::click(),
             )
             .on_hover_cursor(CursorIcon::PointingHand);
-        let on = i == current;
         if on {
-            ui.painter()
-                .rect(part, 5, p.raised, (1., p.line_strong), StrokeKind::Inside);
+            ui.painter().rect_filled(part, 12, p.track);
         }
         text::label(
             ui,
             part.center(),
             Align2::CENTER_CENTER,
             label,
-            if on {
-                face::strong(12.)
-            } else {
-                face::detail()
-            },
+            face,
             if on || response.hovered() {
                 p.ink
             } else {
@@ -186,6 +179,7 @@ pub fn switch(ui: &mut Ui, choices: &[&str], current: usize) -> Option<usize> {
         if response.clicked() && !on {
             chosen = Some(i);
         }
+        x += wide + 2.;
     }
     chosen
 }

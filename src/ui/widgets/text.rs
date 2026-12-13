@@ -36,3 +36,31 @@ pub fn paragraph(ui: &Ui, at: Pos2, width: f32, text: &str, font: FontId, ink: C
     ui.painter().galley(at, galley, ink);
     height
 }
+
+/// Paints `text` on one line inside `area`. When it is too long the start gives way, not the end.
+pub fn clipped_head(ui: &Ui, area: Rect, text: &str, font: FontId, ink: Color32) {
+    if area.width() < 4. || text.is_empty() {
+        return;
+    }
+    if measure(ui, text, font.clone()) <= area.width() {
+        return clipped(ui, area, text, font, ink);
+    }
+    let all: Vec<char> = text.chars().collect();
+    // Fewest characters dropped from the front that lets the rest fit behind an ellipsis.
+    let (mut low, mut high) = (1, all.len());
+    while low < high {
+        let mid = (low + high) / 2;
+        let tail: String = std::iter::once('…')
+            .chain(all[mid..].iter().copied())
+            .collect();
+        if measure(ui, &tail, font.clone()) <= area.width() {
+            high = mid;
+        } else {
+            low = mid + 1;
+        }
+    }
+    let tail: String = std::iter::once('…')
+        .chain(all[low..].iter().copied())
+        .collect();
+    clipped(ui, area, &tail, font, ink);
+}

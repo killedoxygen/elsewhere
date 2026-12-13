@@ -52,7 +52,7 @@ pub fn options(ui: &mut Ui, cx: &mut Cx) {
         }
     }
     menu::gap(ui);
-    if Item::new(Icon::Eye, "Remember activity")
+    if Item::new(Icon::Clock, "Remember activity")
         .checked(!cx.app.book.private)
         .show(ui)
         .on_hover_text(
@@ -66,7 +66,7 @@ pub fn options(ui: &mut Ui, cx: &mut Cx) {
         }
     }
     if (!cx.app.book.recent.is_empty() || !cx.app.jobs.is_empty())
-        && menu::item(ui, Icon::Close, "Clear recent activity", "")
+        && menu::item(ui, Icon::Trash, "Clear recent activity", "")
     {
         cx.emit(Action::ClearHistory);
         if popup {
@@ -77,8 +77,8 @@ pub fn options(ui: &mut Ui, cx: &mut Cx) {
     if !cx.app.edits.is_empty()
         && menu::item(
             ui,
-            Icon::Rename,
-            "Active edits…",
+            Icon::Documents,
+            "Open edits…",
             &cx.app.edits.len().to_string(),
         )
     {
@@ -87,7 +87,7 @@ pub fn options(ui: &mut Ui, cx: &mut Cx) {
             ui.close();
         }
     }
-    if menu::item(ui, Icon::Open, "Text editor…", "") {
+    if menu::item(ui, Icon::Rename, "Text editor…", "") {
         cx.view.ask(
             Dialog::Editor,
             cx.app.book.editor.clone().unwrap_or_default(),

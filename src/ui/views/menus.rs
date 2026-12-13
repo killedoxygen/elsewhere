@@ -43,6 +43,7 @@ pub fn row(ui: &mut Ui, side: Side, index: usize, cx: &mut Cx) {
         cx.emit(Action::Send(side));
         ui.close();
     }
+    menu::gap(ui);
     if menu::item(
         ui,
         Icon::Copy,
@@ -75,6 +76,7 @@ pub fn row(ui: &mut Ui, side: Side, index: usize, cx: &mut Cx) {
     if !single {
         return;
     }
+    menu::gap(ui);
     if entry.kind == Kind::File {
         if menu::item(ui, Icon::Eye, "Quick preview", "Space") {
             cx.emit(Action::Preview(side, index));
@@ -83,7 +85,7 @@ pub fn row(ui: &mut Ui, side: Side, index: usize, cx: &mut Cx) {
         if menu::item(
             ui,
             Icon::Rename,
-            "Edit in text editor…",
+            "Edit…",
             &keys(ui, Modifiers::COMMAND, Key::E),
         ) && let Ok(node) = cx.app.node(side).child(&entry.name)
         {
@@ -141,7 +143,7 @@ pub fn folder(ui: &mut Ui, side: Side, cx: &mut Cx) {
         cx.view.ask(Dialog::NewFolder(side), String::new());
         ui.close();
     }
-    if menu::item(ui, Icon::Copy, "Paste here", &keys(ui, command, Key::V)) {
+    if menu::item(ui, Icon::Clipboard, "Paste", &keys(ui, command, Key::V)) {
         cx.emit(Action::Paste(side));
         ui.close();
     }
@@ -179,7 +181,7 @@ pub fn folder(ui: &mut Ui, side: Side, cx: &mut Cx) {
     if let Some(pair) = cx.app.pair() {
         if menu::item(
             ui,
-            Icon::Transfers,
+            Icon::Swap,
             "Compare folders…",
             &keys(ui, command | Modifiers::SHIFT, Key::S),
         ) {
@@ -187,20 +189,20 @@ pub fn folder(ui: &mut Ui, side: Side, cx: &mut Cx) {
             ui.close();
         }
         if let Some(saved) = cx.app.book.pairs.iter().find(|p| p.same(&pair)) {
-            if menu::item(ui, Icon::Close, "Remove folder pair", "") {
+            if menu::item(ui, Icon::Bookmark, "Remove folder pair", "") {
                 cx.emit(Action::Forget(saved.clone()));
                 ui.close();
             }
         } else if menu::item(
             ui,
-            Icon::Plus,
+            Icon::Bookmark,
             "Save folder pair…",
             &keys(ui, command, Key::D),
         ) {
             cx.view.ask(Dialog::Pin, pair.name);
             ui.close();
         }
-        if Item::new(Icon::Swap, "Linked browsing")
+        if Item::new(Icon::Transfers, "Linked browsing")
             .checked(cx.app.linked.is_some())
             .show(ui)
             .clicked()
@@ -214,8 +216,8 @@ pub fn folder(ui: &mut Ui, side: Side, cx: &mut Cx) {
     if !cx.app.edits.is_empty()
         && menu::item(
             ui,
-            Icon::Rename,
-            "Active edits…",
+            Icon::Documents,
+            "Open edits…",
             &cx.app.edits.len().to_string(),
         )
     {
