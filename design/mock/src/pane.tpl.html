@@ -1,0 +1,61 @@
+<section class="pane {{ X.cls }}" aria-label="{{ X.aria }}">
+<div class="tabs">
+<sc-if value="{{ X.lights }}" hint-placeholder-val="{{ false }}"><span class="lights" aria-label="Close, minimise, zoom"><i></i><i></i><i></i></span></sc-if>
+<sc-if value="{{ X.shelfBtn }}" hint-placeholder-val="{{ false }}"><button class="ib" onClick="{{ shelf.toggle }}" aria-label="Show the shelf"><i class="g g-sidebar"></i></button></sc-if>
+<div class="tl">
+<sc-for list="{{ X.tabs }}" as="t" hint-placeholder-count="2">
+<sc-if value="{{ t.front }}" hint-placeholder-val="{{ true }}"><div class="tab front {{ t.cls }}"><i class="g {{ t.glyph }}"></i><sc-if value="{{ t.hasName }}" hint-placeholder-val="{{ true }}"><b>{{ t.name }}</b></sc-if><span class="crumbs"><sc-for list="{{ t.crumbs }}" as="c" hint-placeholder-count="3"><span class="{{ c.cls }}">{{ c.t }}</span></sc-for></span></div></sc-if>
+<sc-if value="{{ t.back }}" hint-placeholder-val="{{ false }}"><button class="tab back {{ t.cls }}" style="--at: {{ t.at }}%" onClick="{{ t.show }}" aria-label="{{ t.aria }}"><sc-if value="{{ t.tick }}" hint-placeholder-val="{{ false }}"><span class="{{ t.tkCls }}" onClick="{{ t.toggle }}" title="Send here too"><i class="g g-check"></i></span></sc-if><span class="lbl">{{ t.name }}</span><sc-if value="{{ t.meta }}" hint-placeholder-val="{{ false }}"><span class="meta">{{ t.meta }}</span></sc-if></button></sc-if>
+</sc-for>
+</div><button class="ib" onClick="{{ X.add }}" aria-label="Open another folder on this side"><i class="g g-plus"></i></button><span class="sp"></span>
+<sc-if value="{{ X.isList }}" hint-placeholder-val="{{ true }}"><button class="ib" aria-label="More"><i class="g g-more"></i></button></sc-if>
+<sc-if value="{{ X.last }}" hint-placeholder-val="{{ false }}"><button class="ib qb" onClick="{{ Q.toggle }}" aria-label="Transfers"><i class="g g-transfers"></i><sc-if value="{{ Q.count }}" hint-placeholder-val="{{ false }}"><span class="n">{{ Q.count }}</span></sc-if></button></sc-if>
+<sc-if value="{{ X.wctl }}" hint-placeholder-val="{{ false }}"><span class="sendgap"></span><span class="wctl"><button class="wb min" aria-label="Minimise"><i></i></button><button class="wb max" aria-label="Maximise"><i></i></button><button class="wb x" aria-label="Close"><i class="g g-close"></i></button></span></sc-if>
+</div>
+<sc-if value="{{ X.isList }}" hint-placeholder-val="{{ true }}">
+<div class="cols"><span class="n">Name<i class="g g-sortup"></i><span class="tally {{ X.tallyCls }}">{{ X.tally }}</span></span><span class="r">Size</span><span>Modified</span></div>
+<sc-if value="{{ X.hasBand }}" hint-placeholder-val="{{ false }}">
+<div class="band"><sc-if value="{{ X.bandTick }}" hint-placeholder-val="{{ false }}"><span class="tk on"><i class="g g-check"></i></span></sc-if><span><b>{{ X.bandLead }}</b> {{ X.bandRest }}</span><span class="sp"></span><sc-for list="{{ X.bandActs }}" as="a" hint-placeholder-count="2"><button class="tb {{ a.cls }}" onClick="{{ a.go }}">{{ a.t }}</button></sc-for></div>
+</sc-if>
+<div class="rows">
+<sc-for list="{{ X.rows }}" as="r" hint-placeholder-count="12">
+<sc-if value="{{ r.plain }}" hint-placeholder-val="{{ true }}"><button class="row {{ r.cls }}" onClick="{{ r.pick }}"><sc-if value="{{ r.cmp }}" hint-placeholder-val="{{ false }}"><span class="{{ r.tk }}"><i class="g g-check"></i></span></sc-if><i class="f {{ r.icon }}"></i><span class="nm">{{ r.name }} <i>{{ r.note }}</i></span><span class="sz">{{ r.size }}</span><span class="dt">{{ r.date }}</span></button></sc-if>
+<sc-if value="{{ r.ghost }}" hint-placeholder-val="{{ false }}"><div class="row ghost {{ r.gcls }}" style="--at: {{ r.pct }}%"><i class="f {{ r.icon }}"></i><span class="nm">{{ r.name }}</span><span class="sz">{{ r.pctText }}</span><span class="dt">{{ r.verb }}</span></div></sc-if>
+<sc-if value="{{ r.held }}" hint-placeholder-val="{{ false }}"><div class="row held"><i class="f {{ r.icon }}"></i><span class="nm">{{ r.name }} <i>{{ r.note }}</i></span><span class="ans"><button class="tb plain" onClick="{{ r.skip }}">Skip</button><button class="tb" onClick="{{ r.replace }}">Replace</button><button class="tb go" onClick="{{ r.both }}">Keep both</button></span></div></sc-if>
+<sc-if value="{{ r.gap }}" hint-placeholder-val="{{ false }}"><div class="row gap0"><span></span><span></span></div></sc-if>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ X.isWhere }}" hint-placeholder-val="{{ false }}">
+<div class="where2">
+<span class="halftone"></span>
+<h1>Where to? <span class="sub">Pick a place or type an address.</span></h1>
+<label class="ask focus"><i class="g g-search"></i><input type="text" value="{{ W.query }}" onChange="{{ W.type }}" placeholder="Host, alias or user@host" aria-label="Where to"><span class="k">↵</span></label>
+<sc-if value="{{ W.reading }}" hint-placeholder-val="{{ false }}">
+<div class="hsec">As typed</div>
+<button class="h {{ W.typedCls }}" onClick="{{ W.connectTyped }}"><i class="g g-host"></i><span class="rd">Sign in as <b>{{ W.user }}</b> on <b>{{ W.hostname }}</b>, port <b>{{ W.port }}</b></span><span class="meta">Connect</span></button>
+</sc-if>
+<sc-for list="{{ W.groups }}" as="g" hint-placeholder-count="3">
+<div class="hsec">{{ g.title }}</div>
+<sc-for list="{{ g.items }}" as="h" hint-placeholder-count="3"><button class="h {{ h.cls }}" onClick="{{ h.pick }}"><i class="{{ h.glyph }}"></i><span class="nm">{{ h.name }}</span><span class="ad">{{ h.ad }}</span><span class="meta">{{ h.meta }}</span></button></sc-for>
+</sc-for>
+<sc-if value="{{ W.pending }}" hint-placeholder-val="{{ false }}"><p class="note">{{ W.pending }}</p></sc-if>
+<sc-if value="{{ W.empty }}" hint-placeholder-val="{{ false }}"><p class="note">Nothing here goes by that name. Type an address such as user@host and Elsewhere will read it back to you before it connects.</p></sc-if>
+</div>
+</sc-if>
+<sc-if value="{{ X.isConnecting }}" hint-placeholder-val="{{ false }}">
+<div class="where2 going">
+<span class="halftone"></span>
+<h1>{{ C.title }} <span class="sub">{{ C.sub }}</span></h1>
+<div class="steps"><sc-for list="{{ C.steps }}" as="st" hint-placeholder-count="3"><div class="{{ st.cls }}"><i class="g {{ st.glyph }}"></i>{{ st.t }}</div></sc-for></div>
+<sc-if value="{{ C.trust }}" hint-placeholder-val="{{ false }}">
+<div class="trust">
+<div class="fpl">Its key <i>{{ C.kind }}</i></div>
+<div class="fp"><sc-for list="{{ C.fpParts }}" as="p" hint-placeholder-count="11"><span>{{ p }}</span></sc-for></div>
+<p>If this matches what the owner of {{ C.host }} gave you, trust it and you will not be asked again. If it does not, stop here.</p>
+<div class="acts"><button class="btn" onClick="{{ C.accept }}">Trust and connect<span class="k">↵</span></button><button class="btn quiet" onClick="{{ C.cancel }}">Not now<span class="k">Esc</span></button></div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+</section>

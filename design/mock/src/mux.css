@@ -1,0 +1,332 @@
+
+/* The multiplexer. Two folders stand side by side and fill the window. Each side can
+   hold more folders behind the one in front; their tabs show along the top. */
+.el{position:relative}
+.el:focus,.el button:focus,.el button:focus-visible{outline:0}
+.el button.row,.el button.h{text-align:left}
+.el button.row{display:grid;width:calc(100% - 12px)}
+.el button.h{width:100%}
+.el.mux{--back:#0B0A0B;--here:#EFEDE8;--on-here:#161314;--there:#F0364A;--on-there:#16090B;--behind:#272425;--behind-there:#40181E}
+.el.mux.light{--back:#E5E1DE;--here:#1D1A1B;--on-here:#EFEDE8;--there:#EC3B4C;--on-there:#16090B;--behind:#D5D0CC;--behind-there:#F3CFCD}
+
+/* the rail: 44 high, in the darkest tone. It is the toolbar and the title bar. Everything
+   on it shares one centre line, 23 from the top: tab labels, glyphs, buttons, the lights,
+   the arrow. The line under it is the back sheet of the folder in front, in its colour */
+.el .pane{background:var(--surface)}
+.el .pane.rim-here{--rim:var(--here)}
+.el .pane.rim-there{--rim:var(--there)}
+.el .tabs{height:44px;flex:none;display:flex;align-items:flex-end;padding:0 8px 0 0;background:var(--back);position:relative;white-space:nowrap}
+.el .pane.l .tabs{padding-right:24px}
+.el .pane.r .tabs{padding-left:24px}
+.el .tabs::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--rim)}
+.el .tabs .ib{flex:none;width:28px;height:28px;margin-bottom:7px;color:var(--ink-2)}
+.el .tabs > .sp{align-self:stretch}
+.el .tabs > .ib:first-child{margin-left:8px}
+.el .tabs > .ib + .tl{margin-left:6px}
+
+/* the tabs are one group. If the rail runs out of room the path on the front tab gives
+   way first, from its left and softly; the names of folders are never cut */
+.el .tl{flex:0 1 auto;min-width:0;align-self:stretch;display:flex;align-items:flex-end;overflow:hidden;padding-right:8px;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 8px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 8px),transparent)}
+.el .tl + .ib{margin-left:-4px}
+.el .tab{display:flex;align-items:center;position:relative;font:inherit}
+.el .tab.here{--tab:var(--here);--on:var(--on-here)}
+.el .tab.there{--tab:var(--there);--on:var(--on-there)}
+
+/* the folder in front: its tab says where it is */
+.el .tab.front{flex:none;height:37px;padding:0 6px 5px 10px;gap:7px;margin-right:27px;border-radius:9px 0 0 0;background:var(--tab);color:var(--on);z-index:1}
+.el .tab.front::after{content:"";position:absolute;left:calc(100% - .5px);top:0;width:27px;height:37px;background:var(--tab);clip-path:path('M0 0H1.5C13.5 0 13.5 37 27 37H0Z')}
+.el .tab.front > .g{flex:none;color:var(--on)}
+.el .tab.front > b{flex:none;font-weight:590}
+.el .tab.front > b:empty{display:none}
+.el .tab.front .crumbs{flex:none;padding:0;overflow:visible;color:color-mix(in srgb,var(--on) 80%,transparent)}
+.el .tab.front .crumbs:empty{display:none}
+.el .tab.front .crumbs > span{flex:none}
+.el .tab.front .crumbs > span:not(.first)::before{content:"/";margin:0 6px;font-weight:420;color:color-mix(in srgb,var(--on) 46%,transparent)}
+.el .tab.front .crumbs .b,.el .pane:not(.act) .tab.front .crumbs .b{color:var(--on);font-weight:590}
+.el .tab.front > b + .crumbs .b{font-weight:420}
+
+/* the folders behind it: shorter, quieter, one click away. Their names are whole */
+.el .tab.back{flex:none;height:31px;margin:0 0 2px 2px;padding:0 12px 7px;gap:7px;border-radius:8px 8px 0 0;background:var(--behind);color:color-mix(in srgb,var(--ink) 84%,transparent)}
+.el .tab.back.there{background:var(--behind-there);color:color-mix(in srgb,var(--ink) 92%,var(--there))}
+.el .tab.back .meta{color:var(--accent);font-variant-numeric:tabular-nums}
+.el .tab.back .meta:empty{display:none}
+.el .tab.back + .tab.front{margin-left:2px}
+/* the one right after the front tab tucks under its shoulder; its padding makes up for
+   the part the shoulder covers, so the name still sits in the middle of what shows */
+.el .tab.front + .tab.back{margin-left:-17px;padding-left:16px}
+/* this computer keeps bone folders, elsewhere keeps red ones */
+.el .pane.loc .f-folder{filter:saturate(0) brightness(1.4) sepia(.32)}
+.el.light .pane.loc .f-folder{filter:saturate(0) brightness(.62)}
+
+/* the one arrow sits on the seam between the two folders, the pair control under it */
+.el .send,.el .pairb{left:50%}
+.el .send{top:9px}
+.el .send{background:var(--back)}
+.el .send.armed{background:linear-gradient(160deg,#FF9C8C,#EB5560)}
+.el .pane.r{border-left:1px solid var(--line)}
+.el .pane + .pane{border-left:1px solid var(--line)}
+
+/* the shelf: the places you keep, here and elsewhere. It is behind the folders, in the
+   same dark, and it goes away with one key */
+.el .shelf{width:208px;flex:none;display:flex;flex-direction:column;padding:0 8px 8px;background:var(--back)}
+.el .shelf .stop{height:44px;flex:none;display:flex;align-items:flex-end}
+.el .shelf .stop .ib{margin-bottom:7px}
+.el .shelf .stop .ib{color:var(--ink-2)}
+.el .shelf .it{font:inherit;text-align:left;color:var(--ink-3)}
+.el .shelf .it .lbl{color:var(--ink-3)}
+.el .shelf .it.open,.el .shelf .it.open .lbl{color:var(--ink)}
+.el .shelf .it.open .g{color:var(--ink-2)}
+.el .shelf .it .meta{color:var(--accent)}
+.el .shelf .it .meta:empty{display:none}
+.el .shelf .sec{padding-left:6px}
+.el.shelf-on .send,.el.shelf-on .pairb{left:calc(50% + 104px)}
+.el.shelf-on .qm{top:auto;right:auto;left:8px;bottom:70px}
+
+
+/* with files chosen, a folder behind the far one can be ticked to receive them too */
+.el .tab.back .tk{margin-left:-2px;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ink) 58%,transparent)}
+.el .tab.back .tk.on{box-shadow:none}
+.el .where2{position:relative}
+.el .where2 > *:not(.halftone){position:relative}
+
+/* what is crossing, on request */
+.el .tabs .qb{width:auto;min-width:28px;padding:0 5px;gap:2px;margin-left:2px;font-size:13px}
+.el .qb .n{color:var(--accent);font-variant-numeric:tabular-nums}
+.el .qb .n:empty{display:none}
+.el .qm{position:absolute;top:46px;right:8px;z-index:5;width:264px}
+.el .qm .sec{height:24px}
+.el .qnote{margin:6px 8px 8px;font-size:12px;line-height:1.5;color:var(--ink-3)}
+
+/* a place that is not open yet is still a pane: it asks where to */
+.el .where2{flex:1;min-height:0;display:flex;flex-direction:column;padding:52px 28px 0;overflow:hidden}
+.el .where2 h1{margin:0 0 16px 6px;font-size:22px;font-weight:590;letter-spacing:-.03em;line-height:1.2}
+.el .where2 h1 .sub{color:var(--ink-3);font-weight:420}
+.el .ask input{flex:1;min-width:0;height:100%;background:none;border:0;outline:0;padding:0;font:inherit;color:var(--ink)}
+.el .ask input::placeholder{color:var(--ink-3)}
+.el .ask .k{margin:0}
+.el button.h{width:100%}
+.el .h .rd{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ink-2)}
+.el .h .rd b{color:var(--ink)}
+.el .where2 .steps{margin:18px 0 0}
+
+/* a file in flight is its own row filling in: no bar, no track. The halftone runs
+   just ahead of the fill, which is the one place something is moving */
+.el.ember .q.run::after{display:none}
+.el .q.run,.el .row.ghost.run{--bed:var(--pill);background:linear-gradient(to right,var(--sel) var(--at),transparent var(--at),var(--bed) calc(var(--at) + 22px)),radial-gradient(circle at 2.5px 2.5px,color-mix(in srgb,var(--accent-fill) 42%,transparent) 1px,transparent 1.45px) 0 1.5px/5px 5px,var(--bed)}
+.el .row.ghost.run{--bed:var(--surface)}
+.el .row.ghost.run .f{opacity:1}
+.el .row.ghost.run .nm{color:var(--ink)}
+.el .row.ghost .sz{color:var(--accent)}
+.el .row.ghost:not(.run) .dt{color:var(--ink-3)}
+
+/* rows that answer the selection across the gap */
+.el .row.twin{background:var(--sel-idle)}
+.el .row.fresh .dt{color:var(--ink)}
+.el .crumbs .b{color:var(--ink);font-weight:590}
+.el .pane:not(.act) .crumbs .b{color:var(--ink-2)}
+.el .cmp-on .pane .rows{padding-top:0}
+
+/* a narrow window shows one folder at a time, and every tab from both sides in one row */
+.el.small{flex-direction:column}
+.el.small .pane:not(.vis){display:none}
+.el.small .pane{border:0}
+.el.small .pane .tabs{padding:0 44px 0 0}
+.el.small .send{left:auto;right:8px;margin:0}
+.el.small .pairb{display:none}
+
+.el.small .tab.front{flex:none}
+.el.small .tl{flex:1;overflow-x:auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 20px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 20px),transparent)}
+.el.small .cols,.el.small .row{grid-template-columns:24px minmax(0,1fr) 64px}
+.el.small .row .dt,.el.small .cols > span:last-child{display:none}
+.el.small .where2{padding:28px 14px 0}
+
+/* comparing: a row that matches carries no box */
+.el .tkx{width:16px;height:16px;flex:none}
+.el .tkx .g{display:none}
+
+/* board furniture for the notes sheet */
+.el .nrow kbd{font:inherit;font-size:11px;height:18px;min-width:18px;padding:0 5px;margin:0 1px;border-radius:5px;background:var(--pill);color:var(--ink-2);display:inline-flex;align-items:center;justify-content:center;vertical-align:1px}
+
+
+/* ---- furniture for the boards that lay every view out ---- */
+.el.sheetb.mux{background:var(--side)}
+.el .figs{display:grid;gap:26px 32px;margin-top:20px;align-items:start}
+.el .figs.c2{grid-template-columns:repeat(2,572px)}
+.el .figs.c3{grid-template-columns:repeat(3,372px);gap:26px 30px}
+.el .figs.free{display:flex;flex-wrap:wrap;align-items:flex-start}
+.el .fig{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0}
+.el .cap{margin:0;font-size:12.5px;line-height:1.5;color:var(--ink-3);max-width:572px}
+.el .figs.free .cap{width:0;min-width:100%}
+.el .cap b{color:var(--ink);font-weight:590}
+.el .cap .k,.el .sline .k{margin:0 2px;vertical-align:1px}
+.el .win{flex:none;position:relative;overflow:hidden;border-radius:10px}
+.el .win .pane{flex:1;min-width:0}
+.el .lab{font-size:11.5px;color:var(--ink-3);width:0;min-width:100%;min-height:32px;display:flex;align-items:flex-end}
+.el mark{background:var(--sel);color:inherit;border-radius:2px;padding:1px 0}
+
+/* views */
+.el .grid{flex:1;display:grid;grid-template-columns:repeat(5,1fr);align-content:start;gap:2px;padding:8px 10px;overflow:hidden}
+.el .cell{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px 6px;border-radius:8px;min-width:0}
+.el .cell .pic{height:52px;display:flex;align-items:center;justify-content:center}
+.el .f.big{zoom:2}
+.el .cell .nm{max-width:100%;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.el .cell.sel{background:var(--sel)}
+.el .thumb{width:70px;height:46px;border-radius:4px}
+.el .thumb.t1,.el .pv.img{background:linear-gradient(135deg,#2B2A33,#5A3A44 45%,#E8787A 78%,#F3C9A8)}
+.el .row.tree{grid-template-columns:16px 24px minmax(0,1fr) 64px 96px;column-gap:4px;padding-left:calc(2px + var(--d) * 18px)}
+.el .row .tw{width:16px;height:20px;color:var(--ink-3)}
+.el .row .g.tw{width:20px;margin:0 -2px;transform:scale(.8)}
+.el .miller{flex:1;display:flex;min-height:0}
+.el .mcol{flex:1;min-width:0;padding:4px 0;border-right:1px solid var(--line)}
+.el .mcol:last-child{border:0}
+.el .row.m{grid-template-columns:24px minmax(0,1fr) 16px;column-gap:6px;margin:0 4px}
+.el .row.sel.idle,.el .pane.act .row.sel.idle{background:var(--sel-idle)}
+.el .peek{display:flex;flex-direction:column;align-items:center;gap:4px;padding-top:34px;font-size:12px;color:var(--ink-3)}
+.el .peek b{color:var(--ink);margin-top:8px;font-size:13px;font-weight:590}
+
+/* rows */
+.el .slines{display:grid;grid-template-columns:1fr 1fr;gap:9px 40px;margin-top:20px}
+.el .sline{display:grid;grid-template-columns:452px minmax(0,1fr);gap:16px;align-items:center}
+.el .sline .win{border-radius:9px}
+.el .sline .rows{padding:8px 0;flex:none}
+.el .row.cut{opacity:.42}
+.el .row.dim .nm,.el .row.dim .f{opacity:.55}
+.el .row.drop{background:color-mix(in srgb,var(--there) 24%,transparent)}
+.el .row.drop .nm i{color:var(--ink)}
+.el .row .nmf{grid-column:2/5;display:flex;align-items:center;color:var(--ink)}
+.el .field.inl{height:22px;flex:none;display:inline-flex;padding:0 6px;border-radius:5px;color:var(--ink);font-size:13px}
+
+/* menus */
+.el .mrow{display:flex;gap:26px;align-items:flex-start;margin-top:14px}
+.el .mfig{display:flex;flex-direction:column;gap:10px}
+.el .mi .tk{margin:0 2px}
+.el .mi .k{margin:0 0 0 3px}
+.el .mhead{display:flex;flex-direction:column;padding:6px 8px 8px}
+.el .mhead b{font-weight:590}
+.el .mhead span{font-size:12px;color:var(--ink-3)}
+
+/* the tab as a field */
+.el .tab.front:has(.tabf){flex:1;padding-left:6px}
+.el .field.tabf{height:26px;flex:1;min-width:0;background:none;box-shadow:none;color:var(--on);padding:0 4px;gap:5px}
+.el .field.tabf .g{color:var(--on)}
+.el .field.tabf .caret{background:var(--on)}
+.el .field.tabf .tok{margin:0;background:color-mix(in srgb,var(--on) 13%,transparent);color:var(--on)}
+.el .typed{position:absolute;right:12px;bottom:10px;height:24px;padding:0 9px;border-radius:7px;background:var(--raised);box-shadow:var(--pop);display:flex;align-items:center;font-weight:590}
+
+/* preview and info */
+.el .kv2{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px;font-size:12.5px;color:var(--ink)}
+.el .kv2 span:first-child{color:var(--ink-3)}
+.el .ihead{display:flex;align-items:center;gap:14px;margin-bottom:4px}
+.el .ihead span{display:flex;flex-direction:column}
+.el .ihead b,.el .pvh b{font-weight:590}
+.el .ihead i,.el .pvh i,.el .sheet .mcap i{font-style:normal;color:var(--ink-3);font-size:12px}
+.el .sheet .mcap{padding:0;height:auto;margin-top:4px;gap:6px}
+.el .perm{display:grid;grid-template-columns:minmax(0,1fr) 44px 44px 44px;gap:8px 0;align-items:center;justify-items:center;font-size:12.5px}
+.el .perm > span:nth-child(4n+1){justify-self:start}
+.el .perm > span:nth-child(-n+4){font-size:11.5px;color:var(--ink-3)}
+.el .pvh{display:flex;align-items:baseline;gap:8px}
+.el .pvh .tb{align-self:center}
+.el .pv{border-radius:8px;background:var(--well)}
+.el .pv.img{height:236px}
+.el .pv.img.old{filter:saturate(.45) brightness(.8)}
+.el .pv.txt{display:flex;flex-direction:column;padding:10px 12px;font-size:12.5px;line-height:1.7;color:var(--ink-2);min-height:150px}
+.el .pv.txt span{display:flex;gap:12px;min-height:21px}
+.el .pv.txt i{font-style:normal;color:var(--ink-4);width:14px;text-align:right;flex:none}
+.el .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.el .two .pv.img{height:150px}
+.el .two p{margin:8px 0 0}
+.el .two p b{color:var(--ink);font-weight:590}
+
+/* prompts */
+.el .sheet h3 span{color:var(--ink-3);font-weight:420}
+.el .toast .g.plainc{color:var(--ink-2)}
+.el .toast .tb{margin-left:8px}
+.el .prev{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;font-size:12px;color:var(--ink-3)}
+.el .prev span:nth-child(even){color:var(--ink)}
+
+/* folder states */
+.el .say{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:18px 16px}
+.el .say p{margin:0;font-size:13px;line-height:1.5;color:var(--ink-3);max-width:310px}
+.el .say p b{color:var(--ink);font-weight:590}
+.el .rows.stale{opacity:.4;flex:none}
+
+/* dragging */
+.el .drag{position:absolute;z-index:6;height:30px;padding:0 10px 0 6px;border-radius:8px;background:var(--raised);box-shadow:var(--pop);display:flex;align-items:center;white-space:nowrap}
+.el .drag .f + .f{margin-left:-12px}
+.el .drag b{margin-left:6px;font-weight:590}
+.el .pane.dropping{background:color-mix(in srgb,var(--there) 8%,var(--surface))}
+.el .pane.loc.dropping{background:var(--hover)}
+.el .tab.back.lit{background:color-mix(in srgb,var(--there) 55%,var(--behind));color:var(--ink)}
+.el .tab.back.lit .meta{color:var(--ink)}
+
+/* transfers */
+.el .qstat .sec .act{margin-left:auto;color:var(--ink-3)}
+.el .qstat .q .tb{margin-right:4px}
+.el .qwhy{margin:0 8px 6px 36px;font-size:12px;line-height:1.45;color:var(--ink-3)}
+
+/* settings and keys */
+.el .sheet .mi{padding-left:0}
+.el .sheet .pills{padding:0}
+.el .kcols{display:grid;grid-template-columns:repeat(3,1fr);gap:0 28px}
+.el .kl{height:28px;display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink-2)}
+.el .kl .kk{width:92px;flex:none;display:flex}
+.el .kl .k{margin-right:3px}
+
+/* anatomy */
+.el .anat{display:grid;grid-template-columns:700px minmax(0,1fr);gap:36px;margin-top:20px}
+.el .pin{position:absolute;z-index:7;min-width:16px;height:16px;padding:0 4px;border-radius:5px;background:var(--ink);color:var(--surface);font-size:10.5px;font-weight:590;display:flex;align-items:center;justify-content:center}
+.el .nlist.one{grid-template-columns:1fr;margin:0}
+.el .nlist.one .nrow{padding:7px 0}
+.el .swatches{display:flex;flex-wrap:wrap;gap:10px 18px;margin-top:18px;font-size:12px;color:var(--ink-2)}
+.el .swatches span{display:flex;align-items:center;gap:7px}
+.el .swatches i{width:18px;height:18px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--line-2)}
+.el .swatches em{font-style:normal;color:var(--ink-3)}
+
+.el .rows.one{padding:8px 0;flex:none}
+.el .rows.one .row{grid-template-columns:24px minmax(0,1fr) 52px 72px}
+.el .figs.c2w{grid-template-columns:repeat(2,892px)}
+.el .kl span:last-child{white-space:nowrap}
+
+/* the strip is also the title bar. macOS keeps its three lights at the left end of it;
+   Linux and Windows get three drawn buttons at the right end. No second bar */
+.el .lights{flex:none;display:flex;gap:8px;margin-bottom:15px;padding:0 10px 0 14px}
+.el .lights i{width:12px;height:12px;border-radius:50%;background:#FF5F57}
+.el .lights i:nth-child(2){background:#FEBC2E}
+.el .lights i:nth-child(3){background:#28C840}
+.el .shelf .lights{padding:0 10px 0 6px}
+.el .wctl{flex:none;display:flex;gap:2px;margin:0 0 7px 14px}
+.el .wb{width:28px;height:28px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:var(--ink-2)}
+.el .wb.min i{width:10px;height:1.5px;border-radius:1px;background:currentColor}
+.el .wb.max i{width:10px;height:10px;border-radius:3px;box-shadow:inset 0 0 0 1.5px currentColor}
+.el .wb:hover,.el .wb.hot{background:var(--behind);color:var(--ink)}
+.el .wb.x:hover,.el .wb.x.hot{background:var(--there);color:var(--on-there)}
+.el .sendgap{display:none}
+.el.small .sendgap{display:block;width:38px;flex:none}
+.el.small.os-win .pane .tabs{padding-right:4px}
+.el.small.os-win .send{right:104px}
+.el.small .lights{padding:0 10px 0 12px}
+.el.small .send{top:9px}
+
+/* meeting a host: the steps stay put, the key is set out in groups to be compared */
+.el .where2.going h1{max-width:540px}
+.el .where2 .steps{margin:4px 0 0}
+.el .step.next{color:var(--ink-4)}
+.el .step.done .g{color:var(--ink-3)}
+.el .where2 .trust{margin:14px 0 0 32px;max-width:560px;gap:10px}
+.el .where2 .trust p{max-width:460px}
+.el .g-none{visibility:hidden}
+.el .fpl{font-size:11.5px;color:var(--ink-3)}
+.el .fpl i{font-style:normal;margin-left:6px;color:var(--ink-4)}
+.el .where2 .fp{display:flex;flex-wrap:wrap;gap:4px 10px;padding:11px 14px;font-size:14px;font-weight:590;letter-spacing:.03em;word-break:normal}
+.el .btn .k{margin:0 -5px 0 9px;background:color-mix(in srgb,currentColor 13%,transparent);color:inherit}
+.el .where2 .trust .acts{margin-top:4px}
+
+.el.small .tabs > .sp,.el.small .tabs .qb{display:none}
+.el.small .tl{padding-right:16px}
+.el.small .tl + .ib{margin-left:0}
+
+.el.small .tab.back .meta{display:none}
+.el.small .tab.back{padding:0 8px 7px}
+.el.small .tab.front + .tab.back{padding-left:12px}
+
+.el.small .tab.back.run .lbl{color:var(--accent)}

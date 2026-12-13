@@ -1,0 +1,413 @@
+/* Elsewhere, round three. One flat window. Rules only where two regions meet. */
+sc-if,sc-for{display:contents}
+.el{
+  --side:#F7F7F8;--surface:#FFFFFF;--raised:#FFFFFF;
+  --line:#EAEAEC;--line-2:#D9D9DD;
+  --hover:#F2F2F4;--pill:#E9E9EC;--well:#F2F2F4;
+  --ink:#1B1B1E;--ink-2:#55565C;--ink-3:#6C6D74;--ink-4:#A8A9AF;
+  --accent:#2F54EB;--accent-fill:#2F54EB;--on-accent:#FFFFFF;
+  --sel:#E7ECFF;--sel-idle:#EFEFF1;--track:#DFDFE3;
+  --ok:#18794E;--danger:#CE2C31;
+  --pop:0 0 0 1px rgba(20,20,28,.09),0 12px 32px rgba(20,20,28,.14),0 2px 6px rgba(20,20,28,.06);
+  box-sizing:border-box;position:relative;display:flex;overflow:hidden;
+  background:var(--surface);color:var(--ink);
+  font:420 13px/1 Inter,"Segoe UI",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+.el.dark{
+  --side:#161617;--surface:#1B1B1D;--raised:#252527;
+  --line:#28282B;--line-2:#3A3A3E;
+  --hover:#242426;--pill:#2A2A2D;--well:#242426;
+  --ink:#EDEDEF;--ink-2:#ADADB3;--ink-3:#8D8E95;--ink-4:#5B5C62;
+  --accent:#8DA4FF;--accent-fill:#4A68F2;--on-accent:#FFFFFF;
+  --sel:#252E58;--sel-idle:#2A2A2D;--track:#3A3A3E;
+  --ok:#4CC38A;--danger:#FF7B72;
+  --pop:0 0 0 1px rgba(255,255,255,.09),0 14px 36px rgba(0,0,0,.55);
+}
+.el *{box-sizing:border-box}
+.el button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:default;text-align:left}
+.el b{font-weight:590}
+.el .sp{flex:1}
+
+/* glyphs: line glyphs take the text colour, objects keep their own */
+.el .g,.el .f{display:block;width:24px;height:24px;flex:none}
+.el .g{background:currentColor}
+.el .g-sidebar{--p:0 0}.el .g-files{--p:-24px 0}.el .g-transfers{--p:-48px 0}.el .g-home{--p:-72px 0}.el .g-desktop{--p:-96px 0}.el .g-downloads{--p:-120px 0}.el .g-documents{--p:-144px 0}.el .g-pictures{--p:-168px 0}.el .g-drive{--p:-192px 0}.el .g-host{--p:-216px 0}.el .g-plus{--p:-240px 0}.el .g-sliders{--p:-264px 0}
+.el .g-updown{--p:0 -24px}.el .g-down{--p:-24px -24px}.el .g-left{--p:-48px -24px}.el .g-right{--p:-72px -24px}.el .g-up{--p:-96px -24px}.el .g-refresh{--p:-120px -24px}.el .g-search{--p:-144px -24px}.el .g-newfolder{--p:-168px -24px}.el .g-more{--p:-192px -24px}.el .g-close{--p:-216px -24px}.el .g-check{--p:-240px -24px}.el .g-send{--p:-264px -24px}
+.el .g-fetch{--p:0 -48px}.el .g-swap{--p:-24px -48px}.el .g-laptop{--p:-48px -48px}.el .g-open{--p:-72px -48px}.el .g-warning{--p:-96px -48px}.el .g-sortup{--p:-120px -48px}.el .g-sortdown{--p:-144px -48px}.el .g-eye{--p:-192px -48px}.el .g-copy{--p:-216px -48px}.el .g-rename{--p:-240px -48px}.el .g-trash{--p:-264px -48px}
+.el .g-clock{--p:-168px -72px}.el .g-clipboard{--p:-192px -72px}.el .g-bookmark{--p:-216px -72px}
+.el .g-goto{--p:0 -72px}.el .g-eject{--p:-24px -72px}.el .g-empty{--p:-96px -72px}
+.el .f-folder{--p:0 -96px}.el .f-file{--p:-24px -96px}.el .f-text{--p:-48px -96px}.el .f-code{--p:-72px -96px}.el .f-pdf{--p:-96px -96px}.el .f-image{--p:-120px -96px}.el .f-video{--p:-144px -96px}.el .f-audio{--p:-168px -96px}.el .f-archive{--p:-192px -96px}.el .f-sheet{--p:-216px -96px}.el .f-link{--p:-240px -96px}
+
+/* sidebar: its own tone, one rule down its edge */
+.el .side{width:208px;flex:none;display:flex;flex-direction:column;padding:0 8px 8px;background:var(--side);border-right:1px solid var(--line)}
+.el .shead{height:44px;flex:none;display:flex;align-items:center;gap:2px}
+.el .tab{height:28px;display:flex;align-items:center;gap:6px;padding:0 10px;border-radius:14px;color:var(--ink-2)}
+.el .tab.on{background:var(--pill);color:var(--ink);font-weight:590}
+.el .count{min-width:17px;height:17px;padding:0 5px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;background:var(--accent-fill);color:var(--on-accent);font-size:11px;font-weight:590;font-variant-numeric:tabular-nums}
+.el .sec{height:28px;flex:none;display:flex;align-items:flex-end;padding:0 8px 7px;font-size:11.5px;color:var(--ink-3)}
+.el .sec.next{margin-top:10px}
+.el .it{height:28px;flex:none;width:100%;display:flex;align-items:center;gap:6px;padding:0 4px 0 6px;border-radius:7px;color:var(--ink-2)}
+.el .it .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.el .it.cur{background:var(--pill)}
+.el .it.cur .lbl{font-weight:590}
+.el .it.on .g:first-child{color:var(--accent)}
+.el .it.quiet .lbl{color:var(--ink-3)}
+.el .it .aux{color:var(--ink-3)}
+.el .it .meta{font-size:11.5px;color:var(--ink-3);padding-right:6px;font-variant-numeric:tabular-nums}
+
+/* panes: flat, one rule between them, one under the captions */
+.el .pane{flex:1 1 0;min-width:0;display:flex;flex-direction:column;position:relative}
+.el .pane + .pane{border-left:1px solid var(--line)}
+.el .ptb{height:44px;flex:none;display:flex;align-items:center;gap:2px;padding:0 8px}
+.el .pane.l .ptb{padding-right:24px}
+.el .pane.r .ptb{padding-left:24px}
+.el .ib{width:28px;height:28px;border-radius:7px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--ink-2)}
+.el .ib.off{color:var(--ink-4)}
+.el .ib.hot{background:var(--hover);color:var(--ink)}
+.el .chip{height:28px;flex:none;display:inline-flex;align-items:center;gap:4px;margin-left:4px;padding:0 4px 0 6px;border-radius:14px;background:var(--well);font-weight:590;white-space:nowrap}
+.el .chip .g:last-child{color:var(--ink-3);margin-left:-4px}
+.el .chip.remote{background:var(--sel)}
+.el .chip.remote .g:first-child{color:var(--accent)}
+.el .crumbs{flex:1;min-width:0;display:flex;align-items:center;white-space:nowrap;overflow:hidden;padding-left:10px;color:var(--ink-2)}
+.el .crumbs .s{color:var(--ink-4);margin:0 7px}
+.el .crumbs b{color:var(--ink)}
+.el .pane:not(.act) .crumbs b{color:var(--ink-2)}
+
+.el .cols,.el .row{display:grid;grid-template-columns:24px minmax(0,1fr) 64px 96px;column-gap:8px;align-items:center}
+.el .cols{height:26px;flex:none;padding:0 14px 2px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--ink-3);white-space:nowrap}
+.el .cols .n{grid-column:1/3;display:flex;align-items:center;padding-left:2px}
+.el .cols .n .g{margin:0 -4px;color:var(--ink-3)}
+.el .cols .n .tally{margin-left:auto}
+.el .cols .n .tally.live{color:var(--accent)}
+.el .cols .r{text-align:right}
+.el .rows{flex:1;min-height:0;overflow:hidden;padding:4px 0}
+.el .row{height:28px;margin:0 6px;padding:0 8px 0 4px;border-radius:7px}
+.el .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.el .row .nm i{font-style:normal;color:var(--ink-3)}
+.el .row .sz,.el .row .dt{font-size:12px;color:var(--ink-3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.el .row .sz{text-align:right}
+.el .row.sel{background:var(--sel-idle)}
+.el .pane.act .row.sel{background:var(--sel)}
+.el .row.sel + .row.sel{border-top-left-radius:0;border-top-right-radius:0}
+.el .row.sel:has(+ .row.sel){border-bottom-left-radius:0;border-bottom-right-radius:0}
+.el .row.hov{background:var(--hover)}
+
+/* a copy in flight is a row in the folder it is landing in */
+.el .row.ghost .f{opacity:.5}
+.el .row.ghost .nm{color:var(--ink-3)}
+.el .row.ghost .dt{color:var(--accent)}
+.el .mini{display:flex;align-items:center;justify-content:flex-end;gap:7px;font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums}
+.el .pb{height:3px;border-radius:2px;background:var(--track);overflow:hidden}
+.el .pb span{display:block;height:100%;border-radius:2px;background:var(--accent-fill)}
+.el .mini .pb{width:26px}
+
+/* the one control between the panes: it sits on the rule, nothing is cut around it */
+.el .send{position:absolute;top:8px;width:28px;height:28px;margin-left:-14px;border-radius:14px;z-index:2;display:flex;align-items:center;justify-content:center;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-2);color:var(--ink-3)}
+.el .send.armed{background:var(--accent-fill);box-shadow:none;color:var(--on-accent)}
+.el .send.inline{position:static;margin:0 0 0 4px;flex:none}
+
+/* transfers: the sidebar becomes the queue, on the same 28 grid */
+.el .q{height:28px;flex:none;display:flex;align-items:center;gap:6px;padding:0 4px 0 6px;border-radius:7px}
+.el .q .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.el .q .st{font-size:11.5px;color:var(--ink-3);font-variant-numeric:tabular-nums;padding-right:6px;white-space:nowrap}
+.el .q .st.live{color:var(--accent)}
+.el .q .g{color:var(--ink-3)}
+.el .q .g.ok{color:var(--ok)}
+.el .q .g.bad{color:var(--danger)}
+.el .q.wait .lbl{color:var(--ink-2)}
+.el .q.run{background:var(--pill);position:relative}
+.el .q.run::after{content:"";position:absolute;left:36px;right:10px;bottom:2px;height:2px;border-radius:1px;background:linear-gradient(to right,var(--accent-fill) var(--at),var(--track) var(--at))}
+.el .sec .act{margin-left:auto;color:var(--ink-2)}
+
+/* fields and buttons */
+.el .field{height:28px;flex:1;min-width:0;display:flex;align-items:center;gap:2px;padding:0 10px 0 4px;border-radius:7px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-2);color:var(--ink-3);white-space:nowrap;overflow:hidden}
+.el .field.plain{padding-left:10px}
+.el .field.focus{box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink)}
+.el .field .g{color:var(--ink-3)}
+.el .caret{width:1.5px;height:15px;flex:none;background:var(--accent);margin-left:1px}
+.el .btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0 12px;border-radius:7px;background:var(--ink);color:var(--surface);font-weight:590;white-space:nowrap}
+.el .btn.quiet{background:none;box-shadow:inset 0 0 0 1px var(--line-2);color:var(--ink)}
+.el .btn.bad{background:var(--danger);color:#fff}
+.el.dark .btn.bad{color:#1B1B1D}
+
+/* hosts in the far pane before a connection */
+.el .hosts .cols,.el .hosts .row{grid-template-columns:24px minmax(0,.8fr) minmax(0,1.2fr) 24px}
+.el .hosts .row .g{color:var(--ink-2)}
+.el .hosts .row .ad{color:var(--ink-3);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.el .hosts .row .go{color:var(--ink-3)}
+.el .group{height:30px;display:flex;align-items:flex-end;padding:0 16px 7px;font-size:11.5px;color:var(--ink-3)}
+
+/* one pane at a time in a narrow window */
+.el.small{flex-direction:column}
+.el .strip{height:44px;flex:none;display:flex;align-items:center;gap:2px;padding:0 8px;background:var(--side);border-bottom:1px solid var(--line)}
+.el .strip .tab{padding:0 12px 0 6px}
+.el.small .cols,.el.small .row{grid-template-columns:24px minmax(0,1fr) 64px}
+
+/* menus, popovers and dialogs: one lifted surface, groups set apart by air */
+.el.parts{gap:32px;padding:32px;background:var(--side);align-items:flex-start}
+.el.parts .col{display:flex;flex-direction:column;gap:12px}
+.el.parts .col > *{flex:none}
+.el.parts .lab{font-size:11.5px;color:var(--ink-3)}
+.el .menu{width:232px;padding:5px;border-radius:10px;background:var(--raised);box-shadow:var(--pop);display:flex;flex-direction:column}
+.el .mi{height:28px;display:flex;align-items:center;gap:6px;padding:0 8px 0 4px;border-radius:6px;white-space:nowrap}
+.el .mi .g{color:var(--ink-2)}
+.el .mi .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.el .mi kbd,.el .mi .hint{font:inherit;font-size:12px;color:var(--ink-3)}
+.el .mi.hot{background:var(--hover)}
+.el .mi.send-it,.el .mi.send-it .g{color:var(--accent)}
+.el .mi.bad,.el .mi.bad .g{color:var(--danger)}
+.el .mgap{height:6px;flex:none}
+.el .mcap{height:24px;display:flex;align-items:center;padding:0 8px;font-size:11.5px;color:var(--ink-3)}
+.el .menu .field{flex:none;margin:1px 1px 5px;box-shadow:none;background:var(--well)}
+.el .sheet{width:340px;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:12px;background:var(--raised);box-shadow:var(--pop)}
+.el .sheet h3{margin:0;font-size:13.5px;font-weight:590;line-height:1.3}
+.el .sheet p{margin:0;font-size:12.5px;line-height:1.5;color:var(--ink-2)}
+.el .sheet .field{flex:none}
+.el .sheet .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
+.el .toast{height:36px;display:inline-flex;align-items:center;gap:6px;padding:0 6px 0 8px;border-radius:10px;background:var(--raised);box-shadow:var(--pop);white-space:nowrap}
+.el .toast > .g{color:var(--danger)}
+.el .toast .ib{width:24px;height:24px}
+.el .seg3{height:28px;display:flex;padding:2px;border-radius:7px;background:var(--well);margin:0 1px}
+.el .seg3 span{flex:1;display:flex;align-items:center;justify-content:center;border-radius:5px;font-size:12px;color:var(--ink-2)}
+.el .seg3 .on{background:var(--raised);color:var(--ink);font-weight:590;box-shadow:0 0 0 1px var(--line-2)}
+.el .glyphs{display:grid;grid-template-columns:repeat(12,24px);gap:10px 14px;color:var(--ink-2)}
+
+/* before a connection there is no file manager, only the question of where to go */
+.el.hello{flex-direction:column;align-items:center}
+.el .brand{position:absolute;left:14px;top:0;height:44px;display:flex;align-items:center;gap:9px;font-weight:590}
+.el .corner{position:absolute;right:8px;top:8px;display:flex;gap:2px}
+.el .where{width:560px;flex:none;display:flex;flex-direction:column;margin-top:92px}
+.el .where h1{margin:0 0 16px 6px;font-size:22px;font-weight:590;letter-spacing:-.012em;line-height:1.2}
+.el .ask{height:44px;flex:none;display:flex;align-items:center;gap:6px;padding:0 8px 0 10px;border-radius:11px;box-shadow:inset 0 0 0 1px var(--line-2);font-size:15px;color:var(--ink-3);white-space:nowrap}
+.el .ask.focus{box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink)}
+.el .ask .g{color:var(--ink-3)}
+.el .ask .caret{height:18px}
+.el .ask .btn{margin-left:auto}
+.el .hsec{height:34px;flex:none;display:flex;align-items:flex-end;padding:0 10px 8px;font-size:11.5px;color:var(--ink-3)}
+.el .hsec .act{margin-left:auto;color:var(--ink-2)}
+.el .hsec .busy{margin-left:auto;color:var(--accent)}
+.el .h{height:32px;flex:none;display:flex;align-items:center;gap:6px;padding:0 10px 0 6px;border-radius:8px;white-space:nowrap}
+.el .h .g{color:var(--ink-2)}
+.el .h .nm{width:136px;flex:none;overflow:hidden;text-overflow:ellipsis}
+.el .h .ad{flex:1;min-width:0;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis}
+.el .h .meta{font-size:12px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.el .h.hot{background:var(--hover)}
+.el .h.hot .nm{font-weight:590}
+.el .h.hot .meta{color:var(--ink)}
+.el .h.away .g{color:var(--ink-4)}
+.el .h.away .nm{color:var(--ink-3)}
+.el .note{margin:14px 10px 0;font-size:12.5px;line-height:1.55;color:var(--ink-3)}
+.el .foot{position:absolute;left:0;right:0;bottom:0;height:40px;display:flex;align-items:center;justify-content:center;gap:20px;font-size:11.5px;color:var(--ink-3)}
+.el .k{font:inherit;font-size:11px;min-width:18px;height:18px;padding:0 5px;margin-right:6px;border-radius:5px;background:var(--well);color:var(--ink-2);display:inline-flex;align-items:center;justify-content:center}
+.el .foot span{display:inline-flex;align-items:center}
+
+/* getting in: each step said in words, the question asked where you are looking */
+.el .steps{display:flex;flex-direction:column;margin:10px 0 0}
+.el .step{height:28px;display:flex;align-items:center;gap:6px;padding:0 6px;color:var(--ink-3)}
+.el .step .g{color:var(--ink-3)}
+.el .step.now{color:var(--ink);font-weight:590}
+.el .step.now .g{color:var(--accent)}
+.el .trust{margin:8px 0 0 36px;display:flex;flex-direction:column;gap:10px}
+.el .trust p{margin:0;font-size:12.5px;line-height:1.55;color:var(--ink-2)}
+.el .fp{padding:9px 12px;border-radius:8px;background:var(--well);font-size:12.5px;line-height:1.5;color:var(--ink);word-break:break-all;font-variant-numeric:tabular-nums}
+.el .trust .acts{display:flex;gap:8px;margin-top:2px}
+
+/* an agent works through your connection, inside what you allowed */
+.el .kv{display:grid;grid-template-columns:64px minmax(0,1fr);align-items:center;gap:8px;font-size:12.5px;color:var(--ink-2)}
+.el .kv .seg3{margin:0}
+.el .chk{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-2)}
+.el .chk i{width:16px;height:16px;flex:none;border-radius:5px;background:var(--ink);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.el .chk i .g{color:var(--surface);transform:scale(.7)}
+.el .sidecut{width:232px;display:flex;flex-direction:column;padding:6px 8px 10px;border-radius:12px;background:var(--side);box-shadow:inset 0 0 0 1px var(--line)}
+.el .q .btn{height:22px;padding:0 8px;font-size:12px;border-radius:6px}
+.el .delta{font-size:12px;color:var(--ink-3);font-variant-numeric:tabular-nums;padding-right:4px}
+
+/* Ember: the palette, shapes and one texture taken from the site, on the product's own flat layout.
+   No decorative ground, no display type, no glows. Red is for what is chosen or moving. */
+.el.ember{
+  --side:#131112;--surface:#181617;--raised:#221F20;
+  --line:#242122;--line-2:#383435;
+  --hover:#1F1C1D;--pill:#2B2728;--well:#1F1C1D;
+  --ink:#E9E5E3;--ink-2:#B5AFAD;--ink-3:#8F8987;--ink-4:#5D5857;
+  --accent:#FF8F80;--accent-fill:#EB5560;--on-accent:#1A0C0D;
+  --sel:#352527;--sel-idle:#272324;--track:#383435;
+  --ok:#B5AFAD;--danger:#FF7168;
+  --pop:0 0 0 1px rgba(255,255,255,.07),0 14px 36px rgba(0,0,0,.5);
+}
+.el.ember.light{
+  --side:#F7F5F4;--surface:#FFFFFF;--raised:#FFFFFF;
+  --line:#ECE8E6;--line-2:#DDD7D5;
+  --hover:#F4F1F0;--pill:#EBE6E4;--well:#F4F1F0;
+  --ink:#1F1B1A;--ink-2:#5A5452;--ink-3:#756E6C;--ink-4:#ADA6A4;
+  --accent:#CF3B47;--accent-fill:#DC4450;--on-accent:#FFFFFF;
+  --sel:#FBE8E5;--sel-idle:#F1EDEB;--track:#E2DCDA;
+  --ok:#5A5452;--danger:#C62A36;
+  --pop:0 0 0 1px rgba(30,20,18,.09),0 12px 32px rgba(30,20,18,.13);
+}
+/* Shape: rounded rectangles, as on the site. No capsules. */
+.el.ember .tab,.el.ember .chip,.el.ember .pills span{border-radius:8px}
+.el.ember .count{border-radius:6px;background:var(--accent-fill);color:var(--on-accent)}
+.el.ember .send.armed{background:linear-gradient(160deg,#FF9C8C,#EB5560);color:#1A0C0D}
+.el.ember.light .send.armed{background:var(--accent-fill);color:#fff}
+.el.ember .btn{background:var(--ink);color:var(--surface)}
+.el.ember .btn.quiet{background:none;color:var(--ink)}
+.el.ember .btn.bad{background:var(--danger);color:var(--surface)}
+/* Red is for what is moving or about to move. Counts and menu verbs stay in ink. */
+.el.ember .cols .n .tally.live{color:var(--ink-2)}
+.el.ember .mi.send-it,.el.ember .mi.send-it .g{color:var(--ink)}
+.el.ember .mi.send-it{font-weight:590}
+.el.ember .it .aux .g{color:var(--ink-2)}
+/* Shortcuts are keycaps, the one piece of the site's chrome that belongs in an app. */
+.el.ember .mi kbd,.el.ember .k{font:inherit;font-size:11px;height:18px;min-width:18px;padding:0 5px;border-radius:5px;background:var(--pill);color:var(--ink-2);display:inline-flex;align-items:center;justify-content:center}
+.el.ember .mi kbd + kbd{margin-left:-2px}
+/* Headings say the thing, then qualify it in a quieter tone. */
+.el.ember .sheet h3 span,.el.ember .where h1 span{color:var(--ink-3);font-weight:420}
+.el.ember .where h1{letter-spacing:-.03em}
+/* Texture: halftone appears only where something is moving, and once on the empty first page. */
+.el.ember.light .halftone{opacity:.35}
+.el.ember .q.run::after{height:3px;bottom:3px;border-radius:0;background:linear-gradient(var(--accent-fill),var(--accent-fill)) 0 0/var(--at) 100% no-repeat,radial-gradient(circle at 1.5px 1.5px,var(--ink-4) 1.1px,transparent 1.5px) 0 0/5px 3px}
+.el .pills{display:flex;gap:2px;padding:0 6px 4px}
+.el .pills span{height:24px;padding:0 10px;display:flex;align-items:center;border-radius:12px;font-size:12px;color:var(--ink-2)}
+.el .pills .on{background:var(--pill);color:var(--ink);font-weight:590}
+.el.ember .halftone{position:absolute;right:0;bottom:0;width:340px;height:250px;pointer-events:none;background:radial-gradient(var(--accent-fill) 1.2px,transparent 1.6px) 0 0/7px 7px;-webkit-mask-image:radial-gradient(ellipse at 100% 100%,#000 0%,transparent 70%);mask-image:radial-gradient(ellipse at 100% 100%,#000 0%,transparent 70%);opacity:.5}
+/* foundations sheet */
+.el.ember.found{flex-direction:column;gap:26px;padding:32px;background:var(--surface)}
+.el .frow{display:flex;gap:32px;align-items:flex-start}
+.el .fcol{display:flex;flex-direction:column;gap:10px}
+.el .flab{font-size:11.5px;color:var(--ink-3)}
+.el .sws{display:flex;gap:8px}
+.el .sw{width:64px;display:flex;flex-direction:column;gap:6px;font-size:11px;color:var(--ink-3)}
+.el .sw i{display:block;height:40px;border-radius:8px;box-shadow:inset 0 0 0 1px rgba(128,128,128,.25)}
+
+/* review round */
+/* small filled buttons that live inside a row or a band; fills, never borders */
+.el .tb{height:22px;flex:none;padding:0 8px;border-radius:6px;display:inline-flex;align-items:center;font-size:12px;font-weight:590;color:var(--ink);background:var(--pill);white-space:nowrap}
+.el .tb.go{background:var(--ink);color:var(--surface)}
+.el .tb.plain{background:none;color:var(--ink-2);font-weight:420}
+/* a tick box always shows its state */
+.el .tk{width:16px;height:16px;flex:none;border-radius:5px;box-shadow:inset 0 0 0 1.5px var(--line-2);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.el .tk.on{background:var(--ink);box-shadow:none}
+.el .tk .g{display:none}
+.el .tk.on .g{display:block;color:var(--surface);transform:scale(.7)}
+.el .mi .tk{margin:0 4px}
+/* a band speaks for one pane, under its captions */
+.el .band{height:34px;flex:none;display:flex;align-items:center;gap:6px;padding:0 10px 0 16px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden}
+.el .band b{color:var(--ink)}
+.el .band .tk{margin-right:6px}
+/* a file that needs an answer is answered on its own row */
+.el .row.held{display:flex;gap:8px;background:var(--sel-idle)}
+.el .row.held .nm{flex:1;min-width:0}
+.el .row.held .ans{display:flex;gap:4px;flex:none}
+.el .row.held .wait{font-size:12px;color:var(--ink-3);flex:none}
+.el .row.failed .nm i{color:var(--danger)}
+/* the pair control sits on the rule, one row below the send arrow */
+.el .pairb{position:absolute;top:47px;width:20px;height:20px;margin-left:-10px;border-radius:6px;z-index:2;display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--surface);color:var(--ink-3)}
+.el .pairb .g{transform:scale(.8);flex:none}
+.el .pairb.on{color:var(--accent)}
+.el .send .g{transition:transform .18s}
+.el .send.back .g{transform:rotate(180deg)}
+/* comparing: both panes list the same names on the same lines */
+.el.cmp .cols,.el.cmp .row{grid-template-columns:16px 24px minmax(0,1fr) 64px 96px}
+.el.cmp .cols .n{grid-column:1/4}
+.el.cmp .row.same > *{opacity:.42}
+.el.cmp .row .nm i{color:var(--ink-3)}
+.el.cmp .band{padding-left:10px}
+/* menus: a head that is information, not a row */
+.el .mhead{padding:8px 8px 9px;display:flex;flex-direction:column;gap:6px;font-size:11.5px;color:var(--ink-3)}
+.el .mhead b{font-size:13px;color:var(--ink)}
+.el .it kbd{font:inherit;font-size:11px;color:var(--ink-3);padding-right:6px}
+.el .side .sp{flex:1}
+.el .q .st.bad{color:var(--danger)}
+/* connecting went wrong: one sentence, the raw line on request */
+.el .oops{display:flex;align-items:center;gap:6px;padding:10px 4px 0 6px;font-size:13px;color:var(--ink-2);white-space:nowrap}
+.el .oops > .g{color:var(--danger)}
+.el .oops b{color:var(--ink)}
+.el .oops .sp{flex:1}
+.el .raw{margin:6px 0 0 36px;font-size:12px;line-height:1.5;color:var(--ink-3)}
+.el .tok{height:20px;padding:0 6px;margin-right:6px;border-radius:5px;background:var(--pill);color:var(--ink-2);display:inline-flex;align-items:center;font-size:12px;flex:none}
+/* board furniture */
+.el.sheetb{flex-direction:column;padding:32px;gap:0;background:var(--surface)}
+.el .lead{display:flex;align-items:baseline;gap:10px;margin:0 0 6px;font-size:22px;font-weight:590;letter-spacing:-.03em}
+.el .lead span{color:var(--ink-3);font-weight:420}
+.el .rules{display:flex;flex-wrap:wrap;gap:6px 6px;margin:12px 0 22px;font-size:12px;color:var(--ink-2)}
+.el .rules span{height:24px;padding:0 9px;border-radius:7px;background:var(--pill);display:inline-flex;align-items:center;gap:6px}
+.el .rules span b{color:var(--ink)}
+.el .mgrid{display:grid;grid-template-columns:1fr 1fr;column-gap:40px}
+.el .mcell{display:grid;grid-template-columns:320px minmax(0,1fr);gap:22px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.el .mcell h4{margin:0 0 6px;font-size:13.5px;font-weight:590}
+.el .mcell p{margin:0;font-size:12.5px;line-height:1.5;color:var(--ink-2)}
+.el .mcell p.t{margin-top:7px;font-size:12px;color:var(--ink-3)}
+.el .stage{height:124px;border-radius:10px;background:var(--side);position:relative;overflow:hidden;padding:0 8px;display:flex;flex-direction:column;justify-content:center}
+.el .stage.rowwise{flex-direction:row;align-items:center;justify-content:flex-start;gap:10px}
+.el .stage .row{margin:0;grid-template-columns:24px minmax(0,1fr) 84px}
+.el .stage .list{flex:1;min-width:0}
+.el .stage .band{height:30px;padding:0 4px 0 8px;border:0;font-size:12px}
+.el .stage .send{position:static;margin:0;flex:none}
+.el .nlist{display:grid;grid-template-columns:1fr 1fr;column-gap:40px;margin-top:10px}
+.el .nrow{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;padding:11px 0;border-top:1px solid var(--line);font-size:12.5px;line-height:1.5;color:var(--ink-2)}
+.el .nrow > span:first-child{color:var(--ink-3);font-variant-numeric:tabular-nums}
+.el .nrow b{color:var(--ink)}
+.el .nrow i{font-style:normal;color:var(--ink-3)}
+
+/* motion loops. Six seconds each; the loops add holds, the notes give the real timings. */
+.el .drift{background:radial-gradient(circle at 1.5px 1.5px,var(--ink-4) 1.1px,transparent 1.5px) 0 0/5px 3px;animation:m-drift .6s linear infinite}
+.el.ember .q.run::after{animation:m-drift2 .6s linear infinite}
+@keyframes m-drift{to{background-position:5px 0}}
+@keyframes m-drift2{to{background-position:0 0,5px 0}}
+.el .m-open{overflow:hidden;animation:m-open 6s infinite}
+@keyframes m-open{0%,9%{height:0;opacity:0;animation-timing-function:cubic-bezier(.22,1,.36,1)}12%,94%{height:28px;opacity:1}97%,100%{height:0;opacity:0}}
+.el .m-nudge{animation:m-nudge 6s infinite}
+@keyframes m-nudge{0%,7%{transform:none}8.2%{transform:translateX(3px)}10%,100%{transform:none}}
+.el .m-fill{animation:m-fill 6s infinite linear}
+@keyframes m-fill{0%,12%{width:0}68%,100%{width:100%}}
+.el .m-settle{animation:m-settle 6s infinite}
+@keyframes m-settle{0%,70%{opacity:.5}74%,100%{opacity:1}}
+.el .m-track{animation:m-track 6s infinite}
+@keyframes m-track{0%,70%{opacity:1}73%,100%{opacity:0}}
+.el .m-done{animation:m-done 6s infinite}
+@keyframes m-done{0%,72%{opacity:0}75%,100%{opacity:1}}
+.el .m-band{overflow:hidden;animation:m-band 6s infinite}
+@keyframes m-band{0%,44%{height:30px;opacity:1}47%,88%{height:0;opacity:0}91%,100%{height:30px;opacity:1}}
+.el .m-held{animation:m-held 6s infinite}
+@keyframes m-held{0%,44%{background:var(--sel-idle)}47%,88%{background:transparent}91%,100%{background:var(--sel-idle)}}
+.el .m-ans{animation:m-ans 6s infinite}
+@keyframes m-ans{0%,44%{opacity:1;transform:none}46%,91%{opacity:0;transform:none}91.01%{opacity:0;transform:translateX(8px);animation-timing-function:cubic-bezier(.22,1,.36,1)}94%,100%{opacity:1;transform:none}}
+.el .m-press{animation:m-press 6s infinite}
+@keyframes m-press{0%,40%{background:var(--pill);color:var(--ink)}41%,46%{background:var(--ink);color:var(--surface)}47%,100%{background:var(--pill);color:var(--ink)}}
+.el .m-fade{animation:m-fade 6s infinite}
+@keyframes m-fade{0%,45%{opacity:1}47%,84%{opacity:0}87%,100%{opacity:1}}
+.el .m-unfade{animation:m-unfade 6s infinite}
+@keyframes m-unfade{0%,45%{opacity:0}48%,84%{opacity:1}86%,100%{opacity:0}}
+.el .m-y{animation:m-y 6s infinite cubic-bezier(.65,0,.35,1)}
+@keyframes m-y{0%,45%{transform:translateY(28px)}49%,80%{transform:none}84%,100%{transform:translateY(28px)}}
+.el .m-dim{animation:m-dim 6s infinite}
+@keyframes m-dim{0%,45%{opacity:.42}48%,84%{opacity:1}87%,100%{opacity:.42}}
+.el .m-turn{animation:m-turn 6s infinite cubic-bezier(.65,0,.35,1)}
+@keyframes m-turn{0%,40%{transform:none}43%,90%{transform:rotate(180deg)}93%,100%{transform:none}}
+.el .m-ink-a{animation:m-ink-a 6s infinite}
+@keyframes m-ink-a{0%,40%{color:var(--ink)}42%,90%{color:var(--ink-3)}92%,100%{color:var(--ink)}}
+.el .m-ink-b{animation:m-ink-b 6s infinite}
+@keyframes m-ink-b{0%,40%{color:var(--ink-3)}42%,90%{color:var(--ink)}92%,100%{color:var(--ink-3)}}
+.el .m-chip{position:relative;overflow:hidden;animation:m-chip 6s infinite}
+.el .m-chip > *{position:relative}
+.el .m-chip::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 2.5px 2.5px,var(--accent-fill) 1.1px,transparent 1.5px) 0 0/5px 5px;animation:m-drift .6s linear infinite,m-dots 6s infinite}
+@keyframes m-chip{0%,55%{background:var(--well)}58%,92%{background:var(--sel)}95%,100%{background:var(--well)}}
+@keyframes m-dots{0%,55%{opacity:.5}58%,92%{opacity:0}95%,100%{opacity:.5}}
+.el .m-wait{animation:m-wait 6s infinite}
+@keyframes m-wait{0%,55%{opacity:1}57%,93%{opacity:0}95%,100%{opacity:1}}
+.el .m-there{animation:m-there 6s infinite}
+@keyframes m-there{0%,56%{opacity:0}59%,92%{opacity:1}94%,100%{opacity:0}}
+.el .m-pop{transform-origin:100% 0;animation:m-pop 6s infinite}
+@keyframes m-pop{0%,50%{opacity:1;transform:none}51.5%,80%{opacity:0;transform:scale(.96);animation-timing-function:cubic-bezier(.22,1,.36,1)}82%,100%{opacity:1;transform:none}}
+.el .m-hot{animation:m-hot 6s infinite}
+@keyframes m-hot{0%,50%{background:var(--hover)}52%,80%{background:transparent}82%,100%{background:var(--hover)}}
+.el .m-grow{animation:m-grow 6s infinite cubic-bezier(.65,0,.35,1)}
+@keyframes m-grow{0%,45%{width:100%;opacity:1}48.5%{width:28px;opacity:1}49%,84.5%{width:28px;opacity:0}85%{width:28px;opacity:1}88.5%,100%{width:100%;opacity:1}}
+.el .m-shut{overflow:hidden;animation:m-shut 6s infinite}
+@keyframes m-shut{0%,45%{height:0;opacity:0}48%,85%{height:28px;opacity:1}88%,100%{height:0;opacity:0}}
+.el .m-tick{animation:m-tick 6s infinite}
+@keyframes m-tick{0%,45%{background:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}47%,88%{background:transparent;box-shadow:inset 0 0 0 1.5px var(--line-2)}90%,100%{background:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}}
+.el .m-draw{animation:m-draw 6s infinite}
+@keyframes m-draw{0%,45%{clip-path:inset(0)}46%,90%{clip-path:inset(0 100% 0 0)}92%,100%{clip-path:inset(0)}}
+@media (prefers-reduced-motion:reduce){.el [class*="m-"],.el .drift,.el .m-chip::before{animation:none}}

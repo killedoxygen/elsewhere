@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Elsewhere, how the multiplexer works</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./elsewhere.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.el .g{-webkit-mask:url(/_blob/5f8fdddda4db30651b9b9587418abe06) var(--p)/288px 120px no-repeat;mask:url(/_blob/5f8fdddda4db30651b9b9587418abe06) var(--p)/288px 120px no-repeat}
+.el .f{background:url(/_blob/5f8fdddda4db30651b9b9587418abe06) var(--p)/288px 120px no-repeat}
+</style>
+</helmet>
+<div class="el sheetb ember" style="width: 1240px; height: 680px">
+<div class="lead">How it works <span>Two folders fill the window, and any number more stand behind them.</span></div>
+<div class="nlist">
+<div class="nrow"><span>1</span><span><b>Two folders, standing side by side.</b> The window is the picture from the landing page put to work: this computer keeps the bone folder and elsewhere keeps the red one. They fill the window edge to edge, with no cards and no bar along the bottom.</span></div>
+<div class="nrow"><span>2</span><span><b>The tab says where the folder is.</b> The host and the path are written on the tab of the folder in front, and every part of the path is a door. That one 44 pixel row is the whole toolbar and the title bar too: macOS keeps its three lights at its left end, Linux and Windows get three drawn buttons at its right end. <i>Board: The window</i></span></div>
+<div class="nrow"><span>3</span><span><b>More folders stand behind.</b> Each side holds as many folders as you open. The ones behind show their tabs, neutral for this computer and red for elsewhere, and one click or its number brings a folder to the front of its side. Either side takes either kind, so server to server works the same way. <i>Board: Five folders open</i></span></div>
+<div class="nrow"><span>4</span><span><b>Pick the files, then pick where they go.</b> Bringing another folder forward on the far side keeps your selection. The far folder's header says how many would arrive and how many it already has, and those rows read older here or newer here before anything moves.</span></div>
+<div class="nrow"><span>5</span><span><b>One arrow, and it can feed several folders.</b> It sits on the seam, faces the folder it would send to and lights when there is something to send. While files are chosen, each folder behind the far one shows a tick box: tick it and the same press sends there too. <i>Board: The shelf open</i></span></div>
+<div class="nrow"><span>6</span><span><b>A new folder asks where to.</b> Its tab reads Elsewhere until it is somewhere. It lists what it found, reads a typed address back in words, and reaching, meeting and signing in happen in that same folder. First launch is this, next to your own files, and whatever you selected before connecting is still selected when you arrive. <i>Boards: First launch, Meeting a host</i></span></div>
+<div class="nrow"><span>7</span><span><b>Answers where the file lands.</b> A file that already exists asks on its own row, in the folder it was headed for, with Skip, Replace and Keep both. Several at once get one band above the rows, and everything else keeps moving.</span></div>
+<div class="nrow"><span>8</span><span><b>A file in flight is its own row filling in.</b> There is no bar and no track. A folder behind that is receiving shows how far along it is on its tab, so you can see three hosts being fed without looking at any of them. The whole list is one button away.</span></div>
+<div class="nrow"><span>9</span><span><b>Comparing happens in the folders.</b> Both line up name for name, each side ticks what it would send and has its own button. Nothing is deleted by comparing. <i>Board: Comparing</i></span></div>
+<div class="nrow"><span>10</span><span><b>The keys are real.</b> <kbd>↑</kbd><kbd>↓</kbd> select and <kbd>Shift</kbd> extends, <kbd>Tab</kbd> crosses the seam, <kbd>Ctrl</kbd><kbd>↵</kbd> sends, <kbd>1</kbd> to <kbd>9</kbd> bring a folder forward, <kbd>Ctrl</kbd><kbd>K</kbd> opens a new one across from you and <kbd>Esc</kbd> lets go.</span></div>
+<div class="nrow"><span>11</span><span><b>The shelf is there when you want it.</b> <kbd>Ctrl</kbd><kbd>B</kbd> opens a column behind the folders with the places you keep, under Here and Elsewhere, your saved pairs, and transfers and settings at its foot. A place that is open comes forward; one that is not opens across from you. A narrow window drops the shelf and puts every tab in one row. <i>Boards: The shelf open, A narrow window</i></span></div>
+<div class="nrow"><span>12</span><span><b>What this keeps and what it leaves out.</b> Kept from the last native build: the two tabbed folders, selecting before you connect and seeing the existing copy before you send. The boards below the prototype lay out every other view as a still: the four views, every row state, the menus, finding, preview and info, prompts, folder states, dragging, transfers, settings and the sizes.</span></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1240,"height":680}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

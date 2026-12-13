@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>__TITLE__</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./elsewhere.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.el .g{-webkit-mask:url(/_blob/5f8fdddda4db30651b9b9587418abe06) var(--p)/288px 120px no-repeat;mask:url(/_blob/5f8fdddda4db30651b9b9587418abe06) var(--p)/288px 120px no-repeat}
+.el .f{background:url(/_blob/5f8fdddda4db30651b9b9587418abe06) var(--p)/288px 120px no-repeat}
+</style>
+</helmet>
+<div class="{{ rootCls }}" style="width: __W__px; height: __H__px" tabindex="0" onKeyDown="{{ key }}" onClick="{{ touch }}">
+<sc-if value="{{ shelf.open }}" hint-placeholder-val="{{ false }}">
+<div class="shelf" aria-label="Places you keep">
+<div class="stop"><sc-if value="{{ lights }}" hint-placeholder-val="{{ false }}"><span class="lights" aria-label="Close, minimise, zoom"><i></i><i></i><i></i></span></sc-if><button class="ib" onClick="{{ shelf.toggle }}" aria-label="Hide the shelf"><i class="g g-sidebar"></i></button></div>
+<div class="sec">Here</div>
+<sc-for list="{{ shelf.here }}" as="p" hint-placeholder-count="4"><button class="it {{ p.cls }}" onClick="{{ p.go }}"><i class="g {{ p.glyph }}"></i><span class="lbl">{{ p.name }}</span><span class="meta">{{ p.meta }}</span></button></sc-for>
+<div class="sec next">Elsewhere</div>
+<sc-for list="{{ shelf.there }}" as="p" hint-placeholder-count="4"><button class="it {{ p.cls }}" onClick="{{ p.go }}"><i class="g {{ p.glyph }}"></i><span class="lbl">{{ p.name }}</span><span class="meta">{{ p.meta }}</span></button></sc-for>
+<div class="sec next">Pairs</div>
+<button class="it open" onClick="{{ shelf.pair }}"><i class="g g-bookmark"></i><span class="lbl">Atlas and studio</span></button>
+<span class="sp"></span>
+<button class="it open" onClick="{{ Q.toggle }}"><i class="g g-transfers"></i><span class="lbl">Transfers</span><span class="meta">{{ Q.count }}</span></button>
+<button class="it open"><i class="g g-sliders"></i><span class="lbl">Settings</span></button>
+</div>
+</sc-if>
+<!--PANE:l-->
+<!--PANE:r-->
+<button class="send {{ send.cls }}" onClick="{{ send.fire }}" aria-label="{{ send.aria }}" title="{{ send.aria }}"><i class="g g-send"></i></button>
+<sc-if value="{{ pair.show }}" hint-placeholder-val="{{ false }}"><button class="pairb {{ pair.cls }}" onClick="{{ pair.toggle }}" aria-label="{{ pair.label }}" title="{{ pair.label }}"><i class="g g-swap"></i></button></sc-if>
+<sc-if value="{{ Q.open }}" hint-placeholder-val="{{ false }}">
+<div class="menu qm">
+<sc-if value="{{ transit.show }}" hint-placeholder-val="{{ false }}">
+<div class="sec">{{ transit.title }}</div>
+<sc-for list="{{ transit.rows }}" as="q" hint-placeholder-count="2"><div class="q {{ q.cls }}" style="--at: {{ q.pct }}%"><i class="f {{ q.icon }}"></i><span class="lbl">{{ q.name }}</span><span class="st {{ q.stCls }}">{{ q.st }}</span></div></sc-for>
+</sc-if>
+<sc-if value="{{ arrived.show }}" hint-placeholder-val="{{ false }}">
+<div class="sec">{{ arrived.title }}</div>
+<sc-for list="{{ arrived.rows }}" as="q" hint-placeholder-count="2"><div class="q"><i class="f {{ q.icon }}"></i><span class="lbl">{{ q.name }}</span><span class="st">{{ q.st }}</span></div></sc-for>
+</sc-if>
+<sc-if value="{{ Q.empty }}" hint-placeholder-val="{{ false }}"><p class="qnote">Nothing is crossing. A file on its way shows on its own row, in the folder it is headed for.</p></sc-if>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"__THEME__"},"os":{"editor":"enum","options":["mac","linux","windows"],"default":"__OS__"},"scene":{"editor":"enum","options":["start","three","shelf","compare","trust","narrow"],"default":"__SCENE__"},"$preview":{"width":__W__,"height":__H__}}'>
+class Component extends DCLogic {
+  // ---- demo data: what each place holds -------------------------------------------------
+  seed() {
+    function f(icon, name, size, date) { return { icon: 'f-' + icon, name: name, size: size || '', date: date, dir: icon === 'folder' }; }
+    return {
+      places: {
+        atlas: { id: 'atlas', local: true, host: 'This computer', chip: 'Local', name: 'Atlas', crumbs: ['~', 'Projects', 'Atlas'] },
+        home: { id: 'home', local: true, g: 'g-home', host: 'This computer', chip: 'Local', name: 'Home', crumbs: ['~'] },
+        desktop: { id: 'desktop', local: true, g: 'g-desktop', host: 'This computer', chip: 'Local', name: 'Desktop', crumbs: ['~', 'Desktop'] },
+        documents: { id: 'documents', local: true, g: 'g-documents', host: 'This computer', chip: 'Local', name: 'Documents', crumbs: ['~', 'Documents'] },
+        downloads: { id: 'downloads', g: 'g-downloads', local: true, host: 'This computer', chip: 'Local', name: 'Downloads', crumbs: ['~', 'Downloads'] },
+        studio: { id: 'studio', host: 'studio', user: 'deploy', addr: 'deploy@studio.example.com', name: 'atlas', crumbs: ['~', 'sites', 'atlas'] },
+        staging: { id: 'staging', host: 'staging', user: 'deploy', addr: 'deploy@staging.example.com', name: 'releases', crumbs: ['var', 'www', 'atlas', 'releases'] },
+        archive: { id: 'archive', host: 'archive', user: 'alex', addr: 'alex@archive.example.com', name: '2026', crumbs: ['~', 'atlas', '2026'] },
+        media: { id: 'media', host: 'media', user: 'you', addr: 'media.example.com', name: '~', crumbs: ['~'] },
+        mini: { id: 'mini', host: 'study-mini', user: 'you', addr: 'study-mini.example.ts.net', name: '~', crumbs: ['~'] }
+      },
+      files: {
+        atlas: [f('folder', 'assets', '', 'Dec 3'), f('folder', 'design', '', 'Dec 1'), f('folder', 'docs', '', 'Dec 5'), f('folder', 'public', '', 'Dec 5'), f('folder', 'src', '', 'Today 11:20'), f('folder', 'tests', '', 'Dec 5'),
+          f('sheet', 'analytics.csv', '190 KB', 'Dec 1'), f('code', 'app.ts', '24 KB', 'Dec 2'), f('pdf', 'brief.pdf', '457 KB', 'Dec 2'), f('image', 'cover.webp', '861 KB', 'Dec 4'), f('video', 'demo.mp4', '48 MB', 'Yesterday 18:40'),
+          f('code', 'index.html', '1.7 KB', 'Dec 4'), f('audio', 'jingle.wav', '2.1 MB', 'Nov 28'), f('text', 'launch-notes.md', '2.7 KB', 'Dec 7'), f('archive', 'media.zip', '96 MB', 'Dec 8'), f('text', 'README.md', '943 B', 'Dec 7'), f('code', 'styles.css', '38 KB', 'Dec 5')],
+        home: [f('folder', 'Desktop', '', 'Today 09:02'), f('folder', 'Documents', '', 'Dec 9'), f('folder', 'Downloads', '', 'Today 09:14'), f('folder', 'Pictures', '', 'Nov 21'), f('folder', 'Projects', '', 'Today 11:20')],
+        desktop: [f('image', 'Screenshot 12-09.png', '412 KB', 'Dec 9'), f('text', 'todo.txt', '318 B', 'Dec 8')],
+        documents: [f('folder', 'Contracts', '', 'Nov 12'), f('folder', 'Taxes', '', 'Oct 2'), f('pdf', 'lease.pdf', '1.1 MB', 'Sep 14'), f('sheet', 'budget.csv', '12 KB', 'Dec 1')],
+        downloads: [f('folder', 'installers', '', 'Nov 30'), f('archive', 'atlas-export.zip', '18 MB', 'Dec 9'), f('pdf', 'invoice-1042.pdf', '88 KB', 'Dec 6'), f('image', 'screenshot.png', '1.2 MB', 'Today 09:14'), f('text', 'notes.txt', '2.1 KB', 'Dec 2')],
+        studio: [f('folder', 'assets', '', 'Dec 2'), f('folder', 'config', '', 'Dec 4'), f('folder', 'public', '', 'Dec 8'), f('folder', 'releases', '', 'Dec 9'), f('folder', 'uploads', '', 'Dec 8'),
+          f('text', 'access.log', '94 KB', 'Today 14:02'), f('code', 'app.js', '7.9 KB', 'Dec 1'), f('image', 'cover.webp', '612 KB', 'Nov 30'), f('image', 'favicon.svg', '30 KB', 'Dec 1'), f('code', 'index.html', '2.5 KB', 'Dec 9'),
+          f('code', 'manifest.json', '83 KB', 'Dec 8'), f('text', 'robots.txt', '382 B', 'Dec 6'), f('file', 'sitemap.xml', '8.1 KB', 'Dec 8')],
+        staging: [f('folder', '2026-11-25', '', 'Nov 25'), f('folder', '2026-12-02', '', 'Dec 2'), f('folder', '2026-12-09', '', 'Dec 9'), f('text', 'deploy.log', '12 KB', 'Dec 9'), f('code', 'manifest.json', '83 KB', 'Dec 9')],
+        archive: [f('archive', 'atlas-2026-10.tar.gz', '208 MB', 'Nov 1'), f('archive', 'atlas-2026-11.tar.gz', '212 MB', 'Dec 1'), f('text', 'notes.md', '1.4 KB', 'Dec 1')],
+        media: [f('folder', 'footage', '', 'Dec 4'), f('folder', 'renders', '', 'Dec 8'), f('text', 'README.md', '611 B', 'Oct 12')],
+        mini: [f('folder', 'Documents', '', 'Dec 1'), f('folder', 'projects', '', 'Dec 9'), f('text', 'todo.md', '480 B', 'Dec 8')]
+      }
+    };
+  }
+  boot(scene) {
+    var d = this.seed();
+    var s = { scene: scene, places: d.places, files: d.files, left: 'atlas', right: null, focus: 'l', sel: {}, tabs: { l: ['atlas'], r: [] }, prev: { l: null, r: null }, queue: false, shelf: false, also: {},
+      query: '', hot: 0, cur: null, connecting: null, jobs: [], done: [], compare: false, seq: 0 };
+    if (scene === 'shelf') s.shelf = true;
+    if (scene === 'three' || scene === 'narrow' || scene === 'shelf') {
+      s.right = 'studio'; s.tabs = { l: ['atlas', 'downloads'], r: ['studio', 'staging', 'archive'] };
+      s.sel = { 'brief.pdf': true, 'cover.webp': true, 'styles.css': true };
+      s.jobs = [{ id: 1, name: 'demo.mp4', icon: 'f-video', size: '48 MB', bytes: 48e6, to: 'staging', from: 'atlas', pct: 62, state: 'run' }];
+      s.done = [{ name: 'analytics.csv', icon: 'f-sheet', size: '190 KB', to: 'staging' }];
+      s.seq = 1;
+    }
+    if (scene === 'narrow') s.tabs = { l: ['atlas'], r: ['studio', 'staging'] };
+    if (scene === 'compare') { s.right = 'studio'; s.tabs = { l: ['atlas'], r: ['studio', 'staging'] }; s.compare = true; }
+    if (scene === 'trust') { s.query = 'deploy@203.0.113.7:2222'; s.connecting = { side: 'r', id: 'typed', step: 1, trust: true, host: '203.0.113.7', user: 'deploy', port: '2222' }; }
+    return s;
+  }
+  componentDidMount() {
+    var self = this; if (this.state && this.state.jobs.length) this.run();
+    // text is measured to fit the rail; measure again once the real font is in
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { self._tw = {}; self.setState({ fonts: true }); });
+  }
+  // the width a piece of text takes on the rail, measured, not guessed
+  tw(text, weight) {
+    if (!text) return 0; var key = weight + '|' + text; this._tw = this._tw || {};
+    if (this._tw[key] == null) { var ctx = this._ctx || (this._ctx = document.createElement('canvas').getContext('2d')); ctx.font = weight + ' 13px Inter, "Segoe UI", system-ui, sans-serif'; this._tw[key] = ctx.measureText(text).width; }
+    return this._tw[key];
+  }
+  componentWillUnmount() { clearInterval(this._tick); clearTimeout(this._step); }
+
+  // ---- small helpers --------------------------------------------------------------------
+  bytes(size) { var m = /([\d.]+)\s*(B|KB|MB|GB)/.exec(size || ''); if (!m) return 4e6; return parseFloat(m[1]) * { B: 1, KB: 1e3, MB: 1e6, GB: 1e9 }[m[2]]; }
+  human(b) { if (b >= 1e7) return Math.round(b / 1e6) + ' MB'; if (b >= 1e6) return (b / 1e6).toFixed(1) + ' MB'; if (b >= 1e3) return Math.round(b / 1e3) + ' KB'; return Math.round(b) + ' B'; }
+  sorted(list) { return list.slice().sort(function (a, b) { if (a.dir !== b.dir) return a.dir ? -1 : 1; return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; }); }
+  other(s) { return s.focus === 'l' ? s.right : s.left; }
+  here(s) { return s.focus === 'l' ? s.left : s.right; }
+  verb(s, from, to) { var a = s.places[from], b = s.places[to]; if (a.local && !b.local) return 'Upload'; if (!a.local && b.local) return 'Download'; return 'Copy'; }
+  title(p) { return p.local ? p.name : p.host; }
+  sideOf(s, id) { return s.tabs.l.indexOf(id) >= 0 ? 'l' : (s.tabs.r.indexOf(id) >= 0 ? 'r' : null); }
+  withTab(s, side, id) { var t = { l: s.tabs.l.slice(), r: s.tabs.r.slice() }; if (!this.sideOf(s, id)) t[side].push(id); return t; }
+  when(d) { var m = /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d+)/.exec(d || ''); if (!m) return 9999; return 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(m[1]) / 3 * 31 + (+m[2]); }
+
+  // ---- actions --------------------------------------------------------------------------
+  pick(side, name) {
+    var s = this.state, sel = {};
+    if (side === s.focus) { for (var k in s.sel) sel[k] = true; if (sel[name]) delete sel[name]; else sel[name] = true; } else sel[name] = true;
+    this.setState({ focus: side, sel: sel, cur: name });
+  }
+  // ---- keys ---------------------------
+  root(e) { if (e && e.currentTarget && e.currentTarget.focus) this._root = e.currentTarget; else if (!this._root && document.activeElement && document.activeElement.closest) this._root = document.activeElement.closest('.el'); return this._root; }
+  refocus(sel) { var r = this.root(); if (!r) return; setTimeout(function () { var t = sel ? r.querySelector(sel) : r; if (t && t.focus) t.focus({ preventScroll: true }); }, 40); }
+  key(e) {
+    var s = this.state, k = e.key, ctrl = e.ctrlKey || e.metaKey, typing = e.target && e.target.tagName === 'INPUT';
+    var hereId = this.here(s), otherId = this.other(s); this.root(e);
+    if (s.connecting && s.connecting.trust && s.connecting.step === 1 && !typing) { if (k === 'Enter') { e.preventDefault(); return this.accept(); } if (k === 'Escape') { e.preventDefault(); clearTimeout(this._step); return this.setState({ connecting: null }); } }
+    if (ctrl && (k === 'k' || k === 'K')) { e.preventDefault(); return this.ask(); }
+    if (ctrl && (k === 'b' || k === 'B')) { e.preventDefault(); return this.setState({ shelf: !s.shelf }); }
+    if (ctrl && k === 'Enter') { e.preventDefault(); if (Object.keys(s.sel).length && hereId && otherId && !s.connecting) this.sendAll(); return; }
+    if (typing) {
+      if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); return this.setState({ hot: Math.max(0, Math.min((this._count || 1) - 1, s.hot + (k === 'ArrowDown' ? 1 : -1))) }); }
+      if (k === 'Enter') { e.preventDefault(); if (this._go) this._go(); return; }
+      if (k === 'Escape') { e.preventDefault(); this.back(); }
+      return;
+    }
+    if (/^[1-9]$/.test(k)) { var id = s.tabs.l.concat(s.tabs.r)[+k - 1]; if (id) { e.preventDefault(); this.show(id); } return; }
+    if (k === 'Tab') { var side = s.focus === 'l' ? 'r' : 'l'; e.preventDefault(); if (side === 'l' ? s.left : s.right) this.setState({ focus: side, sel: {}, cur: null }); return; }
+    if (k === 'Escape') return this.setState(s.compare ? { compare: false } : { sel: {}, cur: null });
+    if ((k === 'ArrowDown' || k === 'ArrowUp') && hereId && !s.compare) {
+      e.preventDefault();
+      var names = this.sorted(s.files[hereId]).map(function (f) { return f.name; }), at = names.indexOf(s.cur);
+      var to = at < 0 ? (k === 'ArrowDown' ? 0 : names.length - 1) : Math.max(0, Math.min(names.length - 1, at + (k === 'ArrowDown' ? 1 : -1)));
+      var sel = {}; if (e.shiftKey) for (var n in s.sel) sel[n] = true; sel[names[to]] = true;
+      this.setState({ sel: sel, cur: names[to] });
+    }
+  }
+  // bring a folder to the front of its own side. A selection on the other side is kept,
+  // so you can pick files first and then pick where they go by its tab
+  front(side, id) {
+    var s = this.state, small = s.scene === 'narrow', next = { compare: false, queue: false, query: '' };
+    if (s.connecting && s.connecting.side === side) { clearTimeout(this._step); next.connecting = null; }
+    if (side === s.focus || small) { next.sel = {}; next.cur = null; next.focus = side; next.also = {}; }
+    next[side === 'l' ? 'left' : 'right'] = id;
+    this.setState(next); this.refocus();
+  }
+  show(id) { var side = this.sideOf(this.state, id); if (side) this.front(side, id); }
+  go(id) {
+    var self = this, s = this.state; if (this.sideOf(s, id)) return this.show(id);
+    var side = s.right === null ? 'r' : (s.left === null ? 'l' : (s.focus === 'l' ? 'r' : 'l'));
+    if ((side === 'l' ? s.left : s.right) !== null) this.ask(side);
+    setTimeout(function () { self.connect(id); }, 60);
+  }
+  // everything the arrow would send, to the folder across and to every folder ticked behind it
+  targets(s) { var to = this.other(s), far = s.focus === 'l' ? s.tabs.r : s.tabs.l; return (to ? [to] : []).concat(far.filter(function (id) { return s.also[id] && id !== to; })); }
+  sendAll() { var self = this, list = this.targets(this.state); list.forEach(function (to, i) { setTimeout(function () { self.send(to, i < list.length - 1); }, i * 30); }); }
+  // a new folder on one side. Until it is somewhere, it asks where to
+  ask(side) {
+    var s = this.state, small = s.scene === 'narrow'; side = side || (s.focus === 'l' ? 'r' : 'l'); this.root();
+    var key = side === 'l' ? 'left' : 'right', okey = side === 'l' ? 'right' : 'left', oside = side === 'l' ? 'r' : 'l';
+    var next = { query: '', hot: 0, connecting: null, compare: false, queue: false, prev: { l: s.prev.l, r: s.prev.r } };
+    if (s[okey] === null && s.prev[oside]) next[okey] = s.prev[oside];
+    if (s[key] !== null) { next.prev[side] = s[key]; next[key] = null; }
+    if (s.focus === side) { next.sel = {}; next.cur = null; }
+    if (small) { next.focus = side; next.sel = {}; }
+    clearTimeout(this._step);
+    this.setState(next); this.refocus('.ask input');
+  }
+  back() {
+    var s = this.state, side = s.left === null ? 'l' : (s.right === null ? 'r' : null);
+    if (!side || !s.prev[side]) return;
+    var next = { connecting: null, query: '' }; next[side === 'l' ? 'left' : 'right'] = s.prev[side];
+    clearTimeout(this._step); this.setState(next); this.refocus();
+  }
+  connect(id, typed) {
+    var self = this, s = this.state, side = s.left === null ? 'l' : 'r', at = this.sideOf(s, id), key = side === 'l' ? 'left' : 'right';
+    if (at) { var n0 = { query: '', connecting: null }; if (at !== side && s.prev[side]) n0[key] = s.prev[side]; n0[at === 'l' ? 'left' : 'right'] = id; this.setState(n0); return this.refocus(); }
+    if (s.places[id] && s.places[id].local) { var n = { tabs: this.withTab(s, side, id), query: '' }; n[key] = id; this.setState(n); return this.refocus(); }
+    var c = { side: side, id: id, step: 0, trust: false };
+    if (typed) { c.trust = true; c.host = typed.hostname; c.user = typed.user; c.port = typed.port; }
+    this.setState({ connecting: c });
+    clearTimeout(this._step);
+    var advance = function () {
+      var cur = self.state.connecting; if (!cur) return;
+      if (cur.step === 1 && cur.trust) return; // waits for the answer
+      if (cur.step >= 2) return self.arrive(cur);
+      self.setState({ connecting: Object.assign({}, cur, { step: cur.step + 1 }) });
+      self._step = setTimeout(advance, 620);
+    };
+    this._step = setTimeout(advance, 520);
+    this._advance = advance;
+  }
+  accept() { var c = this.state.connecting; if (!c) return; this.setState({ connecting: Object.assign({}, c, { trust: false, step: 2 }) }); clearTimeout(this._step); this._step = setTimeout(this._advance || function () {}, 620); if (!this._advance) this.arrive(Object.assign({}, c, { step: 2 })); }
+  arrive(c) {
+    var s = this.state, places = s.places, files = s.files, id = c.id;
+    if (id === 'typed') {
+      places = Object.assign({}, places, { typed: { id: 'typed', host: c.host, user: c.user, addr: c.user + '@' + c.host, name: '~', crumbs: ['~'] } });
+      files = Object.assign({}, files, { typed: [{ icon: 'f-folder', name: 'backups', size: '', date: 'Dec 2', dir: true }, { icon: 'f-folder', name: 'www', size: '', date: 'Dec 9', dir: true }, { icon: 'f-text', name: 'README', size: '212 B', date: 'Sep 3', dir: false }] });
+    }
+    var next = { connecting: null, query: '', places: places, files: files, tabs: this.withTab(s, c.side, id) };
+    next[c.side === 'l' ? 'left' : 'right'] = id;
+    this.setState(next); this.refocus();
+  }
+  send(to, keep) {
+    var self = this, s = this.state, from = this.here(s); if (!from || !to || from === to) return;
+    var seq = s.seq, jobs = s.jobs.slice(), dest = s.files[to];
+    this.sorted(s.files[from]).forEach(function (f) {
+      if (!s.sel[f.name]) return;
+      var twin = dest.filter(function (x) { return x.name === f.name; })[0];
+      jobs.push({ id: ++seq, name: f.name, icon: f.icon, size: f.size, dir: f.dir, bytes: self.bytes(f.size), to: to, from: from, pct: 0, state: twin ? 'held' : 'wait', there: twin ? twin.date : '', arriving: f.date });
+    });
+    this.setState(keep ? { jobs: jobs, seq: seq } : { jobs: jobs, seq: seq, sel: {}, also: {} });
+    this.run(); this.refocus();
+  }
+  answer(id, how) {
+    this.refocus();
+    var jobs = this.state.jobs.map(function (j) {
+      if (j.id !== id) return j;
+      if (how === 'skip') return null;
+      if (how === 'both') { var dot = j.name.lastIndexOf('.'); var name = dot > 0 ? j.name.slice(0, dot) + ' 2' + j.name.slice(dot) : j.name + ' 2'; return Object.assign({}, j, { name: name, state: 'wait' }); }
+      return Object.assign({}, j, { state: 'wait', replace: true });
+    }).filter(Boolean);
+    this.setState({ jobs: jobs }); this.run();
+  }
+  run() {
+    var self = this; if (this._tick) return;
+    this._tick = setInterval(function () {
+      var s = self.state, jobs = s.jobs.slice(), i, cur = -1;
+      for (i = 0; i < jobs.length; i++) if (jobs[i].state === 'run') { cur = i; break; }
+      if (cur < 0) for (i = 0; i < jobs.length; i++) if (jobs[i].state === 'wait') { cur = i; jobs[i] = Object.assign({}, jobs[i], { state: 'run' }); break; }
+      if (cur < 0) { clearInterval(self._tick); self._tick = null; return; }
+      var j = jobs[cur], step = Math.min(34, Math.max(1.2, 1.3e6 / j.bytes * 100)), pct = Math.min(100, j.pct + step);
+      if (pct < 100) { jobs[cur] = Object.assign({}, j, { pct: pct }); return self.setState({ jobs: jobs }); }
+      jobs.splice(cur, 1);
+      var files = Object.assign({}, s.files), list = files[j.to].filter(function (x) { return x.name !== j.name; });
+      list.push({ icon: j.icon, name: j.name, size: j.size, date: 'Just now', dir: !!j.dir, fresh: true });
+      files[j.to] = list;
+      self.setState({ jobs: jobs, files: files, done: [{ name: j.name, icon: j.icon, size: j.size, to: j.to }].concat(s.done).slice(0, 4) });
+    }, 110);
+  }
+  read(q) {
+    var m = /^(?:sftp:\/\/)?(?:([^@\s\/]+)@)?([A-Za-z0-9.\-]+)(?::(\d+))?(?:[:\/].*)?$/.exec(q.trim());
+    if (!m || m[2].indexOf('.') < 0) return null;
+    return { user: m[1] || 'you', hostname: m[2], port: m[3] || '22' };
+  }
+
+  // ---- compare: both panes list the same names on the same lines ----------------------------
+  compared(side) {
+    var L = [['same', 'folder', 'assets', '', '', 'Dec 3'], ['gap'], ['out', 'folder', 'design', 'only here', '', 'Dec 1'], ['out', 'folder', 'docs', 'only here', '', 'Dec 5'], ['same', 'folder', 'public', '', '', 'Dec 5'], ['gap'], ['out', 'folder', 'src', 'only here', '', 'Today 11:20'], ['gap'],
+      ['out', 'sheet', 'analytics.csv', 'only here', '190 KB', 'Dec 1'], ['gap'], ['out', 'code', 'app.ts', 'only here', '24 KB', 'Dec 2'], ['same', 'pdf', 'brief.pdf', '', '457 KB', 'Dec 2'], ['out', 'image', 'cover.webp', 'newer', '861 KB', 'Dec 4'], ['gap'],
+      ['out', 'video', 'demo.mp4', 'only here', '48 MB', 'Yesterday 18:40'], ['gap'], ['keep', 'code', 'index.html', 'older, would be replaced', '1.7 KB', 'Dec 4'], ['out', 'text', 'launch-notes.md', 'only here', '2.7 KB', 'Dec 7'], ['gap'],
+      ['out', 'archive', 'media.zip', 'only here', '96 MB', 'Dec 8'], ['same', 'text', 'robots.txt', '', '382 B', 'Dec 6'], ['out', 'code', 'styles.css', 'only here', '38 KB', 'Dec 5']];
+    var R = [['same', 'folder', 'assets', '', '', 'Dec 2'], ['out', 'folder', 'config', 'only here', '', 'Dec 4'], ['gap'], ['gap'], ['same', 'folder', 'public', '', '', 'Dec 8'], ['out', 'folder', 'releases', 'only here', '', 'Dec 9'], ['gap'],
+      ['out', 'text', 'access.log', 'only here', '94 KB', 'Today 14:02'], ['gap'], ['out', 'code', 'app.js', 'only here', '7.9 KB', 'Dec 1'], ['gap'], ['same', 'pdf', 'brief.pdf', '', '457 KB', 'Dec 2'], ['keep', 'image', 'cover.webp', 'older, would be replaced', '612 KB', 'Nov 30'],
+      ['out', 'image', 'favicon.svg', 'only here', '30 KB', 'Dec 1'], ['gap'], ['gap'], ['out', 'code', 'index.html', 'newer', '2.5 KB', 'Dec 9'], ['gap'], ['out', 'code', 'manifest.json', 'only here', '83 KB', 'Dec 8'], ['gap'], ['same', 'text', 'robots.txt', '', '382 B', 'Dec 6'], ['gap']];
+    return (side === 'l' ? L : R).map(function (r) {
+      if (r[0] === 'gap') return { gap: true };
+      return { plain: true, cmp: true, cls: r[0] === 'same' ? 'same' : (r[0] === 'out' ? 'out' : ''), tk: r[0] === 'out' ? 'tk on' : 'tkx', icon: 'f-' + r[1], name: r[2], note: r[3], size: r[4], date: r[5] };
+    });
+  }
+
+  // ---- the tabs along the top of one side: the folder in front and the ones behind it ------
+  tabsFor(s, side) {
+    var self = this, small = s.scene === 'narrow', out = [], far = side !== s.focus && Object.keys(s.sel).length > 0 && !!this.here(s) && !!this.other(s) && !small;
+    (small ? ['l', 'r'] : [side]).forEach(function (sd) {
+      var frontId = sd === 'l' ? s.left : s.right, mine = sd === side;
+      s.tabs[sd].forEach(function (id) {
+        var p = s.places[id], kind = p.local ? 'here' : 'there', glyph = p.local ? 'g-laptop' : 'g-host';
+        if (mine && id === frontId) return out.push({ front: true, cls: kind, glyph: glyph, name: p.local ? '' : p.host, hasName: !p.local, path: p.crumbs, crumbs: [] });
+        var run = s.jobs.filter(function (j) { return j.to === id && j.state === 'run'; })[0];
+        var held = s.jobs.filter(function (j) { return j.to === id && j.state === 'held'; }).length;
+        out.push({ back: true, cls: kind + (run ? ' run' : ''), glyph: glyph, name: self.title(p), at: run ? Math.round(run.pct) : 0, meta: run ? Math.round(run.pct) + '%' : (held ? 'Asking' : ''),
+          aria: 'Show ' + (p.local ? p.name : p.name + ' on ' + p.host), show: function () { self.front(sd, id); },
+          tick: far, tkCls: s.also[id] ? 'tk on' : 'tk', toggle: function (e) { e.stopPropagation(); var also = Object.assign({}, self.state.also); if (also[id]) delete also[id]; else also[id] = true; self.setState({ also: also }); } });
+      });
+      if (frontId === null) {
+        var c = s.connecting && s.connecting.side === sd ? s.connecting : null, name = c ? (s.places[c.id] || { host: c.host }).host : 'Elsewhere';
+        if (mine) out.push({ front: true, cls: 'there', glyph: 'g-host', name: name, hasName: true, path: [], crumbs: [] });
+        else out.push({ back: true, cls: 'there', glyph: 'g-host', name: name, at: 0, meta: '', tick: false, tkCls: '', aria: 'Choose where to go', show: function () { self.setState({ focus: sd, sel: {}, cur: null }); self.refocus('.ask input'); } });
+      }
+    });
+    this.fit(s, side, out);
+    return out;
+  }
+  // how much of the path the front tab can show. Every width on the rail is known, so the
+  // path is cut to whole parts that fit, with an ellipsis for what was left out. Nothing
+  // on the rail is ever squeezed
+  fit(s, side, tabs) {
+    var self = this, small = s.scene === 'narrow', mac = (this.props.os || '__OS__') === 'mac', fi = -1;
+    tabs.forEach(function (t, i) { if (t.front) fi = i; }); if (fi < 0) return;
+    var f = tabs[fi], parts = f.path, bold = f.hasName ? 420 : 590, sep = this.tw('/', 420) + 12;
+    var mk = function (list) { return list.map(function (t, i) { return { t: t, cls: (i === list.length - 1 ? 'b' : 'c') + (i ? '' : ' first') }; }); };
+    if (!parts.length) return;
+    if (small) { f.crumbs = mk(parts.slice(-1)); return; }
+    var W = +'__W__', paneW = (W - (s.shelf ? 208 : 0)) / 2 - (side === 'r' ? 1 : 0), id = side === 'l' ? s.left : s.right, isList = !!id && !(s.connecting && s.connecting.side === side);
+    var fixed = 8 + 24 + 8 + (isList ? 28 : 0);                       // the group's end, the plus, air, the three dots
+    if (side === 'l') fixed += 24 + (mac && !s.shelf ? 76 : 0) + (!s.shelf ? 28 + 6 + (mac ? 0 : 8) : 0);
+    else fixed += 24 + 8 + (!s.shelf ? 32 + (s.jobs.length ? 2 + this.tw(String(s.jobs.length), 420) : 0) : 0) + (mac ? 0 : 102);
+    var used = 0;
+    tabs.forEach(function (t, i) {
+      if (t.front) { used += (i ? 2 : 0) + 10 + 20 + (f.hasName ? 7 + self.tw(f.name, 590) : 0) + 6 + 27; return; }
+      used += (i === fi + 1 ? -17 + 16 : 2 + 12) + 12 + (t.tick ? 21 : 0) + self.tw(t.name, 420) + (t.meta ? 7 + self.tw(t.meta, 420) : 0);
+    });
+    var room = paneW - fixed - used - 7 - 2;
+    var width = function (list) { return list.reduce(function (a, t, i) { return a + self.tw(t, i === list.length - 1 ? bold : 420) + (i ? sep : 0); }, 0); };
+    for (var k = parts.length; k >= 1; k--) { var list = k < parts.length ? ['…'].concat(parts.slice(-k)) : parts; if (width(list) <= room || k === 1) { f.crumbs = mk(width(list) <= room ? list : parts.slice(-1)); return; } }
+  }
+
+  // ---- one pane ---------------------------------------------------------------------------
+  pane(s, side) {
+    var mac = (this.props.os || '__OS__') === 'mac';
+    var self = this, id = side === 'l' ? s.left : s.right, act = s.focus === side;
+    var c = s.connecting && s.connecting.side === side ? s.connecting : null;
+    var small = s.scene === 'narrow', kind = id && s.places[id].local ? 'here' : 'there';
+    var base = { cls: side + (act ? ' act' : '') + (!small || act ? ' vis' : '') + ' rim-' + kind + (kind === 'here' ? ' loc' : ''), tabs: this.tabsFor(s, side), add: function () { self.ask(side); }, last: (small || side === 'r') && !s.shelf, shelfBtn: side === 'l' && !s.shelf && !small, lights: mac && (small ? act : side === 'l' && !s.shelf), wctl: !mac && (small ? act : side === 'r'),
+      isList: false, isWhere: false, isConnecting: false, rows: [], bandActs: [], hasBand: false, tally: '', tallyCls: '' };
+    if (c) return Object.assign(base, { isConnecting: true, aria: 'Connecting' });
+    if (!id) return Object.assign(base, { isWhere: true, aria: 'Where to' });
+    var p = s.places[id], otherId = side === 'l' ? s.right : s.left, hereId = this.here(s), selCount = 0, selBytes = 0;
+    var out = Object.assign(base, { isList: true, aria: (p.local ? 'Files on this computer, ' : 'Files on ' + p.host + ', ') + p.name });
+    if (s.compare) {
+      out.rows = this.compared(side); out.hasBand = true; out.bandTick = true;
+      if (side === 'l') { out.bandLead = '10 to upload'; out.bandRest = '145 MB'; out.bandActs = [{ t: 'Upload 10', cls: 'go', go: function () {} }]; out.tally = '4 of 22 the same'; }
+      else { out.bandLead = '7 to download'; out.bandRest = '218 KB'; out.bandActs = [{ t: 'Download 7', cls: 'go', go: function () {} }, { t: 'Done', cls: 'plain', go: function () { self.setState({ compare: false }); } }]; out.tally = ''; }
+      return out;
+    }
+    var files = this.sorted(s.files[id]), incoming = s.jobs.filter(function (j) { return j.to === id; }), held = 0;
+    var names = {}; files.forEach(function (f) { names[f.name] = f; });
+    incoming.forEach(function (j) { if (!names[j.name]) files.push({ icon: j.icon, name: j.name, size: j.size, date: '', dir: !!j.dir, job: j }); else names[j.name].job = j; });
+    files = this.sorted(files);
+    var selHere = act ? s.sel : {}, twins = (!act && hereId && otherId === hereId) ? s.sel : {}, twinCount = 0, coming = Object.keys(twins).length;
+    out.rows = files.map(function (f) {
+      var j = f.job; f.job = null;
+      if (j && j.state === 'held') { held++; return { held: true, icon: f.icon, name: f.name, note: 'here ' + j.there + ', arriving ' + j.arriving,
+        skip: function () { self.answer(j.id, 'skip'); }, replace: function () { self.answer(j.id, 'replace'); }, both: function () { self.answer(j.id, 'both'); } }; }
+      if (j) return { ghost: true, icon: f.icon, name: f.name, pct: Math.round(j.pct), gcls: j.state === 'run' ? 'run' : '', pctText: j.state === 'run' ? Math.round(j.pct) + '%' : '', verb: j.state === 'run' ? self.verb(s, j.from, j.to) + 'ing' : 'Waiting' };
+      var on = !!selHere[f.name], twin = !!twins[f.name], src = twin ? s.files[hereId].filter(function (x) { return x.name === f.name; })[0] : null;
+      var age = src ? self.when(f.date) - self.when(src.date) : 0; if (twin) twinCount++;
+      if (on) { selCount++; selBytes += f.dir ? 0 : self.bytes(f.size); }
+      return { plain: true, cls: (on ? 'sel' : '') + (twin ? ' twin' : '') + (f.fresh ? ' fresh' : ''), icon: f.icon, name: f.name, note: twin ? (age < 0 ? 'older here' : (age > 0 ? 'newer here' : 'already here')) : '', size: f.size, date: f.date,
+        pick: function () { self.pick(side, f.name); } };
+    });
+    out.tally = selCount ? selCount + ' selected' + (selBytes ? ', ' + this.human(selBytes) : '') : files.length + ' items';
+    if (coming && !s.connecting) { out.tally = coming + ' would arrive' + (twinCount ? ', ' + (twinCount === coming ? (coming === 1 ? 'it is' : 'all are') : twinCount + (twinCount === 1 ? ' is' : ' are')) + ' already here' : ''); out.tallyCls = 'live'; }
+    if (held > 1) { out.hasBand = true; out.bandLead = held + ' arriving files are already here.'; out.bandRest = '';
+      var all = function (how) { return function () { incoming.forEach(function (j) { if (j.state === 'held') self.answer(j.id, how); }); }; };
+      out.bandActs = [{ t: 'Skip all', cls: 'plain', go: all('skip') }, { t: 'Replace all', cls: '', go: all('replace') }, { t: 'Keep all', cls: 'go', go: all('both') }]; }
+    return out;
+  }
+
+  // ---- everything the template reads ------------------------------------------------------------
+  renderVals() {
+    var self = this, scene = this.props.scene || '__SCENE__';
+    if (!this.state || this.state.scene !== scene) this.state = this.boot(scene);
+    var s = this.state, hereId = this.here(s), otherId = this.other(s), light = (this.props.theme || '__THEME__') === 'light';
+    var selNames = Object.keys(s.sel), n = selNames.length, armed = n > 0 && !!hereId && !!otherId && !s.connecting;
+
+    // the arrow
+    var send = { cls: (armed ? 'armed' : '') + (s.focus === 'r' ? ' back' : ''), label: '', aria: 'Nothing selected', say: false, pre: '', fire: function () { if (armed) self.sendAll(); } };
+    if (armed) {
+      var verb = this.verb(s, hereId, otherId);
+      var names = this.targets(s).map(function (id) { return self.title(s.places[id]); }), dest = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+      send.label = verb + ' ' + n + ' to ' + dest; send.aria = send.label;
+      var twins = s.files[otherId].filter(function (f) { return s.sel[f.name]; }).map(function (f) { return f.name; });
+      send.say = true;
+      send.pre = twins.length === 0 ? (n === 1 ? 'It is new to ' + dest + '.' : (n === 2 ? 'Both are new to ' : 'All ' + n + ' are new to ') + dest + '.')
+        : (twins.length === 1 ? twins[0] + ' is already there. You will be asked on its row.' : twins.length + ' are already there. You will be asked on their rows.');
+    } else if (n > 0 && !otherId) { send.say = true; send.pre = 'Pick where these should go and the arrow will take them there.'; }
+
+    // what is crossing right now
+    var moving = s.jobs.filter(function (j) { return j.state !== 'held'; }), asking = s.jobs.length - moving.length;
+    var transit = { show: s.jobs.length > 0, title: moving.length ? moving.length + ' crossing' + (asking ? ', ' + asking + ' asking' : ', 11 MB/s') : asking + ' waiting for your answer',
+      rows: s.jobs.map(function (j) { return { cls: j.state === 'run' ? 'run' : 'wait', icon: j.icon, name: j.name, pct: Math.round(j.pct),
+        st: j.state === 'run' ? Math.round(j.pct) + '%' : (j.state === 'held' ? 'Asking' : 'Waiting'), stCls: j.state === 'run' ? 'live' : '' }; }) };
+    var last = s.done[0], arrived = { show: s.done.length > 0, title: last ? 'Arrived on ' + this.title(s.places[last.to]) : '',
+      rows: s.done.filter(function (d) { return d.to === last.to; }).map(function (d) { return { icon: d.icon, name: d.name, st: d.size }; }) };
+
+    // the question a pane asks before it is a place
+    var q = s.query, reading = this.read(q), known = ['studio', 'staging', 'archive', 'media'], lc = q.trim().toLowerCase();
+    var match = function (id) { var p = s.places[id]; return !lc || p.host.toLowerCase().indexOf(lc) >= 0 || (p.addr || '').toLowerCase().indexOf(lc) >= 0 || p.name.toLowerCase().indexOf(lc) >= 0; };
+    var entries = reading ? [function () { self.connect('typed', reading); }] : [], hotAt = Math.min(s.hot, 99);
+    var item = function (id) { var p = s.places[id], go = function () { self.connect(id); }, mine = entries.length; entries.push(go); return { cls: mine === hotAt ? 'hot' : '', glyph: 'g ' + (p.local ? 'g-laptop' : 'g-host'), name: p.local ? p.name : p.host, ad: p.local ? p.crumbs.join(' / ').replace('~ / ', '~/') : p.addr, meta: self.sideOf(s, id) ? 'Open' : '', pick: go }; };
+    var groups = [], add = function (title, ids) { var items = ids.filter(match).map(function (id) { return item(id); }); if (items.length) groups.push({ title: title, items: items }); };
+    add('From your SSH config', known); add('On your tailnet', ['mini']); add('On this computer', ['downloads']);
+    this._count = entries.length; this._go = entries[Math.min(hotAt, entries.length - 1)] || null;
+    var W = { query: q, type: function (e) { self.setState({ query: e.target.value, hot: 0 }); }, typedCls: reading && hotAt === 0 ? 'hot' : '', reading: !!reading, user: reading ? reading.user : '', hostname: reading ? reading.hostname : '', port: reading ? reading.port : '',
+      connectTyped: function () { if (reading) self.connect('typed', reading); }, groups: groups, empty: !groups.length && !reading,
+      pending: n > 0 && hereId && !otherId ? (n === 1 ? 'The file' : 'The ' + n + ' files') + ' you selected in ' + this.title(s.places[hereId]) + ' will be ready to send when you get there.' : '' };
+
+    // getting in, said in words
+    var c = s.connecting, C = { steps: [], trust: false, title: '', sub: '', host: '', kind: '', fpParts: [], accept: function () { self.accept(); }, cancel: function () { clearTimeout(self._step); self.setState({ connecting: null }); } };
+    if (c) {
+      var cp = s.places[c.id] || { host: c.host, user: c.user };
+      var asking = !!c.trust && c.step === 1, who = cp.user || 'you', port = c.port && c.port !== '22' ? ', port ' + c.port : '';
+      C.host = cp.host; C.trust = asking;
+      C.title = asking ? 'Meeting ' + cp.host + ' for the first time.' : 'Going to ' + cp.host + '.';
+      C.sub = asking ? 'Check its key before you go on.' : 'Signing in as ' + who + '.';
+      var words = [['Reaching ' + cp.host + port, 'Reached ' + cp.host + port],
+        [c.trust ? 'It is new to this computer' : 'Checking it is the ' + cp.host + ' you know', c.trust ? 'You trust its key' : 'It is the ' + cp.host + ' you know'],
+        [(c.step < 2 ? 'Then sign in as ' : 'Signing in as ') + who + ' with your key', 'Signed in as ' + who]];
+      C.steps = words.map(function (w, i) { return { t: i < c.step ? w[1] : w[0], cls: 'step' + (i === c.step ? ' now' : (i < c.step ? ' done' : ' next')), glyph: i < c.step ? 'g-check' : (i === c.step ? 'g-send' : 'g-none') }; });
+      C.kind = 'ED25519, SHA-256'; C.fpParts = 'mVPwvezndPv7rZ0ro9RqSWlHVu8nyBs0Z4o3KUlEtSY'.match(/.{1,4}/g);
+    }
+
+    var pairOk = s.left === 'atlas' && s.right === 'studio' || s.left === 'studio' && s.right === 'atlas';
+    var mac = (this.props.os || '__OS__') === 'mac';
+    var item = function (id) { var p = s.places[id], run = s.jobs.filter(function (j) { return j.to === id && j.state === 'run'; })[0];
+      return { cls: (id === s.left || id === s.right ? 'cur' : '') + (self.sideOf(s, id) ? ' open' : ''), glyph: p.local ? (p.g || 'g-laptop') : 'g-host', name: p.local ? p.name : p.host, meta: run ? Math.round(run.pct) + '%' : '', go: function () { self.go(id); } }; };
+    var shelf = { open: s.shelf && scene !== 'narrow', here: ['home', 'desktop', 'documents', 'downloads', 'atlas'].map(item), there: ['studio', 'staging', 'archive', 'media', 'mini'].map(item),
+      toggle: function () { self.setState({ shelf: !s.shelf, queue: false }); },
+      pair: function () { var t = self.withTab(s, 'l', 'atlas'); if (t.r.indexOf('studio') < 0 && t.l.indexOf('studio') < 0) t.r.push('studio'); self.setState({ tabs: t, left: 'atlas', right: 'studio', connecting: null, sel: {}, focus: 'l' }); } };
+    return {
+      shelf: shelf,
+      lights: mac, rootCls: 'el ember mux' + (mac ? ' os-mac' : ' os-win') + (shelf.open ? ' shelf-on' : '') + (light ? ' light' : '') + (s.compare ? ' cmp' : '') + (scene === 'narrow' ? ' small' : ''),
+      l: this.pane(s, 'l'), r: this.pane(s, 'r'), W: W, C: C,
+      send: send, transit: transit, arrived: arrived, key: function (e) { self.key(e); }, touch: function (e) { self._root = e.currentTarget; },
+      Q: { open: s.queue, toggle: function () { self.setState({ queue: !s.queue }); }, count: s.jobs.length ? String(s.jobs.length) : '', empty: !s.jobs.length && !s.done.length },
+      pair: { show: pairOk && !s.connecting, cls: s.compare ? 'on' : '', label: s.compare ? 'Stop comparing these two folders' : 'Compare these two folders', toggle: function () { self.setState({ compare: !s.compare, sel: {}, queue: false }); } }
+    };
+  }
+}
+</script>
+</body>
+</html>
