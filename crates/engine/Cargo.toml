@@ -45,3 +45,7 @@ zeroize = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+# The fallback editor on Windows is opened through the shell.
+open = { workspace = true }
