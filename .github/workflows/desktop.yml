@@ -2,6 +2,7 @@ name: Desktop
 on:
   push:
     branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
 
@@ -10,41 +11,101 @@ permissions:
 
 jobs:
   desktop:
+    name: ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-latest, windows-latest]
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Install stable Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
-      - name: Install Linux test tools
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target ${{ matrix.target }} --no-self-update
+      - name: Check release version
+        id: version
+        shell: bash
+        run: |
+          id=$(cargo +stable pkgid --locked)
+          version=${id##*[@#]}
+          if [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::Expected v$version from Cargo.toml, got $GITHUB_REF_NAME"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install Linux desktop and packaging dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y openssh-server openssh-sftp-server xvfb xauth xdotool libgl1-mesa-dri
+          sudo apt-get install -y openssh-server openssh-sftp-server xvfb xauth xdotool \
+            libgl1-mesa-dri libegl1 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 \
+            desktop-file-utils rpm patchelf
           sudo mkdir -p /run/sshd
       - run: cargo +stable fmt --check
-      - run: cargo +stable clippy --locked --all-targets -- -D warnings
-      - run: cargo +stable test --locked
+      - run: cargo +stable clippy --locked --target ${{ matrix.target }} --all-targets -- -D warnings
+      - run: cargo +stable test --locked --target ${{ matrix.target }}
       - name: OpenSSH and desktop integration
         if: runner.os == 'Linux'
         run: |
-          cargo +stable test --locked openssh_round_trip -- --ignored
-          cargo +stable build --locked
-          tests/desktop-smoke.sh
+          cargo +stable test --locked --target "$TARGET" openssh_round_trip -- --ignored
+          cargo +stable build --locked --target "$TARGET"
+          ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" tests/desktop-smoke.sh
       - name: Build and package
         if: github.event_name != 'pull_request'
         shell: bash
         run: |
-          cargo +stable build --release --locked
-          bash packaging/package.sh
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+          cargo +stable build --release --locked --target "$TARGET"
+          bash packaging/package.sh "$TARGET"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: github.event_name != 'pull_request'
         with:
-          name: Elsewhere-${{ runner.os }}-${{ runner.arch }}
-          path: target/packages
+          name: elsewhere-${{ matrix.target }}
+          path: target/packages/
           if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: desktop
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: elsewhere-*
+          path: packages
+          merge-multiple: true
+      - name: Verify the full set and publish
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.desktop.outputs.version }}
+        run: |
+          assets=(
+            "elsewhere-$VERSION-macos-arm64.zip"
+            "elsewhere-$VERSION-windows-"{x86_64,arm64}.zip
+            "elsewhere-$VERSION-linux-"{x86_64,arm64}.{AppImage,deb,rpm,tar.gz}
+          )
+          for asset in "${assets[@]}"; do
+            test -s "$asset" || { echo "::error::Missing $asset"; exit 1; }
+          done
+          sha256sum "${assets[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Elsewhere $VERSION" --generate-notes \
+            "${assets[@]}" SHA256SUMS

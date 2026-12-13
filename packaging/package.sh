@@ -1,37 +1,74 @@
 #!/usr/bin/env bash
-# Run from the checkout root after cargo build --release.
+# With an explicit Rust target, package the result of cargo build --target ... --release.
 set -euo pipefail
 
-output=target/packages
+target=${1:-$(rustc -vV | sed -n 's/^host: //p')}
+bin=target/${1:+$1/}release
+id=$(cargo pkgid --locked)
+version=${id##*[@#]}
+output="$PWD/target/packages"
 mkdir -p "$output"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 
-case "$(uname -s)" in
-  Linux)
-    mkdir -p "$stage"/{bin,share/applications,share/icons/hicolor/256x256/apps,share/licenses/elsewhere}
-    cp target/release/elsewhere "$stage/bin/"
-    cp packaging/elsewhere.desktop "$stage/share/applications/"
-    cp assets/elsewhere.png "$stage/share/icons/hicolor/256x256/apps/"
-    cp assets/*.txt "$stage/share/licenses/elsewhere/"
-    tar -C "$stage" -czf "$output/elsewhere-linux-$(uname -m).tar.gz" bin share
+case "$target" in
+  x86_64-*) arch=x86_64 ;;
+  aarch64-*) arch=arm64 ;;
+  *) echo "Unsupported target $target" >&2; exit 1 ;;
+esac
+case "$target" in
+  *-unknown-linux-gnu)
+    base="$output/elsewhere-$version-linux-$arch"
+    root="$stage/root"
+    install -Dm755 "$bin/elsewhere" "$root/usr/bin/elsewhere"
+    install -Dm644 packaging/elsewhere.desktop "$root/usr/share/applications/elsewhere.desktop"
+    install -Dm644 assets/elsewhere.png "$root/usr/share/icons/hicolor/256x256/apps/elsewhere.png"
+    install -Dm644 assets/Inter-OFL.txt "$root/usr/share/licenses/elsewhere/Inter-OFL.txt"
+    desktop-file-validate "$root/usr/share/applications/elsewhere.desktop"
+    tar -C "$root/usr" --owner=0 --group=0 -czf "$base.tar.gz" bin share
+
+    rpmbuild -bb --quiet --define "_topdir $stage/rpm" --define "source_root $root" \
+      --define "app_version $version" packaging/elsewhere.spec
+    cp "$stage"/rpm/RPMS/*/elsewhere-*.rpm "$base.rpm"
+
+    mkdir "$root/DEBIAN"
+    glibc=$(readelf --version-info "$root/usr/bin/elsewhere" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+    cat > "$root/DEBIAN/control" <<CONTROL
+Package: elsewhere
+Version: $version
+Architecture: $(dpkg --print-architecture)
+Maintainer: killedoxygen <96652538+killedoxygen@users.noreply.github.com>
+Section: net
+Priority: optional
+Depends: openssh-client, libc6 (>= ${glibc#GLIBC_}), libgcc-s1, libegl1, libgl1, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libwayland-client0, xdg-utils
+Description: Two-pane SFTP file manager for OpenSSH
+CONTROL
+    dpkg-deb --root-owner-group -Zxz --build "$root" "$base.deb"
+    mv "$root/DEBIAN" "$stage/"
+    bash packaging/appimage.sh "$root" "$base.AppImage"
     ;;
-  Darwin)
+  aarch64-apple-darwin)
     bundle="$stage/Elsewhere.app/Contents"
     mkdir -p "$bundle"/{MacOS,Resources} "$stage/elsewhere.iconset"
-    cp target/release/elsewhere "$bundle/MacOS/"
+    lipo "$bin/elsewhere" -verify_arch arm64
+    cp "$bin/elsewhere" "$bundle/MacOS/"
     cp packaging/Info.plist "$bundle/"
-    cp assets/*.txt "$bundle/Resources/"
+    plutil -insert CFBundleShortVersionString -string "$version" "$bundle/Info.plist"
+    plutil -insert CFBundleVersion -string "$version" "$bundle/Info.plist"
+    cp assets/Inter-OFL.txt "$bundle/Resources/"
     for n in 16 32 128 256 512; do
       sips -z "$n" "$n" assets/elsewhere@4x.png --out "$stage/elsewhere.iconset/icon_${n}x${n}.png" >/dev/null
       sips -z "$((2*n))" "$((2*n))" assets/elsewhere@4x.png --out "$stage/elsewhere.iconset/icon_${n}x${n}@2x.png" >/dev/null
     done
     iconutil -c icns "$stage/elsewhere.iconset" -o "$bundle/Resources/elsewhere.icns"
     codesign --force --sign - "$stage/Elsewhere.app"
-    ditto -c -k --keepParent "$stage/Elsewhere.app" "$output/elsewhere-macos-$(uname -m).zip"
+    codesign --verify --strict "$stage/Elsewhere.app"
+    ditto -c -k --keepParent "$stage/Elsewhere.app" "$output/elsewhere-$version-macos-$arch.zip"
     ;;
-  MINGW*|MSYS*)
-    cp target/release/elsewhere.exe assets/*.txt "$output/"
+  *-pc-windows-*)
+    cp "$bin/elsewhere.exe" assets/Inter-OFL.txt "$stage/"
+    (cd "$stage" && 7z a -tzip -mx=9 elsewhere.zip elsewhere.exe Inter-OFL.txt && 7z t elsewhere.zip)
+    mv "$stage/elsewhere.zip" "$output/elsewhere-$version-windows-$arch.zip"
     ;;
-  *) echo "Unsupported packaging host" >&2; exit 1 ;;
+  *) echo "Unsupported target $target" >&2; exit 1 ;;
 esac
