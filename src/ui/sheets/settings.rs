@@ -39,7 +39,7 @@ const FILES: &[(&str, &str)] = &[
     ("Ctrl I", "Info and permissions"),
     ("Ctrl ⇧ S", "Compare"),
     ("Ctrl J", "Transfers"),
-    ("Ctrl .", "Pause everything, or carry on"),
+    ("Ctrl .", "Pause, or carry on"),
 ];
 
 impl Desktop {
@@ -67,7 +67,7 @@ impl Desktop {
                         .h(px(metric::ROW))
                         .gap(px(8.))
                         .child(caps)
-                        .child(label(*what)),
+                        .child(word(*what)),
                 );
             }
             list
@@ -84,7 +84,8 @@ impl Desktop {
                         row()
                             .items_start()
                             .flex_wrap()
-                            .gap(px(16.))
+                            .gap_x(px(34.))
+                            .gap_y(px(16.))
                             .child(column("Moving around", MOVING))
                             .child(column("Folders", FOLDERS))
                             .child(column("Files", FILES)),

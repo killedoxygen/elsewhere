@@ -453,6 +453,7 @@ impl Desktop {
                     .into_iter()
                     .find(|&side| self.app.folders.front(side).is_here())
                     .unwrap_or(Side::Left);
+                self.app.folders.active = side;
                 self.apply(Action::Reveal(side, Location::Local(path), name));
             }
             Node::Remote(host, path) => {

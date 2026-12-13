@@ -363,10 +363,19 @@ impl Render for Input {
                     |_, _, _| (),
                     move |bounds, _, w, cx| {
                         let style = w.text_style();
+                        // A field is written in the ink of whatever it sits on. Where that
+                        // is not the window's own ink, the caret and the selection follow it.
+                        let ink = style.color;
+                        let own = Rgba::from(ink) == p.ink;
+                        let faint = |alpha: f32| Hsla { a: alpha, ..ink };
                         let run = TextRun {
                             len: display.len(),
                             font: style.font(),
-                            color: if placeholder { p.ink_3 } else { p.ink }.into(),
+                            color: match (placeholder, own) {
+                                (true, true) => p.ink_3.into(),
+                                (true, false) => faint(0.55),
+                                (false, _) => ink,
+                            },
                             background_color: None,
                             underline: None,
                             strikethrough: None,
@@ -400,7 +409,7 @@ impl Render for Input {
                                         point(x(r.start), top),
                                         size(x(r.end) - x(r.start), px(18.)),
                                     ),
-                                    p.pill,
+                                    if own { p.pill.into() } else { faint(0.18) },
                                 ));
                             } else {
                                 w.paint_quad(fill(
@@ -408,7 +417,7 @@ impl Render for Input {
                                         point(origin.x + caret, top),
                                         size(px(2.), px(18.)),
                                     ),
-                                    p.accent,
+                                    if own { p.accent.into() } else { ink },
                                 ));
                             }
                             if let Some(r) = &input.marked {

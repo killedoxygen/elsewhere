@@ -557,9 +557,7 @@ impl Desktop {
         }
         m.action(Icon::Refresh, "Refresh", "Ctrl R", Action::Refresh(side));
         m.run(Icon::GoTo, "Go to folder…", "Ctrl L", move |d| {
-            let path = d.app.pane(side).path.label();
-            d.app.folders.active = side;
-            d.view.open_path(side, path)
+            d.open_path(side)
         });
         m.run(Icon::Search, "Filter…", "Ctrl F", move |d| d.filter(side));
         m.ask(

@@ -248,8 +248,7 @@ impl Desktop {
                 return true;
             }
             "l" if command => {
-                let path = pane.path.label();
-                self.view.open_path(s, path);
+                self.open_path(s);
                 return true;
             }
             "f" if command && m.shift => {

@@ -110,8 +110,9 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup:
     env = dict(os.environ, SSL_CERT_FILE=str(root / 'root.pem'), NO_PROXY=HOST,
                ELSEWHERE_PROTOCOL_FIXTURES=' '.join(addresses))
     build = subprocess.check_output(['cargo', 'test', '--locked', '--no-run', '--message-format=json'])
+    # The protocol round trip is one of the engine crate's tests.
     test = next(x['executable'] for x in map(json.loads, build.splitlines())
-                if x.get('executable') and x['target']['name'] == 'elsewhere')
+                if x.get('executable') and x['target']['name'] == 'engine')
     subprocess.run([test, 'protocol_round_trip', '--ignored', '--nocapture'],
                    env=dict(env, ELSEWHERE_TEST_ROOT_DER=str(root / 'root.der')),
                    check=True, timeout=120)

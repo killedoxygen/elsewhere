@@ -207,12 +207,17 @@ async fn openssh_server_accepts_builtin_client() -> Result<()> {
             "-ec",
             r#"
         root=$1
-        source tests/openssh-fixture.sh "$root"
+        source "$2" "$root"
         printf '%s' "$sshd"
     "#,
             "fixture",
         ])
         .arg(root)
+        // The fixture is shared with the GUI tests at the top of the repository.
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/openssh-fixture.sh"
+        ))
         .output()
         .await?;
     anyhow::ensure!(

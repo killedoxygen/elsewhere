@@ -211,6 +211,8 @@ impl Desktop {
             .unwrap_or(&place)
             .to_owned();
         let mut body = col().gap(px(10.));
+        // The one to press comes first, then the other ways in, then the way out.
+        let mut lead: Option<Stateful<Div>> = None;
         let mut buttons = row().flex_none().gap(px(6.)).flex_wrap();
         let stop = button("Not now", p)
             .bg(p.pill)
@@ -220,7 +222,13 @@ impl Desktop {
             .tap("cancel-login", cx, move |d: &mut Self| {
                 d.app.answer_login(id, None)
             });
-        let go = |title: &'static str| primary(title, p).gap(px(8.)).child(cap("↵", p));
+        let go = |title: &'static str| {
+            primary(title, p).gap(px(8.)).child(
+                cap("↵", p)
+                    .bg(kit::mix(p.ink, p.surface, 0.2))
+                    .text_color(p.surface),
+            )
+        };
         let (say, qualify) = match &challenge.question {
             Question::Insecure => {
                 body = body.child(self.sentence(
@@ -402,15 +410,24 @@ impl Desktop {
                         )),
                 );
             }
-            buttons = buttons.child(go("Sign in").id("submit-login").cursor_pointer().on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.send_secret(id, cx);
-                    cx.notify()
-                }),
-            ));
+            lead = Some(
+                go("Sign in")
+                    .id("submit-login")
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.send_secret(id, cx);
+                        cx.notify()
+                    })),
+            );
         }
-        // The one to press comes first, as it reads; the way out follows it.
-        (say, qualify, body.child(buttons.child(stop)))
+        let buttons = row()
+            .flex_none()
+            .gap(px(6.))
+            .flex_wrap()
+            .children(lead)
+            .child(buttons)
+            .child(stop);
+        (say, qualify, body.child(buttons))
     }
 
     /// A host asking before it lets a tab in, drawn where the tab's files will be.

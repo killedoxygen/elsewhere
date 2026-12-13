@@ -60,6 +60,8 @@ image = { version = "0.25", default-features = false, features = ["png", "ico"] 
 
 [workspace]
 members = ["crates/*"]
+# Plain `cargo test` and `cargo clippy` cover the libraries as well as the app.
+default-members = [".", "crates/*"]
 resolver = "3"
 
 [workspace.dependencies]

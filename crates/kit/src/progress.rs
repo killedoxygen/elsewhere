@@ -47,9 +47,32 @@ pub fn progress_fill(id: u64, measured: f32, color: Rgba, reduce_motion: bool) -
             };
             let mut mask = ContentMask { bounds };
             mask.bounds.size.width *= fraction;
+            let edge = mask.bounds.right();
             window.with_content_mask(Some(mask), |window| {
                 window.paint_quad(fill(bounds, color).corner_radii(px(7.)));
             });
+            // Where the fill is still moving its edge breaks into dots.
+            if fraction > 0. && fraction < 1. {
+                const PITCH: f32 = 4.;
+                let rows = (f32::from(bounds.size.height) / PITCH) as i32;
+                for column in 0..3 {
+                    let d = 2.2 - 0.6 * column as f32;
+                    for row in 0..rows {
+                        let stagger = if column % 2 == 0 { 0.5 } else { 0. };
+                        let centre = point(
+                            edge + px(2. + column as f32 * PITCH),
+                            bounds.top() + px((row as f32 + 0.5 + stagger) * PITCH),
+                        );
+                        if centre.x >= bounds.right() || centre.y >= bounds.bottom() {
+                            continue;
+                        }
+                        window.paint_quad(
+                            fill(Bounds::centered_at(centre, size(px(d), px(d))), color)
+                                .corner_radii(px(d / 2.)),
+                        );
+                    }
+                }
+            }
         },
     )
     .absolute()

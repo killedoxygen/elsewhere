@@ -29,6 +29,7 @@ echo local > "$local_dir/README.md"
 echo revised > "$remote/README.md"
 touch -d '2 days ago' "$remote/README.md"
 echo new > "$local_dir/Home.txt"
+chmod 644 "$local_dir/Home.txt"
 echo nested > "$local_dir/assets/nested.txt"
 echo keep > "$remote/server.txt"
 cp assets/elsewhere.png "$remote/elsewhere.png"
@@ -66,8 +67,9 @@ expect_file() {
     echo "Missing or unexpected contents in $1" >&2
     exit 1
 }
-switch_to() {
-    key ctrl+k
+# Open a host in a new folder behind the one in front on this side.
+open_behind() {
+    key ctrl+t
     xdotool type --delay 45 "$1"
     key Return
     sleep 0.6
@@ -85,7 +87,7 @@ start_workspace "$local_dir" 'studio:~/sites/Atlas'
 
 # Remember the pair, review one-way sync, and follow a matching subfolder.
 click 270 116
-key ctrl+d
+key ctrl+shift+d
 key Return
 key ctrl+shift+s
 sleep 0.6
@@ -103,18 +105,22 @@ grep -qx keep "$remote/server.txt"
 click 270 88
 key Return
 sleep 0.4
+# The saved pair is first among the places a new folder across the seam offers.
 key ctrl+k
 key Down
 key Return
-sleep 0.6
+sleep 0.8
 
-# The remote-only file remains on studio. Paste its reference on another host.
+# The remote-only file remains on studio. Paste its reference on another host,
+# opened as one more folder behind this one.
 click 800 200
 key ctrl+c
-switch_to archive
+open_behind archive
 key ctrl+v
 expect_file "$root/archive/server.txt" "$remote/server.txt"
-switch_to studio
+# The studio folder is still open: bring it forward again.
+key alt+2
+sleep 0.4
 click 800 172
 key space
 key Escape
@@ -124,13 +130,13 @@ working=$(cat "$root/editing")
 echo saved > "$working"
 expect_file "$remote/README.md" "$working"
 
-# A competing edit must survive saving the working copy. Keep both versions.
+# A competing edit must survive saving the working copy. The file asks on its own
+# row; keep both versions.
 sleep 0.5
 echo concurrent > "$remote/README.md"
 echo mine > "$working"
 sleep 2
-click 800 88
-key Return
+click 1190 172
 expect_file "$remote/README copy.md" "$working"
 grep -qx concurrent "$remote/README.md"
 # Local file lists have no text representation on X11. Ctrl+V must still work.
@@ -145,7 +151,8 @@ click 800 431
 key ctrl+v
 expect_file "$remote/clipboard.txt" "$local_dir/clipboard.txt"
 
-# Keep two conflicting files beside the originals in a narrow split view.
+# Two files that are already there ask together in the list of transfers. One answer
+# keeps both beside the originals, in a window narrow enough to show one folder's width.
 kill "$pid"
 wait "$pid" || true
 pid=
@@ -161,8 +168,8 @@ key ctrl+Return
 sleep 0.6
 xdotool windowsize "$win" 650 435
 sleep 0.4
-click 371 83
-click 599 111
+key ctrl+j
+click 592 97
 for name in one two; do
     expect_file "$root/studio/Batch/$name copy.txt" "$root/Batch/$name.txt"
     grep -qx original "$root/studio/Batch/$name.txt"
@@ -180,29 +187,36 @@ key ctrl+shift+f
 xdotool type 'nested.txt'
 key Return
 sleep 0.5
-click 803 411
+click 520 388
 sleep 0.5
 key ctrl+Return
 expect_file "$remote/nested.txt" "$local_dir/assets/nested.txt"
 key alt+Left
 sleep 0.5
-key ctrl+a
-xdotool mousemove --window "$win" 270 116 click 3
+# Permissions are tick boxes: give Home.txt 750 from the 644 it was made with.
+click 270 144
+key ctrl+i
 sleep 0.3
-click 339 229
-xdotool type '750'
-key Return
+click 742 420
+click 742 447
+click 653 473
+click 738 513
+for _ in {1..50}; do
+    [[ $(stat -c %a "$local_dir/Home.txt") == 750 ]] && break
+    sleep 0.1
+done
 test "$(stat -c %a "$local_dir/Home.txt")" = 750
+# Renaming several replaces part of each name, and only where it is found.
 key ctrl+a
-xdotool mousemove --window "$win" 270 116 click 3
-sleep 0.3
-click 340 202
-xdotool type 'v2-'
+key F2
+xdotool type 'Home'
+key Tab
+xdotool type 'v2-Home'
 key Return
 expect_file "$local_dir/v2-Home.txt"
 key ctrl+comma
-click 534 239
-click 802 435
+click 520 520
+click 807 410
 xdotool type 'studio'
 key Return
 key ctrl+a

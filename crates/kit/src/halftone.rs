@@ -21,25 +21,24 @@ pub fn halftone_corner(color: Rgba, reach: f32, left: bool) -> impl IntoElement 
                     let x = (i as f32 + if j % 2 == 0 { 0.5 } else { 0. }) * PITCH;
                     let y = (j as f32 + 0.5) * PITCH;
                     let far = (x.hypot(y) / reach).min(1.);
-                    let d = 3.2 * (1. - far).powf(1.35);
-                    if d < 0.5 {
+                    let near = 1. - far;
+                    // Dots are whole pixels wide and sit on whole pixels: anything finer
+                    // comes out uneven. Far ones thin out by fading instead.
+                    let d = (1. + 2.2 * near.powf(1.6)).round();
+                    let alpha = 0.6 * near.powf(1.5);
+                    if alpha < 0.03 {
                         continue;
                     }
-                    let centre = point(corner.x + px(across * x), corner.y - px(y));
+                    let centre = point(
+                        (corner.x + px(across * x)).floor(),
+                        (corner.y - px(y)).floor(),
+                    );
                     if !bounds.contains(&centre) {
                         continue;
                     }
-                    let dot = Bounds::centered_at(centre, size(px(d), px(d)));
-                    window.paint_quad(
-                        fill(
-                            dot,
-                            Rgba {
-                                a: 0.5 * (1. - far),
-                                ..color
-                            },
-                        )
-                        .corner_radii(px(d / 2.)),
-                    );
+                    let dot = Bounds::new(centre, size(px(d), px(d)));
+                    window
+                        .paint_quad(fill(dot, Rgba { a: alpha, ..color }).corner_radii(px(d / 2.)));
                 }
             }
         },

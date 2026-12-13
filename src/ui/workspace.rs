@@ -149,10 +149,10 @@ impl Desktop {
     pub(super) fn sentence(&self, say: impl Into<String>, qualify: impl Into<String>) -> Div {
         let (say, qualify) = (say.into(), qualify.into());
         let quiet = Hsla::from(self.palette.ink_3);
-        let text = if qualify.is_empty() {
-            say.clone()
-        } else {
-            format!("{say} {qualify}")
+        let text = match (say.is_empty(), qualify.is_empty()) {
+            (_, true) => say.clone(),
+            (true, false) => qualify.clone(),
+            (false, false) => format!("{say} {qualify}"),
         };
         let end = text.len();
         div()

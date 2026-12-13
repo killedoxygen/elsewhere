@@ -27,6 +27,8 @@ const SEAM: f32 = 24.;
 /// A button on the rail is this far from its foot, so its centre is on the label line.
 const LIFT: f32 = 7.;
 const SCALE: u32 = 3;
+/// A glyph takes this much of a tab, whatever is drawn in it.
+const GLYPH: f32 = 24.;
 /// A field in a tab is at least this wide, and no wider than the second.
 const FIELD: (f32, f32) = (200., 360.);
 
@@ -288,7 +290,7 @@ impl Desktop {
         } else {
             Icon::Host
         };
-        let head = 10. + 20. + host.as_ref().map_or(0., |h| GAP + self.wide(h, STRONG));
+        let head = 10. + GLYPH + host.as_ref().map_or(0., |h| GAP + self.wide(h, STRONG));
         let fixed = width - taken - tail - head - 6. - SHOULDER - 8. - 2.;
         let spread = |tabs: &[Behind], after: &[Behind]| -> f32 {
             tabs.iter().chain(after).map(|b| b.width + 2.).sum::<f32>()
@@ -445,7 +447,6 @@ impl Desktop {
                         path = path.child(word("/").mx(px(6.)).text_color(faint));
                     }
                     let to = step.location.clone();
-                    let label = step.location.label();
                     path = path.child(
                         word(name_of(i).to_owned())
                             .text_color(if end { tone.ink } else { quiet })
@@ -457,8 +458,7 @@ impl Desktop {
                                 move |d: &mut Self| {
                                     if end {
                                         // The tab is the address bar: its last part turns it into a field.
-                                        d.app.folders.active = side;
-                                        d.view.open_path(side, label.clone());
+                                        d.open_path(side);
                                     } else {
                                         d.apply(Action::Navigate(side, to.clone()))
                                     }
@@ -698,6 +698,14 @@ impl Desktop {
                 cx.notify()
             }),
         )
+    }
+
+    /// Turn a side's tab into a field holding its path, written from home where it can be.
+    pub(in crate::ui) fn open_path(&mut self, side: Side) {
+        let pane = self.app.pane(side);
+        let path = words::paths::shorten(&pane.path.label(), &pane.home.label());
+        self.app.folders.active = side;
+        self.view.open_path(side, path);
     }
 
     /// Show or put away the shelf, and remember the choice.

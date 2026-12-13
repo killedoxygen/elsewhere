@@ -77,7 +77,7 @@ sleep 1
 xdotool type --delay 25 'demo@stu'
 sleep 0.3
 [[ ! -e "$root/queried" ]]
-xdotool mousemove --window "$win" 821 338 click 1
+xdotool mousemove --window "$win" 719 268 click 1
 for _ in {1..50}; do
     [[ -f "$root/queried" ]] && break
     sleep 0.1
@@ -91,7 +91,7 @@ for _ in {1..50}; do
 done
 [[ -s "$root/peer-request" ]]
 sleep 0.5
-xdotool mousemove --window "$win" 1112 294 click 1
+xdotool mousemove --window "$win" 700 233 click 1
 for _ in {1..50}; do
     [[ $(wc -l < "$root/peer-request") -eq 2 ]] && break
     sleep 0.1
@@ -99,16 +99,13 @@ done
 [[ $(wc -l < "$root/peer-request") -eq 2 ]]
 sleep 0.3
 echo "Opt-in Tailscale selection and retry verified through the GUI"
-xdotool key --delay 70 ctrl+k
-sleep 0.3
-# Use the guided SFTP form and review its address entirely by keyboard.
-xdotool key --delay 100 Tab Return
+# Fill in the SFTP form field by field, entirely by keyboard. Shift+Tab offers the
+# protocols; Tab alone crosses the seam.
+xdotool key --delay 100 shift+Tab Return
 sleep 0.3
 xdotool type --delay 25 fixture
 xdotool key --delay 80 Tab Tab Tab
 xdotool type --delay 25 '~'
-xdotool key --delay 70 Return
-sleep 0.3
 xdotool key --delay 70 Return
 sleep 1
 select_and_send() {
@@ -175,8 +172,8 @@ xdotool mousemove --window "$win" 24 23 click 1
 sleep 0.35
 xdotool mousemove --window "$win" 82 717 click 1
 sleep 0.35
-check_history_row 840 "$root/remote/away" 106 "From upload" "$root/remote"
-check_history_row 398 "$root/remote" 78 "From history" "$HOME"
+check_history_row 840 "$root/remote/away" 114 "From upload" "$root/remote"
+check_history_row 398 "$root/remote" 86 "From history" "$HOME"
 echo "Upload, download and transfer history verified through the GUI"
 
 if [[ ${ELSEWHERE_STRESS:-0} == 1 ]]; then

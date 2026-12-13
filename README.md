@@ -1,10 +1,10 @@
 # Elsewhere
 
-A native, two-pane file manager with built-in SFTP, FTP, explicit FTPS, WebDAV and S3. The desktop and the [command line](docs/automation.md) share the same Rust transfer engine.
+A native file manager for folders here and elsewhere, with built-in SFTP, FTP, explicit FTPS, WebDAV and S3. Two folders stand side by side and any number more stand behind them as tabs. The desktop and the [command line](docs/automation.md) share the same Rust transfer engine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/elsewhere-dark.png">
-  <img alt="Local and remote folders in Elsewhere" src="docs/elsewhere.png">
+  <img alt="A folder on this computer beside a folder on a host, in Elsewhere" src="docs/elsewhere.png">
 </picture>
 
 ## Open a workspace
@@ -13,7 +13,9 @@ Download a [desktop build](https://github.com/killedoxygen/elsewhere/actions/wor
 
 The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, install `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig1 libvulkan1` and your graphics driver. For a software renderer, install `mesa-vulkan-drivers`.
 
-Choose the **Local folder** to open on this computer. In **Where to?**, enter an alias, `user@host:port`, `studio:~/sites/atlas` or `sftp://user@host:2222/srv/data`. For separate fields, choose **Enter details** or press Tab, pick a protocol and choose **Use address**. Review the address before connecting.
+A window opens with a folder on this computer on the left and a question on the right: **Where to?** Enter an alias, `user@host:port`, `studio:~/sites/atlas` or `sftp://user@host:2222/srv/data`, or pick one of the places listed under the field. A folder on this computer is as good an answer as a host. For separate fields, choose **Enter details** or press Shift+Tab, pick a protocol and choose **Connect**.
+
+Each folder is a tab on the rail above it. The plus beside a tab opens another folder behind it, and either kind of folder can be on either side. A tab's menu moves it across the seam, opens the same folder again, reconnects, disconnects or closes it. Tick a tab that stands behind on the far side to send to it as well as to the folder in front.
 
 To start with the current local folder and a specific remote folder, run `elsewhere . studio:~/sites/atlas`.
 
@@ -28,17 +30,17 @@ To start with the current local folder and a specific remote folder, run `elsewh
 | Amazon S3 | `s3://ACCESS_KEY_ID@bucket/work?region=eu-west-1` | Defaults to `us-east-1` |
 | S3-compatible | `s3+https://ACCESS_KEY_ID@studio:9000/bucket/work` | Custom path-style endpoint |
 
-Use **Settings → Saved sites** to add an address or preview imports from FileZilla XML and Cyberduck XML bookmarks. Imports use the account, host, port and name. Passwords and unsupported protocols are skipped. **Mark live** identifies a production account in the remote pane and on delete confirmations. The host menu can also save a site.
+Use **Settings → Sites** to add an address or bring sites from FileZilla XML and Cyberduck XML bookmarks. Imports use the account, host, port and name. Passwords and unsupported protocols are skipped. Ticking **Live** marks a production account on its tab and on delete confirmations. A host's tab menu can also keep it as a site.
 
 ## Sign in
 
-For a direct SFTP address, Elsewhere uses built-in SSH. The default port is 22 and the default username is your local account name. Use the sign-in sheet for a password, a private key, an available SSH agent or keyboard-interactive prompts.
+For a direct SFTP address, Elsewhere uses built-in SSH. The default port is 22 and the default username is your local account name. A host asks where its files will be shown, with what has already happened above the question: enter a password, choose a private key, use an available SSH agent or answer keyboard-interactive prompts.
 
-Enter passwords and S3 secrets in the sign-in sheet. On protected connections, **Save in keychain** stores the credential with the operating system after the first successful listing. **Use saved** retrieves it. The host menu can forget it. SSH passwords are scoped to the verified server key as well as the account. Key passphrases are never saved. Cleartext connections cannot use saved credentials.
+Passwords and S3 secrets are typed into a field of their own. On protected connections, **Keep it in the keychain** stores the credential with the operating system once the sign-in has worked. **Use the one kept** retrieves it. The tab menu can forget it. SSH passwords are scoped to the verified server key as well as the account. Key passphrases are never saved. Cleartext connections cannot use saved credentials.
 
-On first use, Elsewhere checks the default `~/.ssh/known_hosts` file. For an unknown server, verify the SHA-256 fingerprint with the administrator before you click **Trust and connect**. Elsewhere remembers the key for that host and port in its configuration folder under `elsewhere/host-keys`, separately from activity history. A changed or revoked key stops sign-in. The host menu shows the active transport and lets you copy the built-in connection’s fingerprint.
+On first use, Elsewhere checks the default `~/.ssh/known_hosts` file. For an unknown server, verify the SHA-256 fingerprint with the administrator before you click **Trust and connect**. Return never accepts a key. Elsewhere remembers the key for that host and port in its configuration folder under `elsewhere/host-keys`, separately from activity history. A changed or revoked key stops sign-in. The tab menu shows the active transport and lets you copy the built-in connection’s key.
 
-Simple SSH aliases with a literal `HostName` and optional `User` and `Port` can use built-in SSH. WSL and aliases requiring additional SSH configuration use system OpenSSH. For wildcard rules, custom trust files, certificates, proxies or managed SSH policies, turn on **Settings → Always use OpenSSH** before connecting. Reconnect existing sessions to apply the change. These routes need the appropriate `ssh` executable. Elsewhere never switches transports automatically after a failure.
+Simple SSH aliases with a literal `HostName` and optional `User` and `Port` can use built-in SSH. WSL and aliases requiring additional SSH configuration use system OpenSSH. For wildcard rules, custom trust files, certificates, proxies or managed SSH policies, turn on **Settings → Always use the system’s OpenSSH** before connecting. Reconnect existing sessions to apply the change. These routes need the appropriate `ssh` executable. Elsewhere never switches transports automatically after a failure.
 
 ## Work with files
 
@@ -46,39 +48,54 @@ Use Command in place of Ctrl on macOS.
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+K | Open a saved pair, recent folder or another host |
-| Tab | Switch panes |
-| Ctrl+L | Go to a folder |
+| Ctrl+T | Another folder behind this one |
+| Ctrl+K | Another folder across the seam |
+| Ctrl+W | Close this folder |
+| Alt+1 to 9 | Bring a folder of this side forward |
+| Tab | Cross the seam |
+| Ctrl+B | Show or put away the shelf |
+| Ctrl+L | Go to a folder: the tab turns into a path to type |
+| Alt+↑, Alt+←, Alt+→ | The folder above, back and forward |
+| Ctrl+1 to 4 | List, icons, tree or columns |
 | Ctrl+F | Filter the current listing |
-| Ctrl+G | Find the selected name in the other pane |
-| Ctrl+Shift+F | Find names recursively with a pattern such as `*.jpg` |
-| Ctrl+H | Toggle hidden files in the active pane |
+| Ctrl+Shift+F | Look below this folder with a pattern such as `*.jpg` |
+| Ctrl+G | Find the selected name across the seam |
+| Ctrl+H | Toggle hidden files |
+| Letters | Jump to the name they spell |
 | Space | Preview text and images |
-| Arrow keys | Step through files |
+| Shift+Space | See both versions of a file that is on both sides |
 | Ctrl+E | Edit a text file in your preferred editor |
-| Ctrl+Enter | Send the selection to the other pane |
-| Ctrl+C | Copy selected files |
-| Ctrl+V | Paste files, including from another connected host |
-| Ctrl+J | Review transfers, pause, resume or resolve conflicts |
-| Ctrl+D | Save and link the two open folders |
-| Ctrl+Shift+S | Compare folders |
-| Ctrl+, | Open Settings |
+| Ctrl+Enter | Send the selection across the seam |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut and paste, including from another connected host |
+| Ctrl+D | Duplicate |
+| F2 | Rename in the row, or part of several names at once |
+| Ctrl+N, Ctrl+Shift+N | New file, new folder |
+| Del | Move to the Trash here, or delete elsewhere after asking |
+| Ctrl+I | Info and permissions |
+| Ctrl+J | The list of transfers |
+| Ctrl+. | Pause everything, or carry on |
+| Ctrl+Shift+D | Save the two open folders as a pair |
+| Ctrl+Shift+S | Compare the two open folders |
+| Ctrl+, | Settings |
+| ? | Every key |
 
-Drag between panes or drop desktop files onto a remote folder. For the reverse trip, choose **Copy for file manager** and keep Elsewhere open until you paste.
+Drag between folders, onto a folder's row, or drop desktop files onto any folder. For the reverse trip, choose **Copy for the file manager** and keep Elsewhere open until you paste.
 
-Remote edits use a local working copy. Keep Elsewhere running while you edit. Saves upload automatically, with a review step if the remote file has changed. **Open edits** shows your working copies.
+A file in flight shows on its own row in the folder it is headed for: filling in, waiting its turn, or asking what to do. The list of transfers groups everything by where it is going.
 
-If several files have the same names as files in the destination, **Apply to all** answers all pending conflicts in that folder. New conflicts still ask for a decision.
+Remote edits use a local working copy. Keep Elsewhere running while you edit. Saves upload automatically, and the file asks on its row if it changed there in the meantime. **Settings → Files open in your editor** shows your working copies.
 
-In **Compare**, expand a folder and tick each file on the side you want to send from. Press Enter to review replacements. You can include both directions in the same transfer. Comparison respects each pane’s hidden file setting and never deletes files.
+A file that is already there asks on its own row: **Skip**, **Replace** or **Keep both**. When several ask at once, the list of transfers offers one answer for all of them. New conflicts still ask for a decision.
 
-Regular folder copies include hidden files and skip links and special files. Manual deletion is permanent.
+In **Compare**, expand a folder and tick each file on the side you want to send from. Press Enter to review replacements. You can include both directions in the same transfer. Comparison respects each folder’s hidden file setting and never deletes files.
 
-Select multiple entries and right-click **Add prefix** to preview a batch rename. **Permissions** sets a three-digit octal mode on the selected Unix or SFTP entries. Batch operations check the selection before making changes and report where they stop if a later edit fails.
+Regular folder copies include hidden files and skip links and special files. Deleting on this computer moves to the Trash and offers to undo; deleting elsewhere asks first and is permanent, folders included.
 
-**Settings → Verify copies by reading back** compares the source with the closed staging file before publication. This costs an extra read of both files. Open a completed transfer to see elapsed time, retries, verification count and the SHA-256 digest for a verified single file. **Transfer speed** limits copy payload across new jobs in the window. Zero is unlimited.
+Select several entries and press F2 to replace part of each name, with every new name shown before anything changes. **Info and permissions** shows who may do what as tick boxes, with the octal number beside them, for Unix and SFTP entries. Batch operations check the selection before making changes and report where they stop if a later edit fails.
 
-**Remember activity** stores recent folder paths and transfer history on this device. Turn it off in **Settings** to clear that history and disable recovery across launches. Saved folder pairs are kept separately.
+**Settings → Check each file after it arrives** compares the source with the closed staging file before publication. This costs an extra read of both files. Open a completed transfer to see elapsed time, retries, verification count and the SHA-256 digest for a verified single file. The speed setting under **Sending** limits copy payload across new jobs in the window. Zero is unlimited.
+
+**Remember where I have been** stores recent folder paths and transfer history on this device. Turn it off in **Settings** to clear that history and disable recovery across launches. Saved folder pairs are kept separately.
 
 ## Long-distance transfers
 
@@ -92,7 +109,20 @@ For a new file on the same SFTP connection, Elsewhere can ask the server to [cop
 
 Built-in SSH can reuse a private key selected for a single-step login for the life of that session. Each additional connection uses the original address and checks the server fingerprint. On Linux and macOS, system OpenSSH must report a matching endpoint, account, server key and user key for each noninteractive login. Existing OpenSSH control socket settings take precedence. If additional connections are unavailable, the copy continues over the original connection.
 
-After a connection drops, Elsewhere reconnects with increasing delays. A transfer can restart automatically up to three times. If that fails, open **Transfers** to see the reason and retry when the connection is stable. Elsewhere checks the saved portion against the source before reusing it. If the source changed or the bytes disagree, choose **Review** and then **Start over** to discard the partial copy. See [provider limits and recovery](docs/automation.md#provider-limits) for differences between servers.
+After a connection drops, Elsewhere reconnects with increasing delays. A transfer can restart automatically up to three times. If that fails, the file says why on its row and in **Transfers**, with one way to try again when the connection is stable. Elsewhere checks the saved portion against the source before reusing it. If the source changed or the bytes disagree, choose **Start over** to discard the partial copy. See [provider limits and recovery](docs/automation.md#provider-limits) for differences between servers.
+
+## How the code is laid out
+
+The repository is a Cargo workspace. The app is at the root and three libraries sit under `crates/`.
+
+| Crate | What it holds |
+| --- | --- |
+| `explorer` | A file manager's folders and the views that draw them: listing, order, filter, selection, history, and the list, icons, tree and columns layouts. It knows nothing about SSH or transfers; another GPUI app can host it by implementing one trait. Without its `view` feature it is only the model. |
+| `engine` | Everything done without a window: addresses, SSH aliases, sessions over SFTP, FTP, WebDAV and S3, the transfer engine, comparison, search, previews and saved places. The command line uses it directly. |
+| `kit` | The design system: tokens, primitives, the glyph sheet, the text field and the window frame. |
+| `elsewhere` (root) | `src/model` is what the window knows and does, `src/ui` is how it is drawn, `src/cli` is the command line. |
+
+`design/mock` holds the source of the design the interface follows.
 
 ## Connection checks
 

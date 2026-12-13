@@ -15,6 +15,8 @@ enum Line {
     /// Where a group is going, and how it is getting on.
     Going(String, String),
     Job(usize),
+    /// Several in one group are asking: answer them all at once.
+    Asking(Vec<u64>),
     /// Why the transfer above did not arrive.
     Why(usize),
     Arrived,
@@ -93,6 +95,15 @@ impl Desktop {
                 }
             };
             lines.push(Line::Going(to, note));
+            let asking: Vec<u64> = indices
+                .iter()
+                .map(|&i| &list[i])
+                .filter(|job| matches!(job.status, Status::Conflict(_)))
+                .map(|job| job.task.id)
+                .collect();
+            if asking.len() > 1 {
+                lines.push(Line::Asking(asking));
+            }
             for index in indices {
                 lines.push(Line::Job(index));
                 if matches!(list[index].status, Status::Failed(_)) {
@@ -226,6 +237,45 @@ impl Desktop {
                     Action::ClearFinished,
                 ))
                 .into_any_element(),
+            Line::Asking(ids) => {
+                use crate::model::Answer;
+                let jobs: Vec<&Job> = ids
+                    .iter()
+                    .filter_map(|&id| self.app.jobs.find(id).map(|(_, job)| job))
+                    .collect();
+                // One answer for all of them has to land them in one folder.
+                let together = jobs.first().is_some_and(|first| {
+                    let folder = first.task.to.parent();
+                    jobs.iter().all(|job| job.task.to.parent() == folder)
+                });
+                let mut line = row()
+                    .h(px(metric::ROW))
+                    .w_full()
+                    .pl(px(8.))
+                    .pr(px(2.))
+                    .gap(px(4.))
+                    .child(label(format!("{} are asking", ids.len())).flex_1());
+                for (answer, title) in [
+                    (Answer::Skip, "Skip"),
+                    (Answer::Replace, "Replace"),
+                    (Answer::KeepBoth, "Keep both"),
+                ] {
+                    if !together || !jobs.iter().all(|job| answer.applies(job, true)) {
+                        continue;
+                    }
+                    let face = if answer == Answer::KeepBoth {
+                        primary(title, p)
+                    } else {
+                        button(title, p).font_weight(STRONG)
+                    };
+                    line = line.child(face.h(px(22.)).px(px(8.)).action(
+                        title,
+                        cx,
+                        Action::Answer(ids.clone(), answer),
+                    ));
+                }
+                line.into_any_element()
+            }
             Line::Why(index) => {
                 let Some(job) = self.app.jobs.get(index) else {
                     return div().h(px(metric::ROW)).into_any_element();
@@ -347,13 +397,16 @@ impl Desktop {
                     Status::Waiting => jobs::waiting(job),
                     Status::Paused => "Paused".into(),
                     Status::Canceled => "Stopped".into(),
+                    // The shelf is narrow: there the size alone leaves the name its room.
+                    _ if self.view.shelf => format::bytes(job.transferred),
                     _ => {
-                        let from = match (job.task.from.host(), job.task.to.host()) {
-                            (Some(host), None) => words::paths::host_label(&self.app.book, host),
-                            (_, Some(host)) => words::paths::host_label(&self.app.book, host),
+                        let place = match (job.task.from.host(), job.task.to.host()) {
+                            (Some(host), None) | (_, Some(host)) => {
+                                words::paths::host_label(&self.app.book, host)
+                            }
                             _ => "here".into(),
                         };
-                        format!("{from}, {}", format::bytes(job.transferred))
+                        format!("{place}, {}", format::bytes(job.transferred))
                     }
                 };
                 line = line
