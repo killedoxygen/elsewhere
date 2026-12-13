@@ -84,7 +84,7 @@ start_workspace() {
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 
 # Remember the pair, review one-way sync, and follow a matching subfolder.
-click 270 175
+click 270 116
 key ctrl+d
 key Return
 key ctrl+shift+s
@@ -100,7 +100,7 @@ expect_file "$remote/assets/nested.txt" "$local_dir/assets/nested.txt"
 expect_file "$remote/README.md" "$local_dir/README.md"
 expect_file "$remote/Home.txt" "$local_dir/Home.txt"
 grep -qx keep "$remote/server.txt"
-click 270 147
+click 270 88
 key Return
 sleep 0.4
 key ctrl+k
@@ -109,13 +109,13 @@ key Return
 sleep 0.6
 
 # The remote-only file remains on studio. Paste its reference on another host.
-click 800 259
+click 800 200
 key ctrl+c
 switch_to archive
 key ctrl+v
 expect_file "$root/archive/server.txt" "$remote/server.txt"
 switch_to studio
-click 800 231
+click 800 172
 key space
 key Escape
 key ctrl+e
@@ -129,19 +129,19 @@ sleep 0.5
 echo concurrent > "$remote/README.md"
 echo mine > "$working"
 sleep 2
-click 800 147
+click 800 88
 key Return
 expect_file "$remote/README copy.md" "$working"
 grep -qx concurrent "$remote/README.md"
 # Local file lists have no text representation on X11. Ctrl+V must still work.
 sleep 0.4
 echo clipboard > "$local_dir/clipboard.txt"
-click 270 490
+click 270 431
 key ctrl+r
 sleep 0.5
-click 270 175
+click 270 116
 key ctrl+c
-click 800 490
+click 800 431
 key ctrl+v
 expect_file "$remote/clipboard.txt" "$local_dir/clipboard.txt"
 
@@ -155,14 +155,14 @@ for name in one two; do
     echo original > "$root/studio/Batch/$name.txt"
 done
 start_workspace "$root/Batch" 'studio:~/Batch'
-click 270 147
+click 270 88
 key ctrl+a
 key ctrl+Return
 sleep 0.6
 xdotool windowsize "$win" 650 435
 sleep 0.4
-click 365 142
-click 593 170
+click 371 83
+click 599 111
 for name in one two; do
     expect_file "$root/studio/Batch/$name copy.txt" "$root/Batch/$name.txt"
     grep -qx original "$root/studio/Batch/$name.txt"
@@ -175,7 +175,7 @@ kill "$pid"
 wait "$pid" || true
 pid=
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
-click 270 175
+click 270 116
 key ctrl+shift+f
 xdotool type 'nested.txt'
 key Return
@@ -187,16 +187,16 @@ expect_file "$remote/nested.txt" "$local_dir/assets/nested.txt"
 key alt+Left
 sleep 0.5
 key ctrl+a
-xdotool mousemove --window "$win" 270 175 click 3
+xdotool mousemove --window "$win" 270 116 click 3
 sleep 0.3
-click 339 288
+click 339 229
 xdotool type '750'
 key Return
 test "$(stat -c %a "$local_dir/Home.txt")" = 750
 key ctrl+a
-xdotool mousemove --window "$win" 270 175 click 3
+xdotool mousemove --window "$win" 270 116 click 3
 sleep 0.3
-click 340 261
+click 340 202
 xdotool type 'v2-'
 key Return
 expect_file "$local_dir/v2-Home.txt"

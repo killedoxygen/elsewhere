@@ -456,12 +456,12 @@ impl Desktop {
                         ))
                         .child(word("/").mx(px(6.)).text_color(faint));
                 }
-                for i in total - shown..total {
+                for (i, step) in steps.iter().enumerate().skip(total - shown) {
                     let end = i + 1 == total;
                     if i > total - shown {
                         path = path.child(word("/").mx(px(6.)).text_color(faint));
                     }
-                    let to = steps[i].location.clone();
+                    let to = step.location.clone();
                     path = path.child(
                         word(name_of(i).to_owned())
                             .text_color(if end { tone.ink } else { quiet })
@@ -474,7 +474,7 @@ impl Desktop {
                                     d.app.apply(Action::Navigate(side, to.clone()))
                                 }
                             })
-                            .tooltip(hint(steps[i].location.label(), p)),
+                            .tooltip(hint(step.location.label(), p)),
                     );
                 }
                 tab = tab.child(path);

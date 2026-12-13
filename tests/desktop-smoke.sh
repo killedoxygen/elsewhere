@@ -77,7 +77,7 @@ sleep 1
 xdotool type --delay 25 'demo@stu'
 sleep 0.3
 [[ ! -e "$root/queried" ]]
-xdotool mousemove --window "$win" 818 441 click 1
+xdotool mousemove --window "$win" 821 338 click 1
 for _ in {1..50}; do
     [[ -f "$root/queried" ]] && break
     sleep 0.1
@@ -91,7 +91,7 @@ for _ in {1..50}; do
 done
 [[ -s "$root/peer-request" ]]
 sleep 0.5
-xdotool mousemove --window "$win" 828 355 click 1
+xdotool mousemove --window "$win" 1112 294 click 1
 for _ in {1..50}; do
     [[ $(wc -l < "$root/peer-request") -eq 2 ]] && break
     sleep 0.1
@@ -114,8 +114,8 @@ sleep 1
 select_and_send() {
     xdotool mousemove --window "$win" "$1" 86 click 1
     sleep 0.2
-    # Both directions share the same selection action in the bottom bar.
-    xdotool mousemove --window "$win" 1180 747 click 1
+    # Both directions share the one arrow on the seam between the folders.
+    xdotool mousemove --window "$win" 620 23 click 1
     for _ in {1..50}; do
         if [[ -f $2 ]]; then return; fi
         sleep 0.1
@@ -170,10 +170,13 @@ check_history_row() {
 }
 sleep 0.4
 mkdir "$root/remote/away"
-xdotool mousemove --window "$win" 82 700 click 1
+# Transfers live at the foot of the shelf; bring the shelf out first.
+xdotool mousemove --window "$win" 24 23 click 1
 sleep 0.35
-check_history_row 840 "$root/remote/away" 114 "From upload" "$root/remote"
-check_history_row 398 "$root/remote" 86 "From history" "$HOME"
+xdotool mousemove --window "$win" 82 717 click 1
+sleep 0.35
+check_history_row 840 "$root/remote/away" 106 "From upload" "$root/remote"
+check_history_row 398 "$root/remote" 78 "From history" "$HOME"
 echo "Upload, download and transfer history verified through the GUI"
 
 if [[ ${ELSEWHERE_STRESS:-0} == 1 ]]; then
