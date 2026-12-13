@@ -61,11 +61,11 @@ fn lines<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) -> V
                 let picture = host
                     .picture(key, index, entry)
                     .map(|image| {
+                        // The whole picture, however it is proportioned.
                         img(image)
                             .w(px(72.))
                             .h(px(46.))
-                            .object_fit(ObjectFit::Cover)
-                            .rounded(px(4.))
+                            .object_fit(ObjectFit::Contain)
                             .into_any_element()
                     })
                     .unwrap_or_else(|| {

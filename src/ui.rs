@@ -102,6 +102,8 @@ pub struct Desktop {
     blank: explorer::view::State,
     /// What is on its way into the folders in front, worked out once a frame.
     landing: HashMap<TabId, workspace::Landing>,
+    /// Picture files a layout wanted to draw this frame and had no picture of yet.
+    pictures_wanted: std::cell::RefCell<Vec<std::path::PathBuf>>,
     /// What the open info sheet shows.
     info: Option<sheets::Info>,
     /// A side waiting for the system's folder picker, which needs the window to open.
@@ -213,6 +215,7 @@ impl Desktop {
             states: HashMap::new(),
             blank: Default::default(),
             landing: HashMap::new(),
+            pictures_wanted: Default::default(),
             info: None,
             pending_browse: None,
             binned: None,
@@ -551,6 +554,21 @@ impl Render for Desktop {
                 self.login_field = None;
                 self.sync_input(w, cx);
             }
+        }
+        // Rows are drawn after this returns, so what they wanted is collected once the
+        // frame is done.
+        let icons = [Side::Left, Side::Right]
+            .iter()
+            .any(|&side| self.app.pane(side).mode() == explorer::folder::Mode::Icons);
+        if icons {
+            let entity = cx.entity();
+            w.on_next_frame(move |_, cx| {
+                entity.update(cx, |this, _| {
+                    for path in this.pictures_wanted.take() {
+                        this.app.want_picture(path);
+                    }
+                });
+            });
         }
         if let Some(side) = self.pending_browse.take() {
             self.browse_folder(side, cx);

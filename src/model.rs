@@ -13,7 +13,8 @@ mod transfers;
 pub use compare::{Comparison, Line, Table};
 pub use editing::EditSession;
 pub use folders::{
-    Ask, BatchEdit, Folders, MAX_RESULTS, Place, Preview, Search, Selection, Stage, Tab, TabId,
+    Ask, BatchEdit, Folders, LARGEST, MAX_RESULTS, Picture, Place, Preview, Search, Selection,
+    Stage, Tab, TabId, readable,
 };
 pub use preferences::Preferences;
 pub use rows::Rows;
@@ -70,6 +71,8 @@ pub struct Model {
     pub comparison: Comparison,
     pub preview: [Preview; 2],
     pub search: Option<Search>,
+    /// Small pictures of local picture files, by path.
+    pub pictures: std::collections::HashMap<PathBuf, Picture>,
     clipboard: folders::Clipboard,
     pub edits: BTreeMap<u64, EditSession>,
     pub linked: Option<Pair>,
@@ -124,6 +127,7 @@ impl Model {
             comparison: Comparison::Closed,
             preview: Default::default(),
             search: None,
+            pictures: Default::default(),
             clipboard: Default::default(),
             edits: BTreeMap::new(),
             linked: None,

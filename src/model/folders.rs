@@ -5,11 +5,13 @@ mod browse;
 mod change;
 mod clipboard;
 mod find;
+mod pictures;
 mod preview;
 
 pub use change::{BatchEdit, Selection};
 pub(super) use clipboard::{Clipboard, Export};
 pub use find::{MAX_RESULTS, Search};
+pub use pictures::{LARGEST, Picture, readable};
 pub use preview::Preview;
 
 use engine::{Side, transfer::Node};

@@ -31,6 +31,8 @@ const SCALE: u32 = 3;
 const GLYPH: f32 = 24.;
 /// A field in a tab is at least this wide, and no wider than the second.
 const FIELD: (f32, f32) = (200., 360.);
+/// What a tab behind says when something in it is waiting for an answer.
+const ASKING: &str = "Asking";
 
 /// The curve a front tab comes down on. A path cannot be clipped to, so the shape is
 /// rendered once per colour at three times the size and scaled by the compositor.
@@ -105,6 +107,8 @@ struct Behind {
     tick: Option<bool>,
     /// How far along what is arriving into it is.
     arriving: Option<f32>,
+    /// Something that arrived in it is waiting for an answer.
+    asking: bool,
     /// It belongs to the other side: the window is showing one side at a time.
     across: bool,
     width: f32,
@@ -155,12 +159,21 @@ impl Desktop {
         let arriving = tab
             .node()
             .and_then(|node| words::jobs::arriving(&self.app.jobs, &node));
+        let asking = tab.node().is_some_and(|node| {
+            self.app
+                .jobs
+                .group(crate::model::Group::Review)
+                .iter()
+                .any(|index| self.app.jobs[index].task.to.parent() == node)
+        });
         let name = self.tab_name(tab, side);
         let mut width = 12. + self.wide(&name, PLAIN) + 12.;
         if tick.is_some() {
             width += 16. + GAP;
         }
-        if let Some(share) = arriving {
+        if asking {
+            width += GAP + self.wide(ASKING, PLAIN);
+        } else if let Some(share) = arriving {
             width += GAP + self.wide(&percent(share), PLAIN);
         }
         Behind {
@@ -169,6 +182,7 @@ impl Desktop {
             here: tab.is_here(),
             tick,
             arriving,
+            asking,
             across,
             width,
         }
@@ -671,10 +685,31 @@ impl Desktop {
             );
         }
         face = face.child(word(tab.name.clone()));
-        if let Some(share) = tab.arriving {
+        if tab.asking {
+            face = face.child(word(ASKING).text_color(p.accent));
+        } else if let Some(share) = tab.arriving {
             face = face.child(word(percent(share)).text_color(p.accent));
         }
         let across = tab.across;
+        // Rows let go on a tab are sent to its folder without bringing it forward.
+        let lit = mix(t.behind, p.accent_fill, 0.34);
+        let face = face
+            .drag_over::<explorer::view::Dragged>(move |style, _, _, _| style.bg(lit))
+            .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(lit))
+            .on_drop(
+                cx.listener(move |d, dragged: &explorer::view::Dragged, _, cx| {
+                    cx.stop_propagation();
+                    d.drop_on_tab(id, dragged.from, dragged.generation);
+                    cx.notify()
+                }),
+            )
+            .on_drop(cx.listener(move |d, paths: &ExternalPaths, _, cx| {
+                cx.stop_propagation();
+                if let Some(to) = d.app.folders.tab(id).and_then(|tab| tab.node()) {
+                    d.apply(Action::Drop(paths.paths().to_vec(), to));
+                }
+                cx.notify()
+            }));
         face.tap(("behind", id), cx, move |d: &mut Self| {
             if across {
                 d.app.folders.active = d.app.folders.active.opposite();
@@ -706,6 +741,26 @@ impl Desktop {
         let path = words::paths::shorten(&pane.path.label(), &pane.home.label());
         self.app.folders.active = side;
         self.view.open_path(side, path);
+    }
+
+    /// Send what was picked up in one folder to the folder of a tab it was let go on.
+    fn drop_on_tab(&mut self, onto: TabId, from: TabId, generation: u64) {
+        let current = self
+            .app
+            .folders
+            .tab(from)
+            .is_some_and(|tab| tab.folder.generation == generation);
+        let source = self.app.folders.side_of(from);
+        let to = self
+            .app
+            .folders
+            .tab(onto)
+            .filter(|_| self.app.stage(onto) == Stage::Open)
+            .and_then(|tab| tab.node());
+        if let (Some(source), Some(to), true) = (source, to, current && onto != from) {
+            let items = self.app.selection(source);
+            self.apply(Action::SendTo(items, to));
+        }
     }
 
     /// Show or put away the shelf, and remember the choice.

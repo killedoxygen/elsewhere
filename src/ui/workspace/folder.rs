@@ -227,6 +227,30 @@ impl Host for Desktop {
         mark
     }
 
+    fn picture(&self, key: Key, row: usize, entry: &Entry) -> Option<Arc<RenderImage>> {
+        use crate::model::Picture;
+        let tab = self.app.folders.tab(key)?;
+        // Only what is on this computer: a picture elsewhere would have to be fetched.
+        if !tab.is_here()
+            || entry.kind != Kind::File
+            || entry.size > crate::model::LARGEST
+            || !crate::model::readable(&entry.name)
+        {
+            return None;
+        }
+        let explorer::Location::Local(path) = tab.folder.location(row) else {
+            return None;
+        };
+        match self.app.pictures.get(&path) {
+            Some(Picture::Ready(picture)) => Some(picture.clone()),
+            Some(_) => None,
+            None => {
+                self.pictures_wanted.borrow_mut().push(path);
+                None
+            }
+        }
+    }
+
     fn ghosts(&self, key: Key) -> Vec<Ghost> {
         let mut ghosts = self
             .landing

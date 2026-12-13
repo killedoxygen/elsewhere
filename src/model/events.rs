@@ -15,6 +15,8 @@ pub(super) enum Event {
     /// A folder beside the one in front was read, for a tree or a column.
     Branch(TabId, u64, Location, Result<Vec<explorer::Entry>, String>),
     Edited(Node, Result<()>),
+    /// A small picture of a file on this computer, when it could be read as one.
+    Picture(PathBuf, Option<image::RgbaImage>),
     Found(u64, Result<Vec<(Node, Kind)>>),
     Finished {
         index: usize,
@@ -117,6 +119,7 @@ impl Model {
                     }
                     self.folder_changed(&folder);
                 }
+                Event::Picture(path, small) => self.pictured(path, small),
                 Event::Branch(id, generation, at, result) => {
                     if let Some(tab) = self.folders.tab_mut(id)
                         && tab.folder.generation == generation
