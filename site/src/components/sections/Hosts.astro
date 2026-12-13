@@ -1,0 +1,157 @@
+---
+import Glyph from '@/components/primitives/Glyph.astro';
+import Room from '@/components/primitives/Room.astro';
+import Statement from '@/components/primitives/Statement.astro';
+import { copy, destinations } from '@/data/copy';
+---
+
+<div class="row hosts">
+  <Room>
+    <div class="room-body">
+      <div class="room-top soft"><Glyph name="host" /></div>
+      <Statement as="h2" {...copy.hosts} />
+    </div>
+  </Room>
+  <Room class="hosts__where" label={copy.hosts.caption}>
+    <div class="examples" role="radiogroup" aria-label={copy.hosts.caption}>
+      {destinations.map(({ label, size, parts }) => (
+        <label class="example">
+          <input class="vh" type="radio" name="destination" checked={label === 'Folder'} />
+          <span class="example__label">{label}</span>
+          <span class="address" style={`--size: ${size}cqi`}>
+            {parts.map(([value, name]) =>
+              name ? (
+                <span class="address__part">
+                  <span class="lit">{value}</span>
+                  <span class="address__note">{name}</span>
+                </span>
+              ) : <span class="address__separator">{value}</span>
+            )}
+          </span>
+        </label>
+      ))}
+    </div>
+  </Room>
+</div>
+
+<style>
+  :global(.hosts__where) {
+    display: grid;
+    padding: var(--pad);
+    container-type: inline-size;
+    min-block-size: clamp(18rem, 36cqi, 30rem);
+  }
+
+  .examples {
+    display: grid;
+    grid-template-columns: repeat(4, max-content);
+    position: relative;
+    grid-template-rows: max-content 1fr;
+    column-gap: clamp(0.75rem, 3cqi, 2rem);
+    justify-content: center;
+    font-size: clamp(0.875rem, 2.2cqi, 1.125rem);
+    letter-spacing: -0.02em;
+    font-weight: 500;
+  }
+
+  .example { display: contents; }
+
+  .example__label {
+    display: grid;
+    align-items: center;
+    grid-row: 1;
+    min-block-size: var(--target);
+    color: #aaa7aa;
+    cursor: pointer;
+    transition: color 0.2s ease;
+    position: relative;
+  }
+
+  .example__label::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0.25rem;
+    block-size: 2px;
+    background: var(--red-3);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.25s var(--ease-out);
+  }
+
+  input:focus-visible + .example__label {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+  }
+
+  input:checked + .example__label,
+  .example__label:hover { color: var(--bone); }
+
+  input:checked + .example__label::after { transform: scaleX(1); }
+
+  .address {
+    grid-row: 2;
+    user-select: text;
+    display: none;
+    justify-content: center;
+    align-items: center;
+    inset-block: 0;
+    position: absolute;
+    inset-inline: 0;
+    font-size: var(--size);
+    line-height: 1;
+    letter-spacing: -0.055em;
+    white-space: nowrap;
+  }
+
+  input:checked ~ .address { display: flex; }
+
+  .address__separator { color: #d8394c; }
+  .address__part { position: relative; }
+  .address__part .lit { --lit: linear-gradient(130deg, #ffab91, #ff4751 76%); }
+  .address__part:nth-child(n + 3) .lit { --lit: linear-gradient(120deg, #ff625f, #df253e); }
+
+  .address__note {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 100%;
+    display: grid;
+    justify-content: center;
+    padding-block-end: 0.75rem;
+    color: #c4bdbe;
+    user-select: none;
+    font-size: clamp(0.8125rem, 2cqi, 1rem);
+    letter-spacing: -0.015em;
+  }
+
+  .address__note::after {
+    content: '';
+    position: absolute;
+    inset: auto 0.1em 0;
+    block-size: 0.44em;
+    border: 1px solid #865056;
+    border-bottom: none;
+    border-radius: 0.33em 0.33em 0 0;
+  }
+
+  .address__part:nth-child(even of .address__part) .address__note {
+    inset-block: 100% auto;
+    padding-block: 0.75rem 0;
+  }
+
+  .address__part:nth-child(even of .address__part) .address__note::after {
+    inset-block: 0 auto;
+    transform: rotate(180deg);
+  }
+
+  @container (width < 24rem) {
+    .examples {
+      font-size: clamp(0.75rem, 4.65cqi, 0.9375rem);
+      justify-content: space-between;
+      column-gap: 0;
+    }
+  }
+
+  @container wall (min-width: 60rem) {
+    .hosts { grid-template-columns: minmax(0, 38fr) minmax(0, 62fr); }
+  }
+</style>

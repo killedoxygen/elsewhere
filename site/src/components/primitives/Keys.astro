@@ -1,0 +1,57 @@
+---
+import type { KeyCap } from '@/lib/types';
+import Glyph from './Glyph.astro';
+
+interface Props {
+  keys: readonly KeyCap[];
+}
+
+const { keys } = Astro.props;
+---
+
+<span class="keys">
+  {
+    keys.map((key) =>
+      key.kind === 'mod' ? (
+        <>
+          <kbd data-os-show="macos">
+            <Glyph name="cmd" />
+            <span class="vh">Command</span>
+          </kbd>
+          <kbd data-os-show="linux windows">Ctrl</kbd>
+        </>
+      ) : key.kind === 'glyph' ? (
+        <kbd>
+          <Glyph name={key.glyph} />
+          <span class="vh">{key.name}</span>
+        </kbd>
+      ) : (
+        <kbd>{key.label}</kbd>
+      ),
+    )
+  }
+</span>
+
+<style>
+  .keys {
+    display: inline-flex;
+    gap: 0.3125rem;
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+
+  kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 1.875rem;
+    block-size: 1.875rem;
+    padding-inline: 0.5625rem;
+    border-radius: 0.4375rem;
+    background: var(--key);
+    color: var(--bone);
+    font: 500 var(--step-small) / 1 var(--font-sans);
+    --glyph-size: 1rem;
+  }
+
+</style>

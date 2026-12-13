@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0">
+<style>
+  .fw-local {
+    --stock: url(#local-stock);
+    --cut: url(#local-cut);
+    --well: url(#local-well);
+    --vellum: url(#local-vellum);
+    --paper: url(#local-paper);
+    --face: url(#local-face);
+    --turn: url(#local-turn);
+    --board: url(#local-board);
+    --lip: url(#local-lip);
+    --hinge: url(#local-hinge);
+    --ink: #25080e;
+    --fibre: #ffdab7;
+    --inner: #701420;
+    --crease: #bf2135;
+    --spine: #7d101f;
+  }
+  .fw-remote {
+    --stock: url(#remote-stock);
+    --cut: url(#remote-cut);
+    --well: url(#remote-well);
+    --vellum: url(#remote-vellum);
+    --paper: url(#remote-paper);
+    --face: url(#remote-face);
+    --turn: url(#remote-turn);
+    --board: url(#remote-board);
+    --lip: url(#remote-lip);
+    --hinge: url(#remote-hinge);
+    --ink: #f7394c;
+    --fibre: #ea3444;
+    --inner: #e63149;
+    --crease: #951525;
+    --spine: #3a0712;
+  }
+</style>
+<defs>
+  <linearGradient id="local-stock" gradientUnits="userSpaceOnUse" x1="122" y1="114" x2="198" y2="407">
+    <stop stop-color="#7b1625"/><stop offset=".5" stop-color="#48101b"/><stop offset="1" stop-color="#29090d"/>
+  </linearGradient>
+  <linearGradient id="local-cut" gradientUnits="userSpaceOnUse" x1="84" y1="121" x2="160" y2="387">
+    <stop stop-color="#e03948"/><stop offset=".5" stop-color="#8a0f1f"/><stop offset="1" stop-color="#440813"/>
+  </linearGradient>
+  <linearGradient id="local-well" gradientUnits="userSpaceOnUse" x1="85" y1="229" x2="174" y2="202">
+    <stop stop-color="#29070d"/><stop offset=".5" stop-color="#42121b"/><stop offset="1" stop-color="#180709"/>
+  </linearGradient>
+  <linearGradient id="local-vellum" gradientUnits="userSpaceOnUse" x1="179" y1="205" x2="391" y2="100">
+    <stop stop-color="#ce2433"/><stop offset=".5" stop-color="#fc5360"/><stop offset="1" stop-color="#ff9d86"/>
+  </linearGradient>
+  <linearGradient id="local-paper" gradientUnits="userSpaceOnUse" x1="208" y1="241" x2="379" y2="89">
+    <stop stop-color="#ed3646"/><stop offset=".5" stop-color="#ff695f"/><stop offset="1" stop-color="#ffbfa1"/>
+  </linearGradient>
+  <linearGradient id="local-face" gradientUnits="userSpaceOnUse" x1="211" y1="262" x2="386" y2="161">
+    <stop stop-color="#ff655e"/><stop offset=".5" stop-color="#ffa388"/><stop offset="1" stop-color="#ffd6b9"/>
+  </linearGradient>
+  <linearGradient id="local-turn" gradientUnits="userSpaceOnUse" x1="245" y1="196" x2="256" y2="207">
+    <stop stop-color="#9e1028"/><stop offset=".5" stop-color="#e6434d"/><stop offset="1" stop-color="#ffac91"/>
+  </linearGradient>
+  <linearGradient id="local-board" gradientUnits="userSpaceOnUse" x1="217" y1="247" x2="278" y2="443">
+    <stop stop-color="#eb3645"/><stop offset=".5" stop-color="#b01529"/><stop offset="1" stop-color="#670815"/>
+  </linearGradient>
+  <linearGradient id="local-lip" gradientUnits="userSpaceOnUse" x1="162" y1="282" x2="508" y2="183">
+    <stop stop-color="#f03b54"/><stop offset=".5" stop-color="#ffa789"/><stop offset="1" stop-color="#eb2f47"/>
+  </linearGradient>
+  <linearGradient id="local-hinge" gradientUnits="userSpaceOnUse" x1="230" y1="424" x2="238" y2="449">
+    <stop stop-color="#991326"/><stop offset=".5" stop-color="#6e091a"/><stop offset="1" stop-color="#39080c"/>
+  </linearGradient>
+  <linearGradient id="remote-stock" gradientUnits="userSpaceOnUse" x1="122" y1="114" x2="198" y2="407">
+    <stop stop-color="#6a1121"/><stop offset=".5" stop-color="#3e0b15"/><stop offset="1" stop-color="#250608"/>
+  </linearGradient>
+  <linearGradient id="remote-cut" gradientUnits="userSpaceOnUse" x1="84" y1="121" x2="160" y2="387">
+    <stop stop-color="#1a0d0e"/><stop offset=".5" stop-color="#600b13"/><stop offset="1" stop-color="#220507"/>
+  </linearGradient>
+  <linearGradient id="remote-well" gradientUnits="userSpaceOnUse" x1="85" y1="229" x2="174" y2="202">
+    <stop stop-color="#cc172a"/><stop offset=".5" stop-color="#940e23"/><stop offset="1" stop-color="#650a13"/>
+  </linearGradient>
+  <linearGradient id="remote-vellum" gradientUnits="userSpaceOnUse" x1="179" y1="205" x2="391" y2="100">
+    <stop stop-color="#1d1011"/><stop offset=".5" stop-color="#0b0a0a"/><stop offset="1" stop-color="#281011"/>
+  </linearGradient>
+  <linearGradient id="remote-paper" gradientUnits="userSpaceOnUse" x1="208" y1="241" x2="379" y2="89">
+    <stop stop-color="#3b1117"/><stop offset=".5" stop-color="#100b0b"/><stop offset="1" stop-color="#250f14"/>
+  </linearGradient>
+  <linearGradient id="remote-face" gradientUnits="userSpaceOnUse" x1="211" y1="262" x2="386" y2="161">
+    <stop stop-color="#210b10"/><stop offset=".5" stop-color="#0b0909"/><stop offset="1" stop-color="#0b0809"/>
+  </linearGradient>
+  <linearGradient id="remote-turn" gradientUnits="userSpaceOnUse" x1="245" y1="196" x2="256" y2="207">
+    <stop stop-color="#7e101d"/><stop offset=".5" stop-color="#320c15"/><stop offset="1" stop-color="#170809"/>
+  </linearGradient>
+  <linearGradient id="remote-board" gradientUnits="userSpaceOnUse" x1="217" y1="247" x2="278" y2="443">
+    <stop stop-color="#1d1112"/><stop offset=".5" stop-color="#0c0a0b"/><stop offset="1" stop-color="#240d12"/>
+  </linearGradient>
+  <linearGradient id="remote-lip" gradientUnits="userSpaceOnUse" x1="162" y1="282" x2="508" y2="183">
+    <stop stop-color="#961b2e"/><stop offset=".5" stop-color="#f84f54"/><stop offset="1" stop-color="#8a0a18"/>
+  </linearGradient>
+  <linearGradient id="remote-hinge" gradientUnits="userSpaceOnUse" x1="230" y1="424" x2="238" y2="449">
+    <stop stop-color="#36070c"/><stop offset=".5" stop-color="#16090e"/><stop offset="1" stop-color="#0b090b"/>
+  </linearGradient>
+<clipPath id="fw-edge"><path id="fw-silhouette" d="M38 147C34.8 136.6 39 129.4 49.5 126.6L111 110.4C121 107.75 126 109 132.4 116.5L145 131.2Q151 138.3 161 135.6L166 134.25L166.5 123C166.9 116 169 111.5 176 109.5L457 33C464 31 468 33 469 40L468 74.1L509 62.9Q521.5 59.5 519.5 70.9L512 111.8L551.5 101Q564.4 97.4 560.4 109.2L543.2 165.1L585 153.5C601.5 148.9 608.6 153.8 603.7 169.8L553.5 334Q548 353 529 359.2L165 477C149 482.2 140 475.1 135 459Z"/></clipPath>
+
+<g id="fw-back">
+<path fill="var(--cut)" d="M38 147C34.8 136.6 39 129.4 49.5 126.6L111 110.4C121 107.75 126 109 132.4 116.5L145 131.2Q151 138.3 161 135.6L166 134.25L440 59L526 342L156 481Q141 478 135 459Z"/>
+<path fill="var(--stock)" d="M42 148Q37.6 133.6 52 129.8L112 113.9Q122 111.2 129.3 119L142.4 133.4Q151 142.1 162 139L440 63L526 342L151 480Z"/>
+
+<path fill="var(--well)" stroke="var(--ink)" stroke-width="2.5" d="M73 190Q71 183.5 78 181.6L445 81L525 341L156 461Z"/>
+<path fill="var(--inner)" d="M75.6 193.9L146.4 422.5L80.7 194.3Q78.2 186 86.3 183.8L158.1 161L79.3 182.6Q72.5 184.4 75.6 193.9Z"/>
+</g>
+<g id="fw-vellum" stroke="var(--ink)" stroke-width="2.6" stroke-linejoin="round">
+<path fill="var(--vellum)" d="M166 134.25L166.5 123C166.9 116 169 111.5 176 109.5L457 33C464 31 468 33 469 40L468 74.1L450 318L148 436Z"/>
+<path fill="var(--crease)" stroke="none" d="M167.8 126L153.1 372.6L171 130Q171.5 118 177.6 112.6Q168.4 114 167.8 126Z"/>
+</g>
+<g id="fw-paper" stroke="var(--ink)" stroke-width="2.6" stroke-linejoin="round">
+<path fill="var(--paper)" d="M150 428L196 159Q197.7 147.6 207 145.1L468 74.1L509 62.9Q521.5 59.5 519.5 70.9L512 111.8L477 332Z"/>
+<path fill="var(--crease)" stroke="none" d="M197.2 160L175.9 285L200 160Q201.1 151 209.6 146.2Q199 147.8 197.2 160Z"/>
+</g>
+<g id="fw-face" stroke="var(--ink)" stroke-width="2.6" stroke-linejoin="round">
+<!-- Carry the sheet beyond the moving tear so its far outline stays hidden. -->
+<path fill="var(--face)" d="M159 429L229.8 212L262 180.5L512 111.8L585 92Q600 88 596 101L556 265L492 331Z"/>
+<path fill="var(--turn)" stroke-width="2.1" d="M229.8 212L262 180.5Q259 185 257.5 196L256.4 203.8Q255.9 208.7 250.5 209L238 209.6Q233 210 229.8 212Z"/>
+<path fill="var(--ink)" stroke="none" d="M280 190L294 186.15L289.8 199.9L275.7 203.8Z"/>
+<path fill="none" stroke="var(--ink)" stroke-width="2.8" d="M308 184.3L431.7 150.25M305 194.3L389 171M271.5 218.1L359.4 193.6"/>
+<!-- These last two rules sit behind the cover when the folder is at rest. -->
+<path fill="none" stroke="var(--ink)" stroke-width="2.8" d="M260 256L324 238.3M256.7 266L302 253.5"/>
+</g>
+<g id="fw-flap">
+<path fill="var(--spine)" stroke="var(--ink)" stroke-width="2.6" d="M135 459L172 288Q176.3 267 198 261L322 226.47C324 225.91 325.6 226.24 326.9 227.53C337.9 238.7 368 230.42 379.2 212.4Q380.5 210.19 383.2 209.44L543.2 165.1L585 153.5C601.5 148.9 608.6 153.8 603.7 169.8L553.5 334Q548 353 529 359.2L165 477C149 482.2 140 475.1 135 459Z"/>
+<path fill="var(--lip)" d="M136.4 460L173.3 288.3Q177.5 268 198.4 262.3L322.4 227.72C324 227.28 324.9 227.38 326 228.5C338.3 240.33 369.1 231.41 380.3 213.1Q381.2 211.31 383.55 210.67L586 154.6Q610 148 602 173L587 201L183 317L140 469Z"/>
+<path fill="var(--board)" d="M139.3 456L175.9 291.3Q180.2 271.9 200 266.4L321.4 232.6Q323.2 232.1 324.5 233.3C337.2 245.22 370.9 236.65 382.5 217.1Q383.7 215.04 386.1 214.4L585.8 158.7Q609 152.2 601.8 173L552 334Q546.6 352 528 358L164 476C146 482 135.8 472 139.3 456Z"/>
+</g>
+<g id="fw-spine">
+<path fill="var(--hinge)" d="M140.1 452.4L551.7 321L547.5 344Q545 354.9 528 359.7L165 477Q137 485 139 457Z"/>
+<path fill="none" stroke="var(--spine)" stroke-width="1.9" d="M141 452L551.4 321"/>
+<path fill="none" stroke="var(--crease)" stroke-width="1.2" d="M141 454L550.7 323"/>
+</g>
+</defs>
+</svg>

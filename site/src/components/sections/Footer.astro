@@ -1,0 +1,102 @@
+---
+import Glyph from '@/components/primitives/Glyph.astro';
+import Room from '@/components/primitives/Room.astro';
+import Statement from '@/components/primitives/Statement.astro';
+import { copy } from '@/data/copy';
+import { footerLinks, site } from '@/data/site';
+
+// The strands meet behind the middle stroke of the w, as in the header.
+const strands = Array.from({ length: 38 }, (_, i) => {
+  const offset = (i / 37) * 2 - 1;
+  const y = (base: number, spread: number) => Math.round(base + spread * offset);
+  return `M-10 ${y(215, -90)} C200 ${y(120, 20)} 245 ${y(5, -120)} 482 162 S800 ${y(291, 80)} 1010 ${y(71, -44)}`;
+});
+---
+
+<Room as="footer" class="footer">
+  <div class="footer__head">
+    <Statement {...copy.footer} />
+    <nav class="footer__nav" aria-label="Project">
+      {footerLinks.map((link) => <a class="link" href={link.href}>{link.label}</a>)}
+      <a class="icon-link" href={site.repo} aria-label={`${site.name} on GitHub`}>
+        <Glyph name="github" />
+      </a>
+      <a class="icon-link" href="#top" aria-label="Back to top">
+        <svg viewBox="0 0 24 24" width="21" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <path d="M12 22V2M3 11l9-9 9 9" />
+        </svg>
+      </a>
+    </nav>
+  </div>
+  <div class="footer__name display-name" aria-hidden="true">
+    <svg viewBox="0 0 1000 280" fill="none" stroke="url(#ink)">
+      <defs>
+        <linearGradient id="ink">
+          <stop stop-color="#990e22" />
+          <stop offset=".23" stop-color="#fa4453" />
+          <stop offset=".49" stop-color="#ff8775" />
+          <stop offset=".8" stop-color="#f10621" />
+          <stop offset="1" stop-color="#900516" />
+        </linearGradient>
+      </defs>
+      {strands.map((d, i) => (
+        <path d={d} stroke-width={i % 8 === 0 ? 1.8 : 0.7} stroke-dasharray={i % 5 === 1 ? '1 3' : undefined} />
+      ))}
+    </svg>
+    {Array.from(site.name, (letter) => <span>{letter}</span>)}
+  </div>
+</Room>
+
+<style>
+  :global(.footer) {
+    display: grid;
+    gap: clamp(2.5rem, 6.5cqi, 8rem);
+    padding-block: var(--pad) 2.3cqi;
+  }
+
+  .footer__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem 2.5rem;
+    padding-inline: var(--pad);
+    z-index: 1;
+  }
+
+  .footer__nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: clamp(0.5rem, 1.8cqi, 1.625rem);
+    margin-block: -0.5rem;
+    margin-inline-end: -0.75rem;
+    font-size: var(--step-small);
+    font-weight: 500;
+  }
+
+  .footer__name {
+    position: relative;
+    text-align: center;
+    line-height: 0.96;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .footer__name svg {
+    position: absolute;
+    inset: auto 0 -2.3cqi;
+    inline-size: 100%;
+    z-index: 1;
+  }
+
+  .footer__name span {
+    position: relative;
+  }
+
+  .footer__name span:nth-of-type(odd) { z-index: 2; }
+
+  @media (forced-colors: active) {
+    .footer__name svg { display: none; }
+  }
+</style>

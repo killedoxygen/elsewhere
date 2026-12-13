@@ -1,0 +1,40 @@
+---
+import { archName, downloadUrl, formatSize, platformById } from '@/lib/release';
+import type { Build } from '@/lib/types';
+
+interface Props {
+  build: Build;
+}
+
+const { build } = Astro.props;
+const platform = platformById(build.platform);
+const arch = archName(platform, build.arch);
+const detail = `${platform.name} ${arch} ${build.format}, ${formatSize(build.bytes)}`;
+---
+
+<a class="builds__file" href={downloadUrl(build)} aria-label={`Download ${detail}`} title={detail}>{arch}</a>
+
+<style>
+  .builds__file {
+    position: relative;
+    color: var(--red-2);
+    text-decoration: underline;
+    text-decoration-thickness: 0.045em;
+    text-underline-offset: 0.14em;
+    text-decoration-skip-ink: none;
+    transition: color 0.2s ease;
+  }
+
+  .builds__file::before {
+    content: '';
+    position: absolute;
+    inset: 50% -0.1em auto;
+    block-size: max(100%, var(--target));
+    transform: translateY(-50%);
+  }
+
+  .builds__file:is(:hover, :focus-visible) {
+    color: var(--bone);
+    text-decoration-color: var(--red-3);
+  }
+</style>

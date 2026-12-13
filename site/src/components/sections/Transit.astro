@@ -1,0 +1,119 @@
+---
+import Glyph from '@/components/primitives/Glyph.astro';
+import Keys from '@/components/primitives/Keys.astro';
+import Room from '@/components/primitives/Room.astro';
+import Shot from '@/components/primitives/Shot.astro';
+import Statement from '@/components/primitives/Statement.astro';
+import transfers from '@/assets/shots/transfers.png';
+import { copy } from '@/data/copy';
+import { keys } from '@/data/shortcuts';
+
+const sizes = '(min-width: 60rem) 100vw, 260vw';
+---
+
+<div class="row transit">
+  <Room>
+    <div class="room-body">
+      <div class="room-top soft">
+        <Glyph name="transfers" />
+        <Keys keys={[keys.mod, { kind: 'text', label: 'J' }]} />
+      </div>
+      <Statement as="h2" {...copy.transit} />
+    </div>
+  </Room>
+  <Room class="transit__view">
+    <div
+      class="depth"
+      role="img"
+      aria-label="A file uploading in Elsewhere. Its progress shows on the row where it will land in the remote folder, and a file that could not be written offers Retry on its own row."
+    >
+      <div class="depth__plane">
+        <Shot src={transfers} alt="" sizes={sizes} class="depth__far" />
+        <Shot src={transfers} alt="" sizes={sizes} class="depth__near" />
+      </div>
+    </div>
+  </Room>
+</div>
+
+<style>
+  :global(.transit__view) {
+    min-block-size: clamp(17rem, 78cqi, 30rem);
+  }
+
+  /*
+   * The shot lies back in space, turned about the rows this section talks about.
+   * `--fx` and `--fy` are where those rows sit in the picture.
+   */
+  .depth {
+    position: absolute;
+    inset: 0;
+    container-type: size;
+    perspective: 120cqi;
+    perspective-origin: 50% 30%;
+    --fx: 0.79;
+    --fy: 0.64;
+    --plane: var(--plane-size, 230cqi);
+  }
+
+  .depth::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(215deg, var(--surface) 2%, transparent 42%),
+      linear-gradient(0deg, var(--surface), transparent 34%);
+  }
+
+  .depth__plane {
+    position: absolute;
+    inline-size: var(--plane);
+    aspect-ratio: 2480 / 1536;
+    inset-inline-start: calc(52cqi - var(--fx) * var(--plane));
+    inset-block-start: calc(46cqb - var(--fy) * var(--plane) * 1536 / 2480);
+    transform-origin: calc(var(--fx) * 100%) calc(var(--fy) * 100%);
+    transform:
+      translate(calc(var(--nx) * -1.4cqi), calc(var(--ny) * -1cqi))
+      rotateX(calc(44deg + var(--ny) * -2.5deg))
+      rotateZ(calc(-20deg + var(--nx) * 2deg))
+      scale(1.7);
+    transition: transform 1.2s var(--ease-settle);
+  }
+
+  .depth__plane :global(img) {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    max-inline-size: none;
+  }
+
+  /* everything is slightly out of focus except the rows in question */
+  .depth__plane :global(.depth__far) {
+    filter: blur(calc(var(--plane) * 0.0022));
+  }
+
+  .depth__plane :global(.depth__near) {
+    -webkit-mask-image: radial-gradient(30% 24% at calc(var(--fx) * 100%) calc(var(--fy) * 100%), #000 50%, transparent);
+    mask-image: radial-gradient(30% 24% at calc(var(--fx) * 100%) calc(var(--fy) * 100%), #000 50%, transparent);
+  }
+
+  @container wall (min-width: 38rem) {
+    .depth {
+      --plane-size: 150cqi;
+    }
+  }
+
+  @container wall (min-width: 60rem) {
+    .transit {
+      grid-template-columns: minmax(0, 36fr) minmax(0, 64fr);
+    }
+
+    :global(.transit__view) {
+      min-block-size: clamp(22rem, 40cqi, 40rem);
+    }
+
+    .depth {
+      --plane-size: 165cqi;
+    }
+  }
+</style>

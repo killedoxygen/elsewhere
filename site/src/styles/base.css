@@ -1,0 +1,166 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--ground);
+  color-scheme: dark;
+  scroll-behavior: smooth;
+  scroll-padding-block-start: var(--seam);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--bone);
+  font: 400 var(--step-body) / 1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* One continuous print behind the cards, including the space between them. */
+@media screen and (forced-colors: none) {
+  body {
+    background:
+      radial-gradient(circle, rgb(122 62 75 / 0.32) 0.5px, transparent 1.1px) 0 0 / 4px 4px,
+      linear-gradient(90deg, #060506, transparent 20%, transparent 80%, #060506),
+      var(--ground);
+  }
+}
+
+img,
+picture,
+svg {
+  display: block;
+  max-inline-size: 100%;
+}
+
+img {
+  block-size: auto;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+::selection {
+  background: var(--red-4);
+  color: var(--ink);
+}
+
+.soft {
+  color: var(--soft);
+}
+
+/* text made of light: the type is a window, so it is filled with a gradient, not a colour */
+.lit {
+  background: var(--lit, var(--light-sweep));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+/* a text link: a slit opens under it from the left and closes to the right */
+.link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: var(--target);
+}
+
+.link::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0.6875rem;
+  block-size: 1px;
+  background: var(--link-line, var(--red-4));
+  transform: scaleX(var(--link-rest, 0));
+  transform-origin: 100% 50%;
+  transition: transform 0.45s var(--ease-out);
+}
+
+/* an icon-only link or button */
+.icon-link {
+  display: inline-grid;
+  place-items: center;
+  inline-size: var(--target);
+  block-size: var(--target);
+  border-radius: 0.75rem;
+  transition: background-color 0.3s ease;
+}
+
+@media (hover: hover) {
+  .link:hover::after {
+    transform: scaleX(1);
+    transform-origin: 0 50%;
+  }
+
+  .icon-link:hover {
+    background: rgb(239 237 232 / 0.1);
+  }
+}
+
+/* present for assistive technology only */
+.vh {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* things that depend on the visitor's platform: see scripts/platform.ts */
+:root[data-os='macos'] [data-os-show]:not([data-os-show~='macos']),
+:root[data-os='linux'] [data-os-show]:not([data-os-show~='linux']),
+:root[data-os='windows'] [data-os-show]:not([data-os-show~='windows']) {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-play-state: paused !important;
+    transition: none !important;
+  }
+}
+
+/* forced colours: gradients vanish, so lit type falls back to real text colour */
+@media (forced-colors: active) {
+  .lit {
+    background: none;
+    color: CanvasText;
+    -webkit-text-fill-color: CanvasText;
+  }
+}
+
+@media print {
+  html,
+  body {
+    background: #fff;
+    color: #000;
+  }
+}

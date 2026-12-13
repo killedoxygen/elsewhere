@@ -1,0 +1,117 @@
+---
+import Keyboard from '@/components/Keyboard.astro';
+import Keys from '@/components/primitives/Keys.astro';
+import Room from '@/components/primitives/Room.astro';
+import Statement from '@/components/primitives/Statement.astro';
+import { copy } from '@/data/copy';
+import { shortcuts } from '@/data/shortcuts';
+import { sections } from '@/data/site';
+import type { KeyCap } from '@/lib/types';
+
+function keyName(key: KeyCap) {
+  if (key.kind === 'glyph') return key.glyph;
+  return key.kind === 'text' ? key.label : 'mod';
+}
+---
+
+<Room class="shortcuts" id={sections.shortcuts} label="Keyboard shortcuts">
+  <div class="shortcuts__demo">
+    <Statement as="h2" {...copy.shortcuts} />
+    <Keyboard />
+  </div>
+  <div class="shortcuts__list" role="radiogroup" aria-label="Show a shortcut on the keyboard">
+    {
+      shortcuts.map((shortcut, index) => (
+        <label class="shortcuts__row">
+          <input
+            class="vh"
+            type="radio"
+            name="combination"
+            value={shortcut.keys.map(keyName).join(' ')}
+            checked={index === 0}
+            disabled
+          />
+          <Keys keys={shortcut.keys} />
+          <span>{shortcut.action}</span>
+        </label>
+      ))
+    }
+  </div>
+</Room>
+
+<script>
+  const group = document.querySelector<HTMLElement>('.shortcuts__list')!;
+  const caps = document.querySelectorAll<HTMLElement>('[data-cap]');
+  const choices = group.querySelectorAll('input');
+
+  function show(choice: HTMLInputElement) {
+    const mod = document.documentElement.dataset.os === 'macos' ? 'cmd' : 'ctrl';
+    const keys = new Set(choice.value.replace('mod', mod).split(' '));
+    // Show one of each modifier, even on keyboards with two Shift or Command keys.
+    for (const cap of caps) cap.toggleAttribute('data-down', keys.delete(cap.dataset.cap!));
+    for (const radio of choices) radio.parentElement!.toggleAttribute('data-preview', radio === choice);
+  }
+
+  const restore = () => show(group.querySelector('input:checked')!);
+  for (const radio of choices) {
+    radio.disabled = false;
+    radio.addEventListener('change', restore);
+    radio.parentElement!.addEventListener('pointerenter', (event) => {
+      if (event.pointerType === 'mouse') show(radio);
+    });
+  }
+  group.addEventListener('pointerleave', restore);
+  group.addEventListener('focusin', restore);
+  restore();
+</script>
+
+<style>
+  :global(.shortcuts) {
+    display: grid;
+    align-items: center;
+    gap: clamp(1.5rem, 5cqi, 6rem);
+    padding: var(--pad);
+  }
+
+  .shortcuts__demo {
+    display: grid;
+    gap: clamp(1.5rem, 3cqi, 3.5rem);
+    min-inline-size: 0;
+  }
+
+  .shortcuts__row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 7.5rem 1fr;
+    align-items: center;
+    gap: 1rem;
+    min-block-size: clamp(2.875rem, 3.7cqi, 4rem);
+    padding-block: 0.25rem;
+    font-size: clamp(0.9375rem, 1.23cqi, 1.25rem);
+    letter-spacing: -0.016em;
+    color: #b9b4b6;
+    transition: color 0.2s ease;
+  }
+
+  .shortcuts__row:has(input:enabled) { cursor: pointer; }
+  .shortcuts__row:has(:focus-visible) {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+  }
+
+  .shortcuts__row[data-preview] { color: var(--bone); }
+  .shortcuts__row[data-preview] :global(kbd) {
+    background: var(--light-keys);
+    color: var(--ink);
+  }
+
+  @container wall (width >= 56rem) {
+    :global(.shortcuts) {
+      grid-template-columns: 1.04fr 1fr;
+    }
+  }
+
+  @container wall (width < 24rem) {
+    .shortcuts__row { grid-template-columns: 7.125rem 1fr; gap: 0.625rem; }
+  }
+</style>

@@ -1,0 +1,27 @@
+---
+import { Picture } from 'astro:assets';
+
+interface Props {
+  src: ImageMetadata;
+  /** Empty for a purely decorative copy of a shot that is described elsewhere. */
+  alt: string;
+  /** How wide the shot is drawn, as a `sizes` value. */
+  sizes: string;
+  loading?: 'lazy' | 'eager';
+  class?: string;
+}
+
+const { src, alt, sizes, loading = 'lazy', class: className } = Astro.props;
+const widths = [640, 960, 1280, 1600, src.width].filter((w) => w <= src.width);
+---
+
+<Picture
+  src={src}
+  alt={alt}
+  widths={widths}
+  sizes={sizes}
+  formats={['avif', 'webp']}
+  loading={loading}
+  decoding="async"
+  class={className}
+/>

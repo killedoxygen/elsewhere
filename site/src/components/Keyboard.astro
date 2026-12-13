@@ -1,0 +1,112 @@
+---
+import Glyph from '@/components/primitives/Glyph.astro';
+import { keys } from '@/data/shortcuts';
+
+const rows = [
+  ['esc', ...'1234567890-=', 'delete'],
+  ['tab', ...'QWERTYUIOP[]', '\\'],
+  ['caps', ...'ASDFGHJKL;', "'", 'enter'],
+  ['shift', ...'ZXCVBNM,./', 'shift'],
+  ['ctrl', 'fn', 'alt', 'cmd', 'space', 'cmd', 'alt', 'left', 'up', 'right'],
+];
+const widths: Record<string, number> = {
+  delete: 2, tab: 1.5, '\\': 1.5, caps: 1.75, enter: 2.25, shift: 2.5,
+  ctrl: 1.25, cmd: 1.25, space: 5.25,
+};
+const symbols = {
+  enter: keys.enter.glyph, shift: keys.shift.glyph, tab: keys.tab.glyph,
+} as const;
+const legends: Record<string, string> = { space: '', delete: '⌫', left: '←', up: '↕', right: '→' };
+---
+
+<div class="keyboard" aria-hidden="true">
+  <div class="keyboard__deck">
+    {rows.map((row) => (
+      <div class="keyboard__row">
+        {row.map((key) => (
+          <span
+            data-cap={key}
+            data-down={['ctrl', 'enter'].includes(key) || undefined}
+            style={widths[key] ? `--units: ${widths[key]}` : undefined}
+          >
+            {key === 'cmd' ? (
+              <>
+                <span data-os-show="macos"><Glyph name="cmd" /></span>
+                <span data-os-show="linux windows">super</span>
+              </>
+            ) : key in symbols ? (
+              <Glyph name={symbols[key as keyof typeof symbols]} />
+            ) : (legends[key] ?? key)}
+          </span>
+        ))}
+      </div>
+    ))}
+  </div>
+</div>
+
+<style>
+  .keyboard {
+    container-type: inline-size;
+    perspective: 130cqi;
+    user-select: none;
+    pointer-events: none;
+    margin-block: 4.5% 6%;
+  }
+
+  .keyboard__deck {
+    padding: 1.15cqi;
+    border-radius: 2.45cqi;
+    background: linear-gradient(140deg, #332e30, #181618 76%);
+    transform: rotateX(27deg) rotateZ(-8deg);
+    box-shadow:
+      inset 0 0.18cqi 0.15cqi #61585b,
+      0 0.7cqi 0 #100e10,
+      0 1.2cqi 0 #100f10,
+      0 3cqi 4cqi -1cqi rgb(0 0 0 / 60%);
+  }
+
+  .keyboard__row {
+    display: flex;
+    block-size: 6.5cqi;
+    line-height: 1;
+    color: #bcb6b7;
+    --glyph-size: 2.4cqi;
+  }
+
+  [data-cap] {
+    flex: var(--units, 1) 0 0;
+    display: grid;
+    place-items: center;
+    font-size: 2cqi;
+    font-weight: 500;
+    letter-spacing: -0.035em;
+    margin: 0.29cqi 0.24cqi 0.68cqi;
+    border-radius: 0.96cqi;
+    background: linear-gradient(155deg, #373335, #272426);
+    box-shadow:
+      inset 0 0.13cqi 0.22cqi #625c5f,
+      inset 0 -0.14cqi 0.16cqi #1c191a,
+      0 0.43cqi 0 #131113,
+      0 0.72cqi 0.45cqi #090709;
+    transition: transform 0.14s var(--ease-out), box-shadow 0.14s ease;
+  }
+
+  [data-cap='ctrl'], [data-cap='alt'], [data-cap='fn'], [data-cap='cmd'],
+  [data-cap='caps'], [data-cap='esc'] { font-size: 1.5cqi; }
+
+  [data-down] {
+    color: #21050b;
+    background: linear-gradient(140deg, var(--red-2), var(--red-4) 60%, var(--red-5));
+    box-shadow:
+      inset 0 0.18cqi 0.25cqi #ffaaa1,
+      inset 0 -0.16cqi 0.2cqi #a61328,
+      0 0.22cqi 0 #680716,
+      0 0.5cqi 0.28cqi #0a0709,
+      0 -0.15cqi 2.9cqi rgb(255 42 61 / 28%);
+    transform: translateY(0.35cqi);
+  }
+
+  @media (forced-colors: active) {
+    .keyboard { display: none; }
+  }
+</style>

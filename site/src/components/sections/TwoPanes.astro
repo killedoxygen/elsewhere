@@ -1,0 +1,115 @@
+---
+import Keys from '@/components/primitives/Keys.astro';
+import Room from '@/components/primitives/Room.astro';
+import Shot from '@/components/primitives/Shot.astro';
+import Statement from '@/components/primitives/Statement.astro';
+import workspace from '@/assets/shots/workspace.png';
+import { copy } from '@/data/copy';
+import { send } from '@/data/shortcuts';
+import { sections } from '@/data/site';
+---
+
+<section class="panes" id={sections.panes} aria-label="Two panes">
+  <Room as="div" class="panes__side">
+    <span class="panes__word panes__word--here lit" aria-hidden="true">here</span>
+    <Statement as="h2" {...copy.panes.here} />
+  </Room>
+  <Room as="div" class="panes__side">
+    <span class="panes__word panes__word--else lit" aria-hidden="true">elsewhere</span>
+    <Statement as="h2" {...copy.panes.elsewhere}>
+      <Keys keys={send} />
+    </Statement>
+  </Room>
+  <div class="panes__shot">
+    <Shot
+      src={workspace}
+      alt="Elsewhere with a folder on this machine in the left pane and a folder on the host named studio in the right pane. Two files are selected and the arrow between the panes is ready to send them."
+      sizes="(min-width: 60rem) 84vw, (min-width: 38rem) 130vw, 210vw"
+    />
+  </div>
+</section>
+
+<style>
+  /* The two cards share one screenshot, with the pane divider centred on the gap. */
+  .panes {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--seam);
+    --shot: 210cqi;
+    --shot-rise: 86cqi;
+    --shot-gap: clamp(1.5rem, 4cqi, 3.5rem);
+    --side-pad: clamp(0.75rem, 2.4cqi, 2.25rem);
+  }
+
+  .panes :global(.panes__side) {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(0.75rem, 2.2cqi, 2rem);
+    padding-block: clamp(1.25rem, 3.2cqi, 3rem) calc(var(--shot-rise) + var(--shot-gap));
+    padding-inline: var(--side-pad);
+  }
+
+  .panes__word {
+    display: block;
+    inline-size: fit-content;
+    font-size: min(9.2cqi, (50cqi - var(--seam) / 2 - 2 * var(--side-pad)) / 4.5, 10.5rem);
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.06em;
+    padding-block-end: 0.08em;
+  }
+
+  .panes__word--here {
+    --lit: linear-gradient(90deg, var(--red-7), var(--red-5));
+  }
+
+  .panes__word--else {
+    --lit: linear-gradient(98deg, var(--red-5), var(--red-3) 45%, var(--red-1));
+  }
+
+  .panes :global(.statement) {
+    font-size: clamp(1.0625rem, 0.6rem + 1.9cqi, 2.25rem);
+  }
+
+  .panes :global(.keys) {
+    margin-inline-start: 0.15em;
+  }
+
+  .panes__shot {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    z-index: 2;
+    overflow: clip;
+    border-radius: 0 0 var(--radius) var(--radius);
+    /* Let the window shadow fade into the card above the screenshot. */
+    block-size: calc(var(--shot-rise) + var(--shot-gap));
+  }
+
+  .panes__shot :global(img) {
+    position: absolute;
+    inset-block-start: var(--shot-gap);
+    inset-inline-start: calc(50% - var(--shot) / 2);
+    inline-size: var(--shot);
+    max-inline-size: none;
+    border-radius: calc(var(--shot) * 0.012) calc(var(--shot) * 0.012) 0 0;
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.08),
+      0 1.25rem 2.75rem rgb(0 0 0 / 0.5);
+  }
+
+  @container wall (min-width: 38rem) {
+    .panes {
+      --shot: 130cqi;
+      --shot-rise: 52cqi;
+    }
+  }
+
+  @container wall (min-width: 60rem) {
+    .panes {
+      --shot: 84cqi;
+      --shot-rise: 35cqi;
+    }
+  }
+</style>

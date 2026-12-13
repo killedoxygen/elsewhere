@@ -1,0 +1,150 @@
+.wall {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  gap: var(--seam);
+  max-inline-size: var(--page-max);
+  margin-inline: auto;
+  --frame-top: max(var(--seam), env(safe-area-inset-top));
+  --frame-bottom: max(var(--seam), env(safe-area-inset-bottom));
+  padding-block: var(--frame-top) var(--frame-bottom);
+  padding-inline: max(var(--seam), env(safe-area-inset-left)) max(var(--seam), env(safe-area-inset-right));
+  container: wall / inline-size;
+
+  /* The brightest point on each seam, measured across the whole wall.
+     The two rows that meet there share the same position. */
+  --light-download: 79%;
+  --light-workspace: 39%;
+  --light-compare: 6%;
+  --light-hosts: 20%;
+  --light-shortcuts: 55%;
+  --light-builds: 96%;
+  --light-footer: 43%;
+}
+
+/* The name spans both columns. The indent offsets the E’s side bearing
+   so the central stroke of the w lands at 48.2% of the wall. */
+.display-name {
+  font-size: 20.95cqi;
+  font-weight: 576;
+  letter-spacing: -0.055em;
+  text-indent: -0.11em;
+}
+
+/* a horizontal run of rooms; each section decides its own columns */
+.row {
+  position: relative;
+  display: grid;
+  gap: var(--seam);
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+}
+
+.hero {
+  --light-top: 2%;
+  --light-bottom: var(--light-download);
+}
+
+.panes {
+  --light-top: var(--light-download);
+  --light-bottom: var(--light-workspace);
+}
+
+.transit {
+  --light-top: var(--light-workspace);
+  --light-bottom: var(--light-compare);
+  --light-stack: 85%;
+}
+
+.compare {
+  --light-top: var(--light-compare);
+  --light-bottom: var(--light-hosts);
+  --light-stack: 79%;
+}
+
+.hosts {
+  --light-top: var(--light-hosts);
+  --light-bottom: var(--light-shortcuts);
+  --light-stack: 86%;
+}
+
+.shortcuts {
+  --light-top: var(--light-shortcuts);
+  --light-bottom: var(--light-builds);
+}
+
+.builds {
+  --light-top: var(--light-builds);
+  --light-bottom: var(--light-footer);
+}
+
+.footer {
+  --light-top: var(--light-footer);
+  --light-bottom: 12%;
+}
+
+/* Paired cards crop opposite ends of one row-wide gradient. The two
+   panes stay side by side even when other pairs stack. */
+.panes__side + .panes__side {
+  --light-side: right;
+}
+
+@container wall (width >= 60rem) {
+  .row > .room:nth-child(2) {
+    --light-side: right;
+  }
+}
+
+@container wall (width < 60rem) {
+  .row > .room:first-child {
+    --light-bottom: var(--light-stack);
+  }
+
+  .row > .room:nth-child(2) {
+    --light-top: var(--light-stack);
+  }
+}
+
+/* The cut-out lettering tint only the nearby gaps. These shadows
+   sit behind every card and use the section's own grid for placement. */
+.panes::before,
+.hosts::before,
+.wall::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  border-radius: 50%;
+  box-shadow: 0 0 5rem 1rem rgb(128 17 31 / 0.17);
+}
+
+.panes::before {
+  inset: 0 9% 68% 55%;
+}
+
+.hosts::before {
+  inset: 56% 0 8% 68%;
+}
+
+.wall::after {
+  inset: auto 8% 0;
+  block-size: 2rem;
+}
+
+/* shared room interior: a quiet top line and a statement anchored at the bottom */
+.room-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: clamp(2rem, 8cqi, 7rem);
+  block-size: 100%;
+  padding: var(--pad);
+}
+
+.room-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-block-size: 1.875rem;
+}

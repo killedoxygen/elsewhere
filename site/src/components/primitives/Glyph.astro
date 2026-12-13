@@ -1,0 +1,35 @@
+---
+import { glyphs, type GlyphName } from '@/data/glyphs';
+
+interface Props {
+  name: GlyphName;
+  /** Read out when the glyph stands in for a word; decorative when omitted. */
+  label?: string;
+  class?: string;
+}
+
+const { name, label, class: className } = Astro.props;
+---
+
+<svg
+  class:list={['glyph', className]}
+  viewBox="0 0 20 20"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  role={label ? 'img' : undefined}
+  aria-label={label}
+  aria-hidden={label ? undefined : 'true'}
+  set:html={glyphs[name]}
+/>
+
+<style>
+  .glyph {
+    display: block;
+    flex: none;
+    inline-size: var(--glyph-size, 1.25rem);
+    block-size: var(--glyph-size, 1.25rem);
+  }
+</style>

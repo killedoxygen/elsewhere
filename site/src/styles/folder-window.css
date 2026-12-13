@@ -1,0 +1,10 @@
+.flow .strip {
+  stroke-width: calc(var(--weight) * var(--pressure, 1));
+  animation: transfer linear infinite;
+}
+
+/* The resting speed and phase of each fibre stay intact through a push. */
+@keyframes transfer {
+  from { stroke-dashoffset: calc(var(--phase) - var(--travel, 0px)); }
+  to { stroke-dashoffset: calc(var(--phase) - var(--travel, 0px) - 360px); }
+}

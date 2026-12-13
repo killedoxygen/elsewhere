@@ -1,0 +1,235 @@
+---
+import GetRoom from '@/components/get/GetRoom.astro';
+import FolderWindow from '@/components/hero/FolderWindow.astro';
+import PlatformLinks from '@/components/hero/PlatformLinks.astro';
+import Glyph from '@/components/primitives/Glyph.astro';
+import Room from '@/components/primitives/Room.astro';
+import Statement from '@/components/primitives/Statement.astro';
+import { copy } from '@/data/copy';
+import { release } from '@/data/release';
+import { headerLinks, site } from '@/data/site';
+---
+
+<header id="top" class="hero">
+  <div class="hero__bar">
+    <span class="hero__version">v{release.version}</span>
+    <nav class="hero__nav" aria-label="Main">
+      {headerLinks.map((link) => <a class="link" href={link.href}>{link.label}</a>)}
+      <a class="icon-link" href={site.repo} aria-label={`${site.name} on GitHub`}>
+        <Glyph name="github" />
+      </a>
+    </nav>
+  </div>
+  <h1 class="hero__name display-name">{site.name}</h1>
+  <Room as="div" class="hero__local">
+    <div>
+      <Statement {...copy.hero} />
+      <PlatformLinks />
+    </div>
+  </Room>
+  <GetRoom />
+  <!-- Let the browser lay out both panels and their controls before the SVG arrives. -->
+  <FolderWindow />
+</header>
+
+<style>
+  /* With the panels side by side the headline and illustration change ink
+     exactly at the middle stroke of the w. */
+  .hero {
+    --crossing: 48.2%;
+    --air: clamp(0px, (100dvh - 54cqi - 2rem) / 6, 3cqi);
+    --inset: max(1.25rem, 3cqi);
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: var(--crossing) 1fr;
+    /* Only the artwork flexes. Extra lines of text can still grow the hero. */
+    grid-template-rows: auto auto 1fr auto;
+    min-block-size: calc(100dvh - var(--frame-top) - var(--frame-bottom));
+    margin-block-end: calc(var(--frame-bottom) - var(--seam));
+  }
+
+  .hero__bar,
+  .hero__name {
+    position: relative;
+    z-index: 2;
+    grid-column: 1 / -1;
+  }
+
+  .hero__bar {
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: calc(0.4cqi + var(--air)) calc(var(--inset) - 0.75rem) 0 var(--inset);
+    font-size: var(--step-small);
+    font-weight: 500;
+  }
+
+  .hero__version {
+    color: #b7b3b3;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hero__nav {
+    display: flex;
+    align-items: center;
+    gap: clamp(0.75rem, 2cqi, 1.625rem);
+    color: var(--ink);
+    --link-line: currentColor;
+  }
+
+  .hero__nav .icon-link {
+    margin-inline-start: -0.5rem;
+  }
+
+  .hero__name {
+    grid-row: 2;
+    margin: calc(0.6 * var(--air)) 0 calc(1.25cqi + 0.65 * var(--air));
+    line-height: 0.88;
+    text-align: center;
+    background: linear-gradient(90deg, var(--bone) var(--crossing), var(--ink) var(--crossing));
+    background-clip: text;
+    color: transparent;
+  }
+
+  .hero :global(.hero__local),
+  .hero :global(.get) {
+    padding: 0 var(--inset) max(1.25rem, 1.8cqi + 0.6 * var(--air));
+    min-inline-size: 0;
+  }
+
+  /* The first three tracks hold the nav, name and art in either order. */
+  .hero :global(.hero__local) {
+    grid-area: 1 / 1 / 5 / 2;
+    margin-inline-end: calc(var(--seam) / 2);
+    z-index: 0;
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: end;
+  }
+
+  .hero :global(.hero__local > div) {
+    grid-row: 4;
+    container: summary / inline-size;
+  }
+
+  .hero :global(.get) {
+    grid-area: 1 / 2 / 5 / 3;
+    margin-inline-start: calc(var(--seam) / 2);
+    --light-side: right;
+  }
+
+  .hero :global(.statement) {
+    max-inline-size: 100%;
+    font-size: clamp(1.125rem, 4.5cqi, 2.125rem);
+    line-height: 1.14;
+  }
+
+  .hero :global(.statement__rest) {
+    display: block;
+    color: #b4afb2;
+  }
+
+  @container wall (width >= clamp(28rem, 80svh, 68rem)) {
+    /* On shallow windows, scale the name around the w at the seam. */
+    .hero__name {
+      --name-width: min(100cqi, max(16rem, 240dvh - 23rem));
+      inline-size: var(--name-width);
+      margin-inline-start: calc((100cqi - var(--name-width)) * 0.482);
+      font-size: calc(var(--name-width) * 0.2095);
+    }
+
+    .hero :global(.get) {
+      display: grid;
+      grid-template-rows: subgrid;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: end;
+    }
+
+    .hero :global(.get__actions) { grid-row: 4; }
+
+    .hero :global(.room > div) {
+      padding-block-start: calc(1.25cqi + 0.75 * var(--air));
+    }
+  }
+
+  /* Stack portrait tablets too, and keep the split on phones held sideways. */
+  @container wall (width < clamp(28rem, 80svh, 68rem)) {
+    .hero {
+      --inset: 5cqi;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto 1fr auto auto auto;
+    }
+
+    .hero__bar {
+      padding-block-start: min(2cqi, 0.875rem);
+      font-size: clamp(0.8125rem, 3.55cqi, 1rem);
+    }
+
+    .hero__nav {
+      color: var(--bone);
+      gap: min(3.75cqi, 1.625rem);
+    }
+
+    .hero__name {
+      grid-row: 3;
+      margin: 0 0 min(3.75cqi, 1.25rem);
+      background: none;
+      color: var(--bone);
+      font-size: 20.6cqi;
+    }
+
+    .hero :global(.hero__local) {
+      margin: 0;
+      padding-block-end: min(var(--inset), 1.625rem);
+    }
+
+    .hero :global(.statement) { font-size: clamp(1rem, 5.75cqi, 1.875rem); }
+
+    .hero :global(.get) {
+      grid-area: 5 / 1 / 6 / 2;
+      margin: var(--seam) 0 0;
+      padding: 0 var(--inset) min(var(--inset), 2rem);
+    }
+  }
+
+  @media (max-height: 36rem) {
+    @container wall (width >= clamp(28rem, 80svh, 68rem)) {
+      .hero {
+        --inset: max(0.875rem, 2.5cqi);
+        --air: 0px;
+      }
+
+      .hero__bar { padding-block-start: 0; }
+
+      .hero__name { margin-block-end: 0.5cqi; }
+
+      .hero :global(.room) { padding-block-end: 0.875rem; }
+      .hero :global(.room > div) { padding-block-start: 0.5cqi; }
+      .hero :global(.statement) { font-size: clamp(0.875rem, 5.7cqi, 1.125rem); }
+    }
+  }
+
+  @media (max-height: 44rem) {
+    @container wall (width < clamp(28rem, 80svh, 33rem)) {
+      .hero__name { margin-block-end: 2.5cqi; }
+      .hero :global(.hero__local) { padding-block-end: max(0.875rem, 3.5cqi); }
+    }
+  }
+
+  @container summary (width < 13rem) {
+    .hero :global(.statement__rest) { display: inline; }
+  }
+
+  @container wall (width < 19rem) {
+    .hero__version { display: none; }
+    .hero__nav { inline-size: 100%; }
+    .hero__nav > :first-child { margin-inline-end: auto; }
+  }
+
+  @media (forced-colors: active) {
+    .hero__name { color: CanvasText; }
+  }
+</style>

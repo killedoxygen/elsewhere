@@ -1,0 +1,102 @@
+---
+import {
+  siApple, siUbuntu, siDebian, siLinuxmint, siPopos, siKalilinux,
+  siFedora, siRedhat, siArchlinux, siManjaro, siOpensuse,
+} from 'simple-icons';
+import { sections } from '@/data/site';
+import { linuxPackageId } from '@/lib/release';
+
+// Shortcuts to package formats. The portable build also covers distributions
+// whose native package dependencies differ from those in our RPM.
+const links = [
+  { name: 'macOS', path: siApple.path, id: `${sections.builds}-macos` },
+  {
+    name: 'Windows',
+    path: 'M1 1h10.5v10.5H1zM12.5 1H23v10.5H12.5zM1 12.5h10.5V23H1zM12.5 12.5H23V23H12.5z',
+    id: `${sections.builds}-windows`,
+  },
+  ...[siUbuntu, siDebian, siLinuxmint, siPopos, siKalilinux].map((icon) => ({
+    name: icon.title, path: icon.path, id: linuxPackageId('deb'),
+  })),
+  ...[siFedora, siRedhat].map((icon) => ({
+    name: icon.title, path: icon.path, id: linuxPackageId('rpm'),
+  })),
+  ...[siArchlinux, siManjaro, siOpensuse].map((icon) => ({
+    name: icon.title, path: icon.path, id: linuxPackageId('AppImage'),
+  })),
+];
+---
+
+<nav class="platforms soft" aria-label="Downloads by platform" style={`--marks: ${links.length}`}>
+  {
+    links.map(({ name, path, id }) => (
+      <a class="icon-link" href={`#${id}`} aria-label={`${name} downloads`}>
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d={path} />
+        </svg>
+        <span aria-hidden="true">{name}</span>
+      </a>
+    ))
+  }
+</nav>
+
+<style>
+  .platforms {
+    display: grid;
+    grid-template-columns: repeat(var(--marks), minmax(0, var(--target)));
+    margin: 0.5rem -0.75rem -0.75rem;
+  }
+
+  .platforms a {
+    position: relative;
+    inline-size: 100%;
+    transition: color 0.18s ease, background-color 0.18s ease;
+  }
+
+  .platforms svg {
+    inline-size: 1.1875rem;
+  }
+
+  .platforms span {
+    position: absolute;
+    inset-block-end: 100%;
+    padding: 0.375rem 0.625rem;
+    border-radius: 0.5rem;
+    color: var(--bone);
+    background: var(--key);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.16s ease;
+  }
+
+  .platforms a:is(:hover, :focus-visible) {
+    background: rgb(240 54 74 / 0.14);
+    color: var(--red-2);
+  }
+
+  .platforms a:is(:hover, :focus-visible) span {
+    opacity: 1;
+    z-index: 1;
+  }
+
+  /* Keep the tooltip inside the panel, including at the ends of a row. */
+  .platforms a:first-child span { inset-inline-start: 0; }
+  .platforms a:last-child span { inset-inline-end: 0; }
+
+  @container wall (width < clamp(28rem, 80svh, 68rem)) {
+    .platforms { justify-content: space-between; }
+  }
+
+  @container summary (width < 27rem) {
+    .platforms { grid-template-columns: repeat(6, minmax(0, 3.75rem)); }
+    .platforms a:nth-child(6n + 1) span { inset-inline-start: 0; }
+    .platforms a:nth-child(6n) span { inset-inline-end: 0; }
+  }
+
+  @media (max-height: 39rem), (max-width: 38rem) and (min-aspect-ratio: 5/8) {
+    .platforms { margin-block-start: 0; }
+    .platforms a { block-size: 2.125rem; }
+  }
+</style>

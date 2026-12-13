@@ -1,0 +1,227 @@
+---
+import BuildFile from '@/components/get/BuildFile.astro';
+import Glyph from '@/components/primitives/Glyph.astro';
+import Room from '@/components/primitives/Room.astro';
+import { copy } from '@/data/copy';
+import { fallbackPlatform, release } from '@/data/release';
+import { sections } from '@/data/site';
+import { checksumsUrl, linuxPackageId, platformById, releasePage } from '@/lib/release';
+import type { PackageFormat } from '@/lib/types';
+
+const systems = [platformById('macos'), platformById('windows'), platformById('linux')];
+const packages = systems.flatMap((system) => {
+  const files = release.builds.filter((file) => file.platform === system.id);
+  return [...new Set(files.map((file) => file.format))].map((format) => ({
+    system,
+    format,
+    id: system.id === 'linux' ? linuxPackageId(format) : `${sections.builds}-${system.id}`,
+    files: files.filter((file) => file.format === format),
+  }));
+});
+const labels: Record<PackageFormat, string> = {
+  zip: 'ZIP', AppImage: 'AppImage', deb: '.deb', rpm: '.rpm', 'tar.gz': '.tar.gz',
+};
+---
+
+<Room class="builds" id={sections.builds} label={copy.builds.lead}>
+  <h2 class="vh">{copy.builds.lead}</h2>
+  <div class="builds__head">
+    <nav aria-label="Operating system" class="builds__systems">
+      {packages.filter(({ system, format }) => system.primary.format === format).map(({ system, id }) => (
+        <a href={`#${id}`} data-system={system.id}>
+          <Glyph name={system.glyph} />{system.name}
+        </a>
+      ))}
+    </nav>
+    <p class="builds__hint" data-for="macos" hidden>{copy.builds.macNote}</p>
+    <p class="builds__hint" data-for="windows" hidden>{copy.builds.windowsNote}</p>
+    <nav aria-label="Linux package" class="builds__formats" data-for="linux">
+      {packages.filter(({ system }) => system.id === 'linux').map(({ id, format }) => (
+        <a href={`#${id}`}>{labels[format]}</a>
+      ))}
+    </nav>
+  </div>
+
+  <div class="builds__choices" aria-live="polite">
+    {packages.map(({ id, system, format, files }) => (
+      <div
+        class="builds__choice"
+        id={id}
+        tabindex="-1"
+        data-system={system.id}
+        data-primary={system.primary.format === format ? system.id : undefined}
+        data-default={system.id === fallbackPlatform && system.primary.format === format ? '' : undefined}
+      >
+        <p class="builds__sentence">
+          Download the <span class="soft">{labels[format]}</span>{' '}
+          <span class="builds__files">for {files.map((file, i) => (
+            <>{i > 0 && ' or '}<BuildFile build={file} /></>
+          ))}.</span>
+        </p>
+      </div>
+    ))}
+  </div>
+
+  <div class="builds__foot">
+    <p>{copy.builds.needs} <noscript>The macOS build isn’t notarized by Apple.</noscript></p>
+    <div class="builds__release">
+      <a class="link" href={releasePage}>
+        v{release.version}{release.prerelease && <span class="vh">prerelease</span>}
+      </a>
+      <a class="link" href={checksumsUrl}><Glyph name="checksum" />Checksums</a>
+    </div>
+  </div>
+</Room>
+
+<script>
+  import '@/scripts/downloads';
+</script>
+
+<style>
+  :global(.builds) {
+    padding: var(--pad);
+    --muted: #aaa7aa;
+  }
+
+  .builds__head,
+  .builds__head > :not([hidden]),
+  nav a,
+  .builds__foot,
+  .builds__release {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .builds__head,
+  .builds__foot {
+    justify-content: space-between;
+    gap: 0 2rem;
+  }
+
+  .builds__systems {
+    gap: 0 clamp(1rem, 2.4cqi, 2.5rem);
+    font-size: clamp(1rem, 1.55cqi, 1.5rem);
+    letter-spacing: -0.03em;
+    --glyph-size: 1.05em;
+  }
+
+  .builds__formats {
+    gap: 0 clamp(0.5rem, 1.5cqi, 1.5rem);
+    font-size: clamp(0.9375rem, 1.2cqi, 1.125rem);
+    letter-spacing: -0.015em;
+  }
+
+  .builds__hint {
+    margin: 0;
+    min-block-size: var(--target);
+    color: var(--muted);
+  }
+
+  nav a {
+    position: relative;
+    justify-content: center;
+    gap: 0.375em;
+    min-block-size: var(--target);
+    min-inline-size: var(--target);
+    color: var(--muted);
+    font-weight: 500;
+    transition: color 0.18s ease;
+  }
+
+  nav a::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0.25rem;
+    block-size: 2px;
+    background: var(--red-3);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.25s var(--ease-out);
+  }
+
+  nav a:is([aria-current], :focus-visible, :hover) {
+    color: var(--bone);
+  }
+
+  nav a[aria-current]::after {
+    transform: scaleX(1);
+  }
+
+  .builds__choices {
+    display: grid;
+    margin-block: clamp(1.5rem, 3.25cqi, 3.5rem);
+  }
+
+  /* Keep each fragment at the same position, including inactive packages.
+     The longest sentence reserves room so a change never shifts the links. */
+  .builds__choice {
+    grid-area: 1 / 1;
+    align-self: center;
+    scroll-margin-block-start: min(36svh, 15rem);
+    outline: none;
+    pointer-events: none;
+  }
+
+  .builds__choice[data-selected],
+  .builds__choices:not(:has([data-selected])) :target,
+  .builds__choices:not(:has([data-selected], :target)) [data-default] {
+    --sentence: visible;
+    pointer-events: auto;
+  }
+
+  .builds__sentence {
+    visibility: var(--sentence, hidden);
+    margin: 0;
+    font-size: clamp(2.25rem, 3.2cqi, 3.5rem);
+    font-weight: 500;
+    letter-spacing: -0.04em;
+    line-height: 1.25;
+  }
+
+  .builds__files {
+    white-space: nowrap;
+  }
+
+  .builds__foot {
+    font-size: var(--step-small);
+    color: var(--muted);
+  }
+
+  .builds__foot p {
+    margin: 0;
+  }
+
+  .builds__release {
+    gap: 1.5rem;
+    font-weight: 500;
+  }
+
+  @container wall (width < 44rem) {
+    .builds__sentence {
+      font-size: clamp(1.25rem, 7.3cqi, 2.25rem);
+    }
+  }
+
+  @container wall (width < 37rem) {
+    .builds__head {
+      gap: 0;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+
+  @container wall (width < 28rem) {
+    .builds__systems,
+    .builds__formats {
+      inline-size: 100%;
+      justify-content: space-between;
+    }
+  }
+
+  @container wall (width < 19rem) {
+    .builds__systems :global(svg) {
+      display: none;
+    }
+  }
+</style>

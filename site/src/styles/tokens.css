@@ -1,0 +1,55 @@
+/*
+ * Design tokens. Two places exist on this page: here is black, elsewhere is red light.
+ * Nothing outside these two families is used.
+ */
+:root {
+  /* here */
+  --black: #000;
+  --ground: #090809;
+  --surface: #141314;
+  --ink: #0a0a0b;
+  --key: #262224;
+  --bone: #efede8;
+  --soft: #8e8d92;
+  --hairline: rgb(239 237 232 / 0.1);
+
+  /* elsewhere, from its brightest to its deepest */
+  --red-1: #ffa794;
+  --red-2: #ff6f66;
+  --red-3: #f8474f;
+  --red-4: #f0364a;
+  --red-5: #e02c42;
+  --red-6: #c21d33;
+  --red-7: #a5162b;
+  --red-8: #8f1322;
+  --red-9: #6d0d1a;
+  --red-10: #4a0911;
+
+  /* light: always a smooth field, never a spot */
+  --light-open: linear-gradient(172deg, var(--red-3), var(--red-4) 46%, var(--red-5));
+  --light-keys: linear-gradient(90deg, var(--red-5), var(--red-3));
+  --light-sweep: linear-gradient(98deg, var(--red-9), var(--red-7) 36%, var(--red-4) 64%, var(--red-1));
+  --light-fall: radial-gradient(150% 170% at 0% 0%, var(--red-1), var(--red-4) 34%, var(--red-7) 66%, var(--red-9));
+  --light-rise: radial-gradient(120% 170% at 50% 128%, var(--red-1), var(--red-2) 22%, var(--red-4) 44%, var(--red-7) 72%, var(--red-9));
+
+  /* type */
+  --font-sans: 'Geist Variable', system-ui, sans-serif;
+  --step-small: 0.875rem;
+  --step-body: 0.9375rem;
+  --step-statement: clamp(1.375rem, 1rem + 1.45vw, 2.25rem);
+
+  /* space */
+  --seam: 6px;
+  --radius: 14px;
+  --pad: clamp(1.25rem, 0.8rem + 1.2vw, 2rem);
+  --page-max: 110rem;
+  --target: 2.75rem;
+
+  /* motion */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-settle: cubic-bezier(0.16, 0.84, 0.24, 1);
+
+  /* pointer position from -1 to 1 on each axis, written by scripts/depth.ts */
+  --nx: 0;
+  --ny: 0;
+}

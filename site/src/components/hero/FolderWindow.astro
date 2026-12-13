@@ -1,0 +1,130 @@
+---
+import drawing from '@/assets/folder-window.svg?raw';
+import { tornEdge, transfer } from '@/lib/transfer';
+import '@/styles/folder-window.css';
+
+const { print, highlights } = transfer();
+const { clusters, points } = tornEdge();
+---
+
+<div class="folder" aria-hidden="true">
+  <div class="folder__print">
+    <svg class="art" viewBox="0 0 1800 500" preserveAspectRatio="none">
+      <defs>
+        {clusters.map(({ row, path }) => <path id={`fw-cut-${row}`} d={path} />)}
+      </defs>
+      <Fragment set:html={drawing} />
+      <Fragment set:html={print} />
+      {(['local', 'remote'] as const).map(side => (
+        <g class={`fw-${side}`} data-folder={side} transform={side === 'remote' ? 'translate(1800 500) rotate(180)' : undefined}>
+          <defs>
+            <g id={`fw-splits-${side}`}>
+              {clusters.map(({ row }) => <use data-cut={row} href={`#fw-cut-${row}`} />)}
+            </g>
+            <mask id={`fw-erode-${side}`} maskUnits="userSpaceOnUse" x="0" y="0" width="612" height="500">
+              <rect width="612" height="500" fill="white" />
+              <use href={`#fw-splits-${side}`} fill="black" />
+              <polygon class="contour" points={points} fill="black" />
+            </mask>
+          </defs>
+          <g clip-path="url(#fw-edge)" mask={`url(#fw-erode-${side})`}>
+            <use href="#fw-back" />
+            <use href="#fw-vellum" />
+            <use class="paper" href="#fw-paper" />
+            <use class="face" href="#fw-face" />
+            <use class="flap" href="#fw-flap" />
+            <use href="#fw-spine" />
+            <use href={`#fw-splits-${side}`} transform="translate(-.6 -1.1)" fill="#280410" opacity=".21" />
+            <use href={`#fw-splits-${side}`} transform="translate(0 .92)" fill="var(--fibre)" opacity=".37" />
+          </g>
+          <use class="hit" href="#fw-silhouette" fill="transparent" />
+        </g>
+      ))}
+    </svg>
+    <svg class="flow" viewBox="0 0 1800 500" preserveAspectRatio="none" set:html={highlights} />
+  </div>
+</div>
+
+<script>
+  import { animateTransfer } from '@/scripts/transfer';
+  animateTransfer(document.querySelector<HTMLElement>('.folder__print')!);
+</script>
+
+<style>
+  .folder {
+    grid-area: 3 / 1 / 4 / -1;
+    z-index: 1;
+    pointer-events: none;
+    container-type: size;
+    display: grid;
+    align-items: center;
+    min-block-size: 3.5rem;
+  }
+
+  /* Scale all layers together within the space left by the text.
+     The colour change in the art is 48% of the way across the print. */
+  .folder__print {
+    --width: min(91cqi, 445cqb);
+    position: relative;
+    inline-size: var(--width);
+    block-size: min(100cqb, 25.3cqi);
+    margin-inline-start: calc(var(--crossing) - 0.48 * var(--width));
+  }
+
+  /* While the HTML is streaming, wait for the last layer before revealing
+     any part of the drawing. No separate image request or script required. */
+  .folder__print:not(:has(> .flow)) { visibility: hidden; }
+
+  .folder svg {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  .flow { display: none; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .flow { display: block; will-change: transform; }
+  }
+
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .hit { pointer-events: fill; }
+  }
+
+  @container wall (width < clamp(28rem, 80svh, 68rem)) {
+    /* Frame the local folder. The strands travel off the right side before
+       the ink changes, with the print and highlights clipped together. */
+    .folder {
+      grid-row: 2;
+      margin: min(2.5cqi, 0.75rem) 0 min(4cqi, 1.25rem);
+      overflow: clip;
+    }
+
+    .folder__print {
+      inline-size: clamp(210cqi, 360cqb, 242cqi);
+      block-size: min(100cqb, 67.2cqi);
+      margin-inline-start: 0.4cqi;
+    }
+
+    /* If there isn't room for a full-bleed crop, centre the local half
+       and fade the strands before the second folder enters the frame. */
+    @container (aspect-ratio > 2.25) {
+      .folder__print {
+        inline-size: 445cqb;
+        margin-inline-start: calc(50cqi - 100cqb);
+        mask-image: linear-gradient(to right, #000 33%, transparent 47.8%);
+      }
+    }
+  }
+
+  @media (max-height: 44rem) {
+    @container wall (width < clamp(28rem, 80svh, 33rem)) {
+      .folder { margin-block: 0.5cqi 2cqi; }
+    }
+  }
+
+  @media (forced-colors: active) {
+    .folder { display: none; }
+  }
+</style>

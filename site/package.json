@@ -1,0 +1,31 @@
+{
+  "name": "elsewhere-site",
+  "type": "module",
+  "version": "0.0.1",
+  "private": true,
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro check && astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "test": "playwright test",
+    "test:viewports": "playwright test viewports",
+    "test:interactions": "playwright test interactions",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "astro": "^7.5.1",
+    "sharp": "^0.35.6",
+    "simple-icons": "16.41.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@playwright/test": "^1.66.0",
+    "typescript": "^5.9.3",
+    "wrangler": "4.173.1"
+  }
+}
