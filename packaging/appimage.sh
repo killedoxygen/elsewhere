@@ -25,10 +25,11 @@ fetch "appimagetool/releases/download/1.9.1/appimagetool-$arch.AppImage" appimag
 fetch "type2-runtime/releases/download/20251108/runtime-$arch" runtime "$runtime"
 chmod +x "$tools/appimagetool"
 
-# Some desktops omit XKB's X11 bridge. Only the app should load these copies.
+# The X11 bridge and core share internal state. Mixing a bundled bridge
+# with a newer system core can crash during keyboard initialization.
 cd "$appdir"
 mkdir -p usr/lib
-for package in libxkbcommon-x11-0 libxcb-xkb1; do
+for package in libxkbcommon0 libxkbcommon-x11-0 libxcb-xkb1; do
   library=$(dpkg-query -L "$package" | grep -E '/[^/]+\.so\.[0-9]+$')
   cp -L "$library" usr/lib/
   cp "/usr/share/doc/$package/copyright" "usr/share/licenses/elsewhere/$package.txt"

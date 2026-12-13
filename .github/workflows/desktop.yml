@@ -71,6 +71,13 @@ jobs:
         run: |
           cargo +stable build --release --locked --target "$TARGET"
           bash packaging/package.sh "$TARGET"
+      - name: Test the packaged AppImage
+        if: runner.os == 'Linux' && github.event_name != 'pull_request'
+        run: |
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE"/target/packages/*.AppImage --appimage-extract >/dev/null)
+          app="$RUNNER_TEMP/squashfs-root"
+          test -s "$app/usr/lib/libxkbcommon.so.0"
+          ELSEWHERE_BIN="$app/AppRun" tests/desktop-smoke.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: github.event_name != 'pull_request'
         with:
