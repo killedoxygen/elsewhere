@@ -7,6 +7,7 @@
 //! - `actions`: everything a view can ask the app to do.
 //! - `views`: whole regions of the window, composed from widgets.
 mod actions;
+mod clipboard;
 mod controller;
 mod format;
 mod icons;
@@ -24,6 +25,10 @@ use eframe::egui::{self, Ui, ViewportCommand};
 use state::Dialog;
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        clipboard::translate(input, ctx.text_edit_focused(), || self.clipboard_text());
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.update();
         if self.view.quitting && !self.busy() {

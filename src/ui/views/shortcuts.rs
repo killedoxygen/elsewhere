@@ -82,9 +82,7 @@ pub fn handle(ctx: &Context, cx: &mut Cx) {
         if !pane.selected.is_empty() {
             cx.emit(Action::Copy(side, false));
         }
-    } else if (held.command && key(Key::V))
-        || ctx.input(|i| i.events.iter().any(|e| matches!(e, Event::Paste(_))))
-    {
+    } else if ctx.input(|i| i.events.iter().any(crate::ui::clipboard::paste_requested)) {
         cx.emit(Action::Paste(side));
     } else if key(Key::Space)
         && let Some(i) = focus

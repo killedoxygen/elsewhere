@@ -32,6 +32,7 @@ fn main() -> eframe::Result {
             .with_drag_and_drop(true)
             .with_icon(app_icon()),
         centered: true,
+        clipboard_shortcuts: false,
         ..Default::default()
     };
     eframe::run_native(

@@ -123,4 +123,15 @@ click 86 86
 click 770 420
 expect_file "$remote/README copy.md" "$working"
 grep -qx concurrent "$remote/README.md"
-echo "Folder sync, multi-host copy and remote edit conflict verified through the GUI"
+# Local file lists have no text representation on X11. Ctrl+V must still work.
+sleep 0.4
+echo clipboard > "$local_dir/clipboard.txt"
+click 270 490
+key ctrl+r
+sleep 0.5
+click 270 116
+key ctrl+c
+click 800 490
+key ctrl+v
+expect_file "$remote/clipboard.txt" "$local_dir/clipboard.txt"
+echo "Sync, multi-host copy, remote edit conflict and native file paste verified through the GUI"
