@@ -19,6 +19,8 @@ esac
 case "$target" in
   *-unknown-linux-gnu)
     base="$output/elsewhere-$version-linux-$arch"
+    # Both rpm and dpkg sort 0.0.1~dev before 0.0.1.
+    package_version=${version/-/\~}
     root="$stage/root"
     install -Dm755 "$bin/elsewhere" "$root/usr/bin/elsewhere"
     install -Dm644 packaging/elsewhere.desktop "$root/usr/share/applications/elsewhere.desktop"
@@ -28,14 +30,14 @@ case "$target" in
     tar -C "$root/usr" --owner=0 --group=0 -czf "$base.tar.gz" bin share
 
     rpmbuild -bb --quiet --define "_topdir $stage/rpm" --define "source_root $root" \
-      --define "app_version $version" packaging/elsewhere.spec
+      --define "app_version $package_version" packaging/elsewhere.spec
     cp "$stage"/rpm/RPMS/*/elsewhere-*.rpm "$base.rpm"
 
     mkdir "$root/DEBIAN"
     glibc=$(readelf --version-info "$root/usr/bin/elsewhere" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
     cat > "$root/DEBIAN/control" <<CONTROL
 Package: elsewhere
-Version: $version
+Version: $package_version
 Architecture: $(dpkg --print-architecture)
 Maintainer: killedoxygen <96652538+killedoxygen@users.noreply.github.com>
 Section: net
@@ -53,8 +55,10 @@ CONTROL
     lipo "$bin/elsewhere" -verify_arch arm64
     cp "$bin/elsewhere" "$bundle/MacOS/"
     cp packaging/Info.plist "$bundle/"
-    plutil -insert CFBundleShortVersionString -string "$version" "$bundle/Info.plist"
-    plutil -insert CFBundleVersion -string "$version" "$bundle/Info.plist"
+    # Bundle version fields are numeric, even for prerelease archives.
+    marketing_version=${version%%-*}
+    plutil -insert CFBundleShortVersionString -string "$marketing_version" "$bundle/Info.plist"
+    plutil -insert CFBundleVersion -string "${GITHUB_RUN_NUMBER:-$marketing_version}" "$bundle/Info.plist"
     cp assets/Inter-OFL.txt "$bundle/Resources/"
     for n in 16 32 128 256 512; do
       sips -z "$n" "$n" assets/elsewhere@4x.png --out "$stage/elsewhere.iconset/icon_${n}x${n}.png" >/dev/null

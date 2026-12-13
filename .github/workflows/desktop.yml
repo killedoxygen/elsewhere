@@ -2,7 +2,7 @@ name: Desktop
 on:
   push:
     branches: [main]
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*']
   pull_request:
   workflow_dispatch:
 
@@ -106,6 +106,10 @@ jobs:
             test -s "$asset" || { echo "::error::Missing $asset"; exit 1; }
           done
           sha256sum "${assets[@]}" > SHA256SUMS
+          flags=()
+          if [[ $VERSION == *-* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "Elsewhere $VERSION" --generate-notes \
+            --verify-tag --title "Elsewhere $VERSION" --generate-notes "${flags[@]}" \
             "${assets[@]}" SHA256SUMS
