@@ -28,8 +28,8 @@ impl Desktop {
         let (width, top) = self.connect_dimensions();
         let l = self.layout;
         point(
-            px(l.width - l.gutter - (l.pane(Side::Remote) - width) / 2. - 20.),
-            px(l.gutter + 39. + top + 32. + if l.compact { 36. } else { 0. }),
+            px(l.width - (l.pane(Side::Remote) - width) / 2. - 20.),
+            px(metric::TOOLBAR + top + 32.),
         )
     }
 
@@ -62,12 +62,11 @@ impl Desktop {
         let (width, top) = self.connect_dimensions();
         let compact = width < 355. || self.layout.height < 540.;
         let connecting = self.app.connecting();
+        // A folder that is not somewhere yet asks one question, first launch or not.
         let title = if connecting {
             "Connecting…"
-        } else if v.preferences.welcomed {
-            "Where to?"
         } else {
-            "Open a server"
+            "Where to?"
         };
         let mut content = col().w(px(width)).mt(px(top)).flex_1().pb(px(10.)).child(
             row()
@@ -77,7 +76,7 @@ impl Desktop {
                 .child(
                     label(title)
                         .font_weight(STRONG)
-                        .text_size(px(if compact { 20. } else { 26. }))
+                        .text_size(px(if compact { 20. } else { 22. }))
                         .line_height(px(32.)),
                 )
                 .when(!connecting, |r| r.child(self.enter_details(cx))),
@@ -113,7 +112,7 @@ impl Desktop {
                         .mt(px(4.))
                         .flex_none()
                         .text_color(p.ink_2)
-                        .child("Paste an address or enter an SSH alias."),
+                        .child("Pick a place or type an address."),
                 );
             }
             content = content
