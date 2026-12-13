@@ -23,36 +23,6 @@ fn group(title: &'static str, p: Palette) -> Div {
         .child(caption(title, p).font_weight(STRONG))
 }
 impl Desktop {
-    pub(super) fn badge(&self) -> Option<Div> {
-        let p = self.palette;
-        let count = self.app.jobs.badge();
-        (count > 0).then(|| {
-            row()
-                .min_w(px(17.))
-                .h(px(17.))
-                .justify_center()
-                .rounded(px(6.))
-                .px(px(4.))
-                .bg(p.accent_fill)
-                .text_color(p.on_accent)
-                .text_size(px(11.))
-                .font_weight(STRONG)
-                .child(if count > 99 {
-                    "99+".into()
-                } else {
-                    count.to_string()
-                })
-        })
-    }
-    pub(super) fn transfers_button(&self, cx: &Context<Self>) -> impl IntoElement {
-        let mut b = control(Icon::Transfers, self.palette).relative();
-        if let Some(badge) = self.badge() {
-            b = b.child(badge.absolute().top(px(-3.)).right(px(-4.)))
-        }
-        b.tap("queue", cx, |d| {
-            d.app.view.transfers = !d.app.view.transfers
-        })
-    }
     pub(super) fn sidebar(&self, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let transfers = self.app.view.transfers;

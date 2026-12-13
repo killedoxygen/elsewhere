@@ -33,53 +33,78 @@ pub struct Palette {
     pub danger: Rgba,
     /// What sits on a danger fill.
     pub on_danger: Rgba,
+    /// What is behind the folders: the rail and the shelf.
+    pub back: Rgba,
+    /// The tab of a folder on this computer, and what is written on it.
+    pub here: Rgba,
+    pub on_here: Rgba,
+    /// The tab of a folder that is elsewhere, and what is written on it.
+    pub there: Rgba,
+    pub on_there: Rgba,
+    /// The tab of a folder standing behind the one in front, here and elsewhere.
+    pub behind: Rgba,
+    pub behind_there: Rgba,
 }
 
 impl Palette {
     pub fn of(dark: bool) -> Self {
         if dark {
             Self {
-                side: rgb(0x101011),
-                surface: rgb(0x202021),
-                raised: rgb(0x29292a),
-                line: rgb(0x343435),
-                line_strong: rgb(0x434345),
-                hover: rgb(0x2a2a2b),
-                hover_side: rgb(0x202021),
-                pill: rgb(0x303031),
-                ink: rgb(0xeeedec),
-                ink_2: rgb(0xb5b4b2),
-                ink_3: rgb(0xa1a0a1),
-                ink_4: rgb(0x78737b),
-                accent: rgb(0xff8979),
-                accent_fill: rgb(0xff6260),
+                side: rgb(0x131112),
+                surface: rgb(0x181617),
+                raised: rgb(0x221f20),
+                line: rgb(0x242122),
+                line_strong: rgb(0x383435),
+                hover: rgb(0x1f1c1d),
+                hover_side: rgb(0x1a1819),
+                pill: rgb(0x2b2728),
+                ink: rgb(0xe9e5e3),
+                ink_2: rgb(0xb5afad),
+                ink_3: rgb(0x8f8987),
+                ink_4: rgb(0x5d5857),
+                accent: rgb(0xff8f80),
+                accent_fill: rgb(0xeb5560),
                 on_accent: rgb(0x1a0c0d),
-                selected: rgb(0x403e3d),
-                selected_idle: rgb(0x2b2a2b),
+                selected: rgb(0x352527),
+                selected_idle: rgb(0x272324),
                 danger: rgb(0xff7168),
-                on_danger: rgb(0x202021),
+                on_danger: rgb(0x181617),
+                back: rgb(0x0b0a0b),
+                here: rgb(0xefede8),
+                on_here: rgb(0x161314),
+                there: rgb(0xf0364a),
+                on_there: rgb(0x16090b),
+                behind: rgb(0x272425),
+                behind_there: rgb(0x40181e),
             }
         } else {
             Self {
-                side: rgb(0xebeae7),
+                side: rgb(0xf7f5f4),
                 surface: rgb(0xffffff),
                 raised: rgb(0xffffff),
-                line: rgb(0xe9e9e7),
-                line_strong: rgb(0xd6d1cf),
-                hover: rgb(0xf4f4f3),
-                hover_side: rgb(0xe0ded9),
-                pill: rgb(0xeae9e8),
+                line: rgb(0xece8e6),
+                line_strong: rgb(0xddd7d5),
+                hover: rgb(0xf4f1f0),
+                hover_side: rgb(0xdad5d1),
+                pill: rgb(0xebe6e4),
                 ink: rgb(0x1f1b1a),
                 ink_2: rgb(0x5a5452),
                 ink_3: rgb(0x756e6c),
                 ink_4: rgb(0xada6a4),
-                accent: rgb(0xba2236),
-                accent_fill: rgb(0xcc2436),
+                accent: rgb(0xcf3b47),
+                accent_fill: rgb(0xdc4450),
                 on_accent: rgb(0xffffff),
-                selected: rgb(0xe6e4df),
-                selected_idle: rgb(0xf4f3f2),
+                selected: rgb(0xfbe8e5),
+                selected_idle: rgb(0xf1edeb),
                 danger: rgb(0xc62a36),
                 on_danger: rgb(0xffffff),
+                back: rgb(0xe5e1de),
+                here: rgb(0x1d1a1b),
+                on_here: rgb(0xefede8),
+                there: rgb(0xec3b4c),
+                on_there: rgb(0x16090b),
+                behind: rgb(0xd5d0cc),
+                behind_there: rgb(0xf3cfcd),
             }
         }
     }
@@ -89,8 +114,8 @@ impl Palette {
 pub mod metric {
     /// One list row, everywhere: files, hosts, queue, menus.
     pub const ROW: f32 = 28.;
-    /// The pane navigation bar and sidebar heading.
-    pub const TOOLBAR: f32 = 52.;
+    /// The rail: toolbar and title bar in one, and the shelf's heading beside it.
+    pub const TOOLBAR: f32 = 44.;
     /// The column captions under a toolbar.
     pub const CAPTIONS: f32 = 26.;
     /// A caption above a group in the sidebar.
@@ -99,7 +124,7 @@ pub mod metric {
     /// A square control holding one glyph.
     pub const CONTROL: f32 = 28.;
     /// Rows stop this far from the edge of their region.
-    pub const INSET: f32 = 9.;
+    pub const INSET: f32 = 6.;
     /// Below this width the sidebar steps aside.
     pub const SIDEBAR_FROM: f32 = 960.;
     /// Below this width the window shows one pane.

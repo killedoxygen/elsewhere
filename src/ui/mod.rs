@@ -111,11 +111,8 @@ impl Layout {
         } else {
             0.
         };
-        let gutter = if width < 800. || height < 510. {
-            6.
-        } else {
-            12.
-        };
+        // The folders fill the window edge to edge; only comparing still spaces its columns.
+        let gutter = 0.;
         let space = width - sidebar - gutter * 3.;
         let seam = if compact {
             width
@@ -164,6 +161,8 @@ pub struct Desktop {
     comparison: UniformListScrollHandle,
     choices: ScrollHandle,
     destination: views::workspace::context::Destination,
+    /// Kept from the last frame so the rail can measure what it writes.
+    text: Option<std::rc::Rc<WindowTextSystem>>,
     resizing: bool,
     hot_conflict: [Option<u64>; 2],
     progress_timer: Option<Task<()>>,
@@ -262,6 +261,7 @@ impl Desktop {
             comparison: Default::default(),
             choices: Default::default(),
             destination: Default::default(),
+            text: None,
             resizing: false,
             hot_conflict: [None; 2],
             progress_timer: None,
@@ -441,6 +441,7 @@ impl Render for Desktop {
             .dark
             .unwrap_or_else(|| system_dark(w));
         self.palette = Palette::of(self.dark);
+        self.text = Some(w.text_system().clone());
         let size = w.viewport_size();
         self.layout = Layout::new(
             size.width.into(),
@@ -477,7 +478,7 @@ impl Render for Desktop {
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.resizing = false),
             );
-        root = root.bg(p.side).child(self.workspace(cx));
+        root = root.bg(p.back).child(self.workspace(cx));
         if self.app.view.transfers && !self.app.view.sidebar_visible {
             root = root.child(self.queue_overlay(cx));
         }
@@ -524,8 +525,8 @@ mod tests {
         let layout = Layout::new(1240., 768., &View::default(), true);
         assert_eq!(layout.sidebar, 0.);
         assert_eq!(layout.seam, 620.);
-        assert_eq!(layout.pane(Side::Local), 602.);
-        assert_eq!(layout.pane(Side::Remote), 602.);
+        assert_eq!(layout.pane(Side::Local), 620.);
+        assert_eq!(layout.pane(Side::Remote), 620.);
     }
 
     #[test]

@@ -1,10 +1,11 @@
-mod commands;
 pub(in crate::ui) mod context;
 pub(super) mod counterpart;
-mod folder;
 mod navigation;
+mod rail;
 
 use super::*;
+use metric::CAPTIONS;
+use rail::RAIL;
 
 impl Desktop {
     pub(in crate::ui::views) fn shown_side(&self) -> Side {
@@ -17,116 +18,121 @@ impl Desktop {
         }
     }
 
+    /// Two folders standing side by side and filling the window. Each has its rail, then
+    /// its headings and files; when comparing, the two share one list under both rails.
     pub(in crate::ui) fn workspace(&mut self, cx: &Context<Self>) -> Div {
         let l = self.layout;
+        let p = self.palette;
         let mut layout = row().size_full().relative().items_stretch();
         if l.sidebar > 0. {
             layout = layout.child(self.sidebar(cx));
         }
-        let mut desk = col().flex_1().h_full().pt(px(l.gutter)).px(px(l.gutter));
-        if l.compact {
-            desk = desk.child(self.compact_switch(cx));
-        }
-        let mut folders = row()
-            .w_full()
-            .flex_1()
-            .min_h_0()
-            .items_stretch()
-            .gap(px(l.gutter));
         let shown = self.shown_side();
         let comparing = self.comparing();
-        let mut headers = row().gap(px(l.gutter)).w_full().flex_none();
-        let mut tabs = row().gap(px(l.gutter)).w_full().flex_none();
+        let mut rails = row().w_full().h(px(RAIL)).flex_none().bg(p.back);
+        let mut headings = row().w_full().flex_none();
+        let mut folders = row().w_full().flex_1().min_h_0().items_stretch();
         for side in [Side::Local, Side::Remote] {
             if l.compact && shown != side {
                 continue;
             }
             let width = l.pane(side);
-            let folder = col()
-                .id(("folder-view", side as usize))
-                .w(px(width))
-                .flex_none();
+            rails = rails.child(self.rail(side, cx));
             if comparing {
-                tabs = tabs.child(folder.child(self.folder_tab(side, cx)));
-                headers = headers.child(
-                    col()
-                        .id(("folder-heading", side as usize))
+                headings = headings.child(
+                    div()
                         .w(px(width))
                         .flex_none()
-                        .child(self.navigation(side, cx)),
+                        .child(self.captions(side, cx)),
                 );
                 continue;
             }
-            let folder = folder.child(self.folder_tab(side, cx));
-            let mut face = self.paper();
+            let mut folder = col()
+                .id(("folder-view", side as usize))
+                .w(px(width))
+                .flex_none()
+                .bg(p.surface);
             if !self.connected() && side == Side::Remote {
-                face = face.child(self.connection_page(cx));
+                folder = folder.child(self.connection_page(cx));
             } else {
-                face = face
-                    .child(self.navigation(side, cx))
+                folder = folder
+                    .child(self.captions(side, cx))
                     .child(self.files(side, cx));
-                if let Some(strip) = self.selection_strip(side, cx) {
-                    face = face.child(strip);
-                }
             }
-            folders = folders.child(folder.child(face));
+            folders = folders.child(folder);
         }
-        if comparing {
-            desk = desk
-                .child(tabs)
-                .child(self.paper().child(headers).child(self.compare(cx)));
+        let mut desk = col().flex_1().h_full().relative().child(rails);
+        desk = if comparing {
+            desk.child(
+                col()
+                    .flex_1()
+                    .w_full()
+                    .bg(p.surface)
+                    .child(headings)
+                    .child(self.compare(cx)),
+            )
         } else {
-            desk = desk.child(folders);
-        }
-        layout = layout.child(desk.child(self.commands(cx)));
+            desk.child(folders)
+        };
+        layout = layout.child(desk);
         if !l.compact {
-            layout = layout.child(self.divider(cx));
+            layout = layout.child(self.divider(cx)).child(self.seam(cx));
         }
         layout
     }
 
-    fn paper(&self) -> Div {
+    /// What sits between the two folders: the arrow on the rail, and under it the control
+    /// for what concerns both of them.
+    fn seam(&self, cx: &Context<Self>) -> Div {
+        let l = self.layout;
         let p = self.palette;
-        col()
-            .flex_1()
-            .w_full()
-            .relative()
-            .overflow_hidden()
-            .rounded(px(13.))
-            .bg(p.surface)
-            .shadow_sm()
-            .child(
-                div()
+        let lit = self.comparing() || self.app.linked.is_some();
+        let mut seam = div()
+            .absolute()
+            .left(px(l.seam - metric::CONTROL / 2.))
+            .top_0()
+            .w(px(metric::CONTROL))
+            .h(px(RAIL + CAPTIONS))
+            .child(self.arrow(cx).absolute().top(px(9.)).left_0());
+        if self.connected() {
+            let pair = row()
+                .justify_center()
+                .size(px(20.))
+                .rounded(px(6.))
+                .bg(p.surface)
+                .hover(move |s| s.bg(p.pill))
+                .child(glyph(Icon::Swap, if lit { p.accent } else { p.ink_3 }).size(px(17.)));
+            seam = seam.child(
+                self.menu_button(pair, "pair", Menu::Pair, cx)
                     .absolute()
-                    .top_0()
-                    .left(px(10.))
-                    .right(px(10.))
-                    .h(px(1.))
-                    .bg(rgba(if self.dark { 0xffffff16 } else { 0xffffffbd })),
-            )
+                    .top(px(RAIL + (CAPTIONS - 20.) / 2.))
+                    .left(px(4.))
+                    .tooltip(hint(
+                        "Both folders: compare, save as a pair, browse together",
+                        p,
+                    )),
+            );
+        }
+        seam
     }
 
+    /// The seam can be dragged to give one folder more room. It shows only while it moves.
     fn divider(&self, cx: &Context<Self>) -> impl IntoElement {
         let l = self.layout;
         let p = self.palette;
         row()
             .absolute()
-            .left(px(l.seam - l.gutter / 2.))
-            .w(px(l.gutter))
-            .top(px(l.gutter + folder::LIP))
-            .bottom(px(commands::HEIGHT))
+            .left(px(l.seam - 3.))
+            .w(px(6.))
+            .top(px(RAIL + CAPTIONS))
+            .bottom_0()
             .justify_center()
             .cursor(CursorStyle::ResizeLeftRight)
             .child(
                 div()
-                    .w(px(if self.resizing { 3. } else { 2. }))
-                    .h(px(36.))
-                    .rounded(px(1.))
-                    .bg(if self.resizing {
-                        p.ink_3
-                    } else {
-                        p.line_strong
-                    }),
+                    .w(px(1.))
+                    .h_full()
+                    .bg(if self.resizing { p.ink_4 } else { p.line }),
             )
             .on_mouse_down(
                 MouseButton::Left,
@@ -139,38 +145,6 @@ impl Desktop {
                     }
                     cx.stop_propagation();
                     cx.notify()
-                }),
-            )
-    }
-
-    fn compact_switch(&self, cx: &Context<Self>) -> Div {
-        let p = self.palette;
-        let current = self.shown_side();
-        let other = if self.connected() {
-            paths::host_label(&self.app.book, &self.app.target)
-        } else {
-            "Connect".into()
-        };
-        row()
-            .w_full()
-            .flex_none()
-            .h(px(36.))
-            .pb(px(6.))
-            .justify_center()
-            .children(
-                [(Side::Local, "Local".to_owned()), (Side::Remote, other)].map(|(side, name)| {
-                    let active = current == side;
-                    button(name, p)
-                        .w(px((self.layout.width * 0.42).min(160.)))
-                        .when(active, |r| r.bg(p.pill).font_weight(STRONG))
-                        .when(!active, |r| r.text_color(p.ink_2))
-                        .tap(("switch", side as usize), cx, move |d| {
-                            if !d.connected() {
-                                d.app.view.connect.local = side == Side::Local;
-                            } else {
-                                d.app.apply(Action::Focus(side));
-                            }
-                        })
                 }),
             )
     }
