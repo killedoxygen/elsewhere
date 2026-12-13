@@ -25,7 +25,7 @@ case "$target" in
     install -Dm755 "$bin/elsewhere" "$root/usr/bin/elsewhere"
     install -Dm644 packaging/elsewhere.desktop "$root/usr/share/applications/elsewhere.desktop"
     install -Dm644 assets/elsewhere.png "$root/usr/share/icons/hicolor/256x256/apps/elsewhere.png"
-    install -Dm644 assets/Inter-OFL.txt "$root/usr/share/licenses/elsewhere/Inter-OFL.txt"
+    install -Dm644 crates/kit/assets/Inter-OFL.txt "$root/usr/share/licenses/elsewhere/Inter-OFL.txt"
     desktop-file-validate "$root/usr/share/applications/elsewhere.desktop"
     tar -C "$root/usr" --owner=0 --group=0 -czf "$base.tar.gz" bin share
 
@@ -60,7 +60,7 @@ CONTROL
     marketing_version=${version%%-*}
     plutil -insert CFBundleShortVersionString -string "$marketing_version" "$bundle/Info.plist"
     plutil -insert CFBundleVersion -string "${GITHUB_RUN_NUMBER:-$marketing_version}" "$bundle/Info.plist"
-    cp assets/Inter-OFL.txt "$bundle/Resources/"
+    cp crates/kit/assets/Inter-OFL.txt "$bundle/Resources/"
     for n in 16 32 128 256 512; do
       sips -z "$n" "$n" assets/elsewhere@4x.png --out "$stage/elsewhere.iconset/icon_${n}x${n}.png" >/dev/null
       sips -z "$((2*n))" "$((2*n))" assets/elsewhere@4x.png --out "$stage/elsewhere.iconset/icon_${n}x${n}@2x.png" >/dev/null
@@ -71,7 +71,7 @@ CONTROL
     ditto -c -k --keepParent "$stage/Elsewhere.app" "$output/elsewhere-$version-macos-$arch.zip"
     ;;
   *-pc-windows-*)
-    cp "$bin/elsewhere.exe" assets/Inter-OFL.txt "$stage/"
+    cp "$bin/elsewhere.exe" crates/kit/assets/Inter-OFL.txt "$stage/"
     (cd "$stage" && 7z a -tzip -mx=9 elsewhere.zip elsewhere.exe Inter-OFL.txt && 7z t elsewhere.zip)
     mv "$stage/elsewhere.zip" "$output/elsewhere-$version-windows-$arch.zip"
     ;;

@@ -1675,6 +1675,8 @@ dependencies = [
  "dirs",
  "dunce",
  "embed-resource",
+ "engine",
+ "explorer",
  "fastrand",
  "futures-util",
  "glob",
@@ -1682,6 +1684,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "keyring",
+ "kit",
  "nix",
  "notify",
  "open",
@@ -1705,7 +1708,6 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "whoami",
- "zed-font-kit",
  "zeroize",
 ]
 
@@ -1742,6 +1744,43 @@ name = "endi"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
+
+[[package]]
+name = "engine"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs",
+ "dunce",
+ "explorer",
+ "fastrand",
+ "futures-util",
+ "glob",
+ "image",
+ "keyring",
+ "nix",
+ "opendal",
+ "percent-encoding",
+ "renamore",
+ "reqwest",
+ "ring",
+ "roxmltree",
+ "russh",
+ "russh-sftp",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "shlex 1.3.0",
+ "suppaftp",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "url",
+ "whoami",
+ "zeroize",
+]
 
 [[package]]
 name = "enum_dispatch"
@@ -1866,6 +1905,16 @@ checksum = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93"
 dependencies = [
  "event-listener",
  "pin-project-lite",
+]
+
+[[package]]
+name = "explorer"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+ "gpui",
+ "kit",
+ "serde",
 ]
 
 [[package]]
@@ -3594,6 +3643,19 @@ name = "khronos_api"
 version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
+
+[[package]]
+name = "kit"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "gpui",
+ "gpui_platform",
+ "image",
+ "unicode-segmentation",
+ "zed-font-kit",
+ "zeroize",
+]
 
 [[package]]
 name = "kqueue"

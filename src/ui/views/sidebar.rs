@@ -45,10 +45,10 @@ impl Desktop {
                     .tap("return-files", cx, |d| d.app.view.transfers = false),
             )
             .child(label("Transfers").font_weight(STRONG).mb(px(12.)))
-            .child(self.grip("shelf-grip", cx))
+            .child(kit::window::grip("shelf-grip", cx))
             .child(hide)
         } else {
-            head.child(hide).child(self.grip("shelf-grip", cx))
+            head.child(hide).child(kit::window::grip("shelf-grip", cx))
         };
         let mut side = col()
             .w(px(metric::SIDEBAR))

@@ -1,0 +1,19 @@
+[package]
+name = "kit"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Elsewhere's design system on GPUI: tokens, primitives, glyphs and the text field"
+publish = false
+
+[dependencies]
+gpui = { workspace = true }
+gpui_platform = { workspace = true }
+image = { workspace = true }
+chrono = { workspace = true }
+unicode-segmentation = { workspace = true }
+zeroize = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Load Fontconfig at runtime so Linux builds can use the installed desktop libraries.
+zed-font-kit = { version = "0.3.0", features = ["source-fontconfig-dlopen"] }

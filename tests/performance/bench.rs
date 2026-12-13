@@ -134,9 +134,11 @@ async fn sftp() -> Result<()> {
             assert!(plan.rows.is_empty());
             assert_eq!(plan.matching_roots, 48);
             let start = Instant::now();
-            let (_, rows) = Location::Remote("links".into())
-                .list(Some(&engine.pool["local"]))
-                .await?;
+            let (_, rows) = crate::files::list(
+                &Location::Remote("links".into()),
+                Some(&engine.pool["local"]),
+            )
+            .await?;
             println!(
                 "rtt={delay} links {:.2} ms targets={}",
                 start.elapsed().as_secs_f64() * 1e3,

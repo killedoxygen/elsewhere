@@ -1,7 +1,7 @@
 //! OpenSSH invokes this window in a separate process. Only an explicit
 //! acceptance writes a reply to the pipe. Closing the window cancels it.
-use crate::ui::{self, input::Input, theme::Palette, widgets::*};
 use gpui::{prelude::*, *};
+use kit::{window, *};
 use std::io::Write;
 
 struct Prompt {
@@ -24,7 +24,7 @@ impl Prompt {
 }
 impl Render for Prompt {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Palette::of(ui::system_dark(w));
+        let p = Palette::of(window::system_dark(w));
         if self.input.read(cx).palette.ink != p.ink {
             self.input.update(cx, |input, cx| {
                 input.palette = p;
@@ -96,14 +96,15 @@ pub fn run() -> ! {
         .map(|line| line.chars().count().div_ceil(54).max(1))
         .sum::<usize>();
     let height = (if confirm { 128. } else { 170. }) + 18. * rows.clamp(1, 9) as f32;
-    ui::launch(
+    window::launch(
         "OpenSSH for Elsewhere",
-        ui::Frame::System,
+        "elsewhere",
+        window::Frame::System,
         [510., height],
         [400., if confirm { 146. } else { 188. }],
         move |w, cx| {
             let focus = cx.focus_handle();
-            let input = cx.new(|cx| Input::new(true, Palette::of(ui::system_dark(w)), cx));
+            let input = cx.new(|cx| Input::new(true, Palette::of(window::system_dark(w)), cx));
             if confirm {
                 focus.focus(w, cx)
             } else {

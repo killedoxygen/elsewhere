@@ -1,10 +1,10 @@
 //! Exercise the real event loop, queue, disk, host config, ssh and sshd. No artificial latency.
+use explorer::Kind;
 #[path = "recovery.rs"]
 mod recovery;
 use crate::{
     app::{App, Comparison, Status},
     destination::Launch,
-    files::Kind,
     pane::Side::{Local, Remote},
     transfer::Node,
 };

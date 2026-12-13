@@ -2,15 +2,12 @@
 //! when work is ready, so an idle file manager has no periodic redraw loop.
 mod actions;
 mod controller;
-mod format;
-mod icons;
-pub(crate) mod input;
 mod model;
 mod state;
-pub(crate) mod theme;
 mod views;
 pub(crate) mod widgets;
-pub(crate) use icons::image_frame;
+pub(crate) use kit::image_frame;
+pub(crate) use kit::{format, icons, input, theme};
 pub(crate) use model::sides::Table;
 pub use state::View;
 
@@ -21,71 +18,12 @@ use crate::{
 use actions::Action;
 use gpui::{prelude::*, *};
 use input::Input;
+use kit::window::system_dark;
 use state::{Dialog, Focus};
-use std::{borrow::Cow, time::Duration};
+use std::time::Duration;
 use theme::{Palette, metric};
 // GPUI also exports a native video surface on macOS.
 use widgets::{surface, *};
-
-/// `frame` says who draws the title bar. The desktop keeps its own, on its rail; a small
-/// window such as a password prompt leaves it to the system.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Frame {
-    System,
-    Rail,
-}
-
-pub fn launch<T: Render + 'static>(
-    title: &'static str,
-    frame: Frame,
-    initial: [f32; 2],
-    minimum: [f32; 2],
-    make: impl FnOnce(&mut Window, &mut Context<T>) -> T + 'static,
-) {
-    gpui_platform::application().run(move |cx| {
-        cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
-        let fonts = [
-            include_bytes!("../../assets/Inter-420.ttf").as_slice(),
-            include_bytes!("../../assets/Inter-590.ttf").as_slice(),
-        ]
-        .map(Cow::Borrowed);
-        cx.text_system()
-            .add_fonts(fonts.into())
-            .expect("bundled Inter fonts");
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit()
-            }
-        })
-        .detach();
-        let bounds = Bounds::centered(None, size(px(initial[0]), px(initial[1])), cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(minimum[0]), px(minimum[1]))),
-            titlebar: Some(TitlebarOptions {
-                title: Some(title.into()),
-                appears_transparent: frame == Frame::Rail,
-                // The three lights sit on the rail's centre line.
-                traffic_light_position: (frame == Frame::Rail).then(|| point(px(14.), px(16.))),
-            }),
-            window_decorations: (frame == Frame::Rail).then_some(WindowDecorations::Client),
-            app_id: Some("elsewhere".to_owned()),
-            ..Default::default()
-        };
-        let open = cx.open_window(options, move |w, cx| {
-            w.set_window_title(title);
-            cx.new(|cx| make(w, cx))
-        });
-        cx.spawn(async move |cx| {
-            if let Err(e) = open.await {
-                eprintln!("Could not open {title}. {e:#}");
-                cx.update(|cx| cx.quit());
-            }
-        })
-        .detach();
-        cx.activate(true);
-    })
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Field {
@@ -175,11 +113,8 @@ pub struct Desktop {
     destination: views::workspace::context::Destination,
     /// Kept from the last frame so the rail can measure what it writes.
     text: Option<std::rc::Rc<WindowTextSystem>>,
-    /// The window has no title bar from the system, so the rail carries its buttons.
-    own_frame: bool,
-    maximized: bool,
-    /// The pointer went down on an empty part of the rail and has not moved yet.
-    grabbed: bool,
+    /// The window has no title bar from the system, so the rail stands in for it.
+    chrome: kit::window::Chrome,
     resizing: bool,
     hot_conflict: [Option<u64>; 2],
     progress_timer: Option<Task<()>>,
@@ -279,9 +214,7 @@ impl Desktop {
             choices: Default::default(),
             destination: Default::default(),
             text: None,
-            own_frame: false,
-            maximized: false,
-            grabbed: false,
+            chrome: Default::default(),
             resizing: false,
             hot_conflict: [None; 2],
             progress_timer: None,
@@ -443,11 +376,19 @@ impl Desktop {
         }
     }
 }
-pub fn system_dark(window: &Window) -> bool {
-    matches!(
-        window.appearance(),
-        WindowAppearance::Dark | WindowAppearance::VibrantDark
-    )
+impl kit::window::Framed for Desktop {
+    fn chrome(&mut self) -> &mut kit::window::Chrome {
+        &mut self.chrome
+    }
+    fn close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        // The same question the system's own button would lead to.
+        if self.app.busy() || !self.app.edits.is_empty() {
+            self.ask(Dialog::Quit, "");
+            cx.notify()
+        } else {
+            w.remove_window()
+        }
+    }
 }
 impl Render for Desktop {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -462,12 +403,7 @@ impl Render for Desktop {
             .unwrap_or_else(|| system_dark(w));
         self.palette = Palette::of(self.dark);
         self.text = Some(w.text_system().clone());
-        self.maximized = w.is_maximized();
-        // macOS draws its own lights on the rail. Windows always leaves the buttons to us;
-        // Linux does when the compositor agreed to client decorations.
-        self.own_frame = cfg!(target_os = "windows")
-            || cfg!(not(target_os = "macos"))
-                && matches!(w.window_decorations(), Decorations::Client { .. });
+        self.chrome.read(w);
         let size = w.viewport_size();
         self.layout = Layout::new(
             size.width.into(),
@@ -492,10 +428,7 @@ impl Render for Desktop {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
-                // Hand the window to the system only once the pointer really drags it. A
-                // plain click on the rail must not leave the window following the pointer.
-                if std::mem::take(&mut this.grabbed) && e.dragging() {
-                    w.start_window_move();
+                if this.chrome.moved(e, w) {
                     return;
                 }
                 if this.resizing && e.dragging() {
@@ -510,12 +443,12 @@ impl Render for Desktop {
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| {
                     this.resizing = false;
-                    this.grabbed = false
+                    this.chrome.released()
                 }),
             );
         root = root.bg(p.back).child(self.workspace(cx));
-        if self.own_frame && !self.maximized && cfg!(not(target_os = "windows")) {
-            root = root.children(self.frame_edges(cx));
+        if self.chrome.resizable_edges() {
+            root = root.children(kit::window::edges(cx));
         }
         if self.app.view.transfers && !self.app.view.sidebar_visible {
             root = root.child(self.queue_overlay(cx));

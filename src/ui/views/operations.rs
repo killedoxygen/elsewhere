@@ -28,7 +28,7 @@ impl Desktop {
                         .px(px(6.))
                         .rounded(px(7.))
                         .hover(move |s| s.bg(p.hover))
-                        .child(object(Icon::for_entry(&name, *kind)))
+                        .child(object(explorer::view::object_for(&name, *kind)))
                         .child(
                             col()
                                 .flex_1()

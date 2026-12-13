@@ -1,0 +1,20 @@
+[package]
+name = "explorer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "A file manager's folders, and the views that draw them"
+publish = false
+
+[features]
+default = ["view"]
+# The GPUI views. Without it the crate is only the model: entries, locations and open folders.
+view = ["dep:gpui", "dep:kit"]
+
+[dependencies]
+gpui = { workspace = true, optional = true }
+kit = { workspace = true, optional = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+fastrand = { workspace = true }

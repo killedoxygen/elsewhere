@@ -75,7 +75,7 @@ pub fn icon(job: &Job) -> Icon {
         .source
         .get()
         .map_or(job.task.kind, |meta| meta.kind);
-    Icon::for_entry(job.task.to.name(), kind)
+    explorer::view::object_for(job.task.to.name(), kind)
 }
 
 pub fn destination(job: &Job) -> (Side, Location) {

@@ -7,6 +7,65 @@ description = "Native two-pane file manager with built-in SFTP"
 publish = false
 
 [dependencies]
+engine = { workspace = true }
+explorer = { workspace = true, features = ["view"] }
+kit = { workspace = true }
+anyhow = { workspace = true }
+arboard = { workspace = true }
+async-channel = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true }
+dirs = { workspace = true }
+dunce = { workspace = true }
+fastrand = { workspace = true }
+futures-util = { workspace = true }
+glob = { workspace = true }
+gpui = { workspace = true }
+gpui_platform = { workspace = true }
+image = { workspace = true }
+keyring = { workspace = true }
+notify = { workspace = true }
+open = { workspace = true }
+opendal = { workspace = true }
+reqwest = { workspace = true }
+roxmltree = { workspace = true }
+rustls-platform-verifier = { workspace = true }
+suppaftp = { workspace = true }
+url = { workspace = true }
+percent-encoding = { workspace = true }
+renamore = { workspace = true }
+ring = { workspace = true }
+russh = { workspace = true }
+russh-sftp = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+shlex = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+unicode-segmentation = { workspace = true }
+whoami = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+engine = { workspace = true, features = ["fixtures"] }
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true }
+
+[build-dependencies]
+embed-resource = "3"
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.dependencies]
+engine = { path = "crates/engine" }
+explorer = { path = "crates/explorer", default-features = false }
+kit = { path = "crates/kit" }
 anyhow = "1"
 arboard = { version = "3.7", default-features = false }
 async-channel = "2"
@@ -44,17 +103,7 @@ tokio-util = { version = "0.7", features = ["io", "compat"] }
 unicode-segmentation = "1"
 whoami = "2"
 zeroize = "1"
-
-[target.'cfg(unix)'.dependencies]
 nix = { version = "0.31", features = ["fs"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-# Load Fontconfig at runtime so Linux builds can use the installed desktop libraries.
-zed-font-kit = { version = "0.3.0", features = ["source-fontconfig-dlopen"] }
-
-[build-dependencies]
-embed-resource = "3"
-image = { version = "0.25", default-features = false, features = ["png", "ico"] }
 
 [profile.dev]
 debug = 0

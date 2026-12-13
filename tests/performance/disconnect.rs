@@ -2,11 +2,11 @@
 use crate::{
     app::{App, Status},
     destination::Launch,
-    files::Kind,
     pane::Side,
     transfer::{Node, Policy},
 };
 use anyhow::{Result, ensure};
+use explorer::Kind;
 use std::{
     fs,
     path::PathBuf,

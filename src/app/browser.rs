@@ -38,8 +38,8 @@ impl App {
         let send = self.send.clone();
         self.runtime.spawn(async move {
             let result = async {
-                let (path, entries) = dest.list(conn.as_deref()).await?;
-                prepare.run(path, entries).await
+                let (path, entries) = files::list(&dest, conn.as_deref()).await?;
+                files::prepare(prepare, path, entries).await
             }
             .await
             .with_context(|| format!("Could not open {}", dest.label()));

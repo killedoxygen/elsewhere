@@ -1,0 +1,24 @@
+//! Elsewhere's design system on GPUI: the tokens, the primitives every view is built from,
+//! the glyph sheet, the one text field, and the window that holds them.
+//!
+//! Nothing here knows what a file is. Views take a [`Palette`] and build with [`row`],
+//! [`col`], [`label`] and the controls; anything that reacts goes through [`Tap`].
+mod controls;
+pub mod format;
+pub mod icons;
+pub mod input;
+mod layout;
+mod progress;
+mod text;
+pub mod theme;
+mod tooltip;
+pub mod window;
+
+pub use controls::{Tap, button, cap, control, field, primary, surface, tick};
+pub use icons::{Icon, glyph, image_frame, object};
+pub use input::Input;
+pub use layout::{base, col, row};
+pub use progress::progress_fill;
+pub use text::{PLAIN, STRONG, caption, detail, label, measure, word};
+pub use theme::{Palette, metric, mix};
+pub use tooltip::hint;

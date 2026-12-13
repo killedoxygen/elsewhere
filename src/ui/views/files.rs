@@ -218,7 +218,7 @@ impl Desktop {
             .child(object(if e.kind == Kind::Folder && s == Side::Local {
                 Icon::LocalFolder
             } else {
-                Icon::for_entry(&e.name, e.kind)
+                explorer::view::object_for(&e.name, e.kind)
             }));
         if !selected && let Some((_, time)) = arrival {
             let a = (1. - time.elapsed().as_secs_f32() / 0.65).max(0.).powi(2);

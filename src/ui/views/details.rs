@@ -139,7 +139,7 @@ impl Desktop {
                     row()
                         .gap(px(8.))
                         .h(px(24.))
-                        .child(object(Icon::for_entry(name, stamp.kind)))
+                        .child(object(explorer::view::object_for(name, stamp.kind)))
                         .child(label(what).flex_1())
                         .child(detail(size, p.ink_2))
                         .child(

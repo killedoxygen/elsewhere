@@ -240,15 +240,17 @@ impl Desktop {
                 .size(px(15.)),
             )
         }
-        body = body.child(object(Icon::for_entry(&e.name, e.kind))).child(
-            row()
-                .flex_1()
-                .gap(px(5.))
-                .child(label(e.name.clone()))
-                .when(!description.is_empty(), |r| {
-                    r.child(label(description).text_color(p.ink_3))
-                }),
-        );
+        body = body
+            .child(object(explorer::view::object_for(&e.name, e.kind)))
+            .child(
+                row()
+                    .flex_1()
+                    .gap(px(5.))
+                    .child(label(e.name.clone()))
+                    .when(!description.is_empty(), |r| {
+                        r.child(label(description).text_color(p.ink_3))
+                    }),
+            );
         body = self.metadata(body, s, e);
         if coverage.total == 0 && group.is_none() {
             cell.child(body)

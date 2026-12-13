@@ -93,7 +93,7 @@ impl App {
         let send = self.send.clone();
         let system_ssh = self.view.preferences.system_ssh;
         let cached = self.pool.get(&host).cloned();
-        let prepare = Prepare::connection(self.remote.show_hidden);
+        let prepare = Prepare::fresh(self.remote.show_hidden);
         let path = request.path.clone();
         let name = host.clone();
         let handle = self.runtime.spawn(async move {
@@ -121,14 +121,14 @@ impl App {
                     .as_deref()
                     .map_or_else(|| home.clone(), |p| home.resolve(p, &home));
                 let (path, entries) = if dest == home {
-                    Location::canonical_listing(&session, canonical).await?
+                    crate::files::canonical_listing(&session, canonical).await?
                 } else {
-                    dest.list(Some(&session)).await?
+                    crate::files::list(&dest, Some(&session)).await?
                 };
                 if let Err(e) = session.confirm_login().await {
                     send.send(Event::Notice(e.to_string()));
                 }
-                let (path, entries) = prepare.run(path, entries).await?;
+                let (path, entries) = crate::files::prepare(prepare, path, entries).await?;
                 Ok(Opened {
                     session,
                     home,
