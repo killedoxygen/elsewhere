@@ -1,7 +1,7 @@
 //! Read and change folders, on this computer and through a session.
 use crate::remote::Remote;
 use anyhow::{Context, Result, bail};
-use explorer::{Entry, Kind, Location, join};
+use explorer::{Details, Entry, Kind, Location, join};
 use russh_sftp::protocol::FileType;
 use std::path::Path;
 
@@ -40,6 +40,14 @@ pub fn local_entry(path: &Path) -> Result<Entry> {
         hidden,
         target,
         permissions: local_permissions(&attr),
+        details: Details {
+            #[cfg(unix)]
+            owner: Some(std::os::unix::fs::MetadataExt::uid(&attr)),
+            #[cfg(unix)]
+            group: Some(std::os::unix::fs::MetadataExt::gid(&attr)),
+            created: attr.created().ok(),
+            ..Default::default()
+        },
     })
 }
 
@@ -92,8 +100,26 @@ fn remote_entry(name: String, attr: russh_sftp::protocol::FileAttributes) -> Res
         size: attr.len(),
         modified: attr.modified().ok(),
         target: None,
+        details: Details {
+            owner: attr.uid,
+            group: attr.gid,
+            readable: (kind == Kind::Folder)
+                .then(|| folder_access(attr.permissions?))
+                .flatten(),
+            ..Default::default()
+        },
         permissions: attr.permissions.map(|bits| bits & 0o777),
     })
+}
+
+/// Only give an answer when all three classes agree. SFTP v3 does
+/// not tell us the authenticated user's Unix identity or ACL membership.
+fn folder_access(bits: u32) -> Option<bool> {
+    match bits & 0o555 {
+        0o555 => Some(true),
+        n if n & 0o444 == 0 || n & 0o111 == 0 => Some(false),
+        _ => None,
+    }
 }
 
 /// Keep the entire optional lookup within one deadline, including stalled requests.
@@ -104,20 +130,48 @@ async fn name_targets(remote: &Remote, folder: &str, entries: &mut [Entry]) {
     let Ok(fs) = remote.sftp() else { return };
     let links = entries.iter_mut().filter(|e| e.kind == Kind::Link);
     let lookups = stream::iter(links).for_each_concurrent(16, |entry| async move {
-        entry.target = fs
-            .read_link(join(folder, &entry.name))
-            .await
-            .ok()
-            .map(|to| to.to_string());
+        let path = join(folder, &entry.name);
+        let (target, exists) = tokio::join!(fs.read_link(path.clone()), fs.try_exists(path));
+        entry.target = target.ok().map(|to| to.to_string());
+        entry.details.target_exists = exists.ok();
     });
     let _ = timeout(Duration::from_millis(300), lookups).await;
+}
+
+#[cfg(unix)]
+fn readable(path: &Path) -> Option<bool> {
+    use nix::unistd::{AccessFlags, access};
+    match access(path, AccessFlags::R_OK | AccessFlags::X_OK) {
+        Ok(()) => Some(true),
+        Err(nix::errno::Errno::EACCES) => Some(false),
+        Err(_) => None,
+    }
+}
+
+#[cfg(not(unix))]
+fn readable(path: &Path) -> Option<bool> {
+    match std::fs::read_dir(path) {
+        Ok(_) => Some(true),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Some(false),
+        Err(_) => None,
+    }
 }
 
 pub fn read_local(path: &Path, strict: bool) -> Result<Vec<Entry>> {
     let mut list = Vec::new();
     for item in std::fs::read_dir(path)? {
-        match local_entry(&item?.path()) {
-            Ok(entry) => list.push(entry),
+        let child = item?.path();
+        match local_entry(&child) {
+            Ok(mut entry) => {
+                if !strict {
+                    match entry.kind {
+                        Kind::Link => entry.details.target_exists = child.try_exists().ok(),
+                        Kind::Folder => entry.details.readable = readable(&child),
+                        _ => (),
+                    }
+                }
+                list.push(entry);
+            }
             Err(err) if strict => return Err(err),
             Err(_) => continue, // Unreadable entries shouldn't prevent browsing.
         }

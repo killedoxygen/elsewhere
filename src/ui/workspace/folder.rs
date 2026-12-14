@@ -333,6 +333,7 @@ impl Host for Desktop {
                     size: 0,
                     modified: None,
                     target: None,
+                    details: Default::default(),
                     permissions: None,
                 },
                 mark: Mark {

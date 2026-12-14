@@ -9,6 +9,17 @@ pub enum Kind {
     Other,
 }
 
+/// Optional facts from a listing. Missing metadata stays unknown. In
+/// particular a server error is not evidence that a link is broken.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Details {
+    pub owner: Option<u32>,
+    pub group: Option<u32>,
+    pub created: Option<SystemTime>,
+    pub target_exists: Option<bool>,
+    pub readable: Option<bool>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
@@ -20,6 +31,7 @@ pub struct Entry {
     pub target: Option<String>,
     /// The nine permission bits, where the place has them.
     pub permissions: Option<u32>,
+    pub details: Details,
 }
 
 impl Entry {
@@ -106,6 +118,7 @@ mod tests {
             modified: None,
             hidden: false,
             target: None,
+            details: Default::default(),
             permissions: Some(0o644),
         };
         assert_eq!(entry.kind_label(), "TypeScript");

@@ -13,6 +13,7 @@ fn focus_follows_selected_files_when_the_listing_refreshes() {
                 modified: None,
                 hidden: false,
                 target: None,
+                details: Default::default(),
                 permissions: None,
             })
             .collect()
@@ -39,6 +40,7 @@ fn folders_stay_first_and_filter_resets_selection() {
             modified: None,
             hidden: s.starts_with('.'),
             target: None,
+            details: Default::default(),
             permissions: None,
         })
         .collect();
@@ -75,6 +77,7 @@ fn visibility_follows_each_pane_and_keeps_the_selection() {
                 modified: None,
                 hidden: name.starts_with('.'),
                 target: None,
+                details: Default::default(),
                 permissions: None,
             })
             .collect()
@@ -112,6 +115,7 @@ fn ranges_and_toggles_preserve_counts_order_and_file_bytes() {
             modified: None,
             hidden: i % 8 == 0,
             target: None,
+            details: Default::default(),
             permissions: None,
         })
         .collect();
@@ -166,6 +170,7 @@ fn changing_and_widening_a_filter_includes_new_matches() {
             size: 3,
             modified: None,
             target: None,
+            details: Default::default(),
             permissions: None,
         })
         .collect();
@@ -199,6 +204,7 @@ fn reversed_ranges_and_search_history_agree_with_the_displayed_files() {
             modified: None,
             hidden: i % 5 == 0,
             target: None,
+            details: Default::default(),
             permissions: None,
         })
         .collect();
@@ -275,6 +281,7 @@ fn prepared_listings_respect_changes_made_while_waiting_for_the_server() {
             kind: Kind::File,
             modified: None,
             target: None,
+            details: Default::default(),
             permissions: None,
         })
         .collect();
@@ -293,6 +300,7 @@ fn named(name: &str, kind: Kind, size: u64) -> Entry {
         modified: None,
         hidden: name.starts_with('.'),
         target: None,
+        details: Default::default(),
         permissions: None,
     }
 }

@@ -63,6 +63,7 @@ pub(super) fn item(
         size,
         modified,
         target: None,
+        details: Default::default(),
         permissions: None,
     })
 }

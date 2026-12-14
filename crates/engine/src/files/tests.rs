@@ -56,3 +56,29 @@ async fn trash_and_restore_do_not_overwrite_recreated_files() -> Result<()> {
     assert_eq!(std::fs::read(&path)?, b"old");
     Ok(())
 }
+
+#[test]
+#[cfg(unix)]
+fn listings_distinguish_missing_targets_from_unknown() -> anyhow::Result<()> {
+    use std::{
+        fs,
+        os::unix::fs::{MetadataExt, symlink},
+    };
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    fs::create_dir(dir.join("inside"))?;
+    symlink("inside", dir.join("valid"))?;
+    symlink("gone", dir.join("missing"))?;
+    let entries = super::read_local(dir, false)?;
+    let details = |name: &str| entries.iter().find(|e| e.name == name).unwrap().details;
+    assert_eq!(details("inside").owner, Some(dir.metadata()?.uid()));
+    assert_eq!(details("inside").readable, Some(true));
+    assert_eq!(details("valid").target_exists, Some(true));
+    assert_eq!(details("missing").target_exists, Some(false));
+    assert!(
+        super::read_local(dir, true)?
+            .iter()
+            .all(|e| e.details.target_exists.is_none())
+    );
+    Ok(())
+}

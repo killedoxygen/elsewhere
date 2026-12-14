@@ -274,6 +274,7 @@ impl Desktop {
                         modified: None,
                         hidden: name.starts_with('.'),
                         target: None,
+                        details: Default::default(),
                         permissions: None,
                     },
                     mark: arrival.mark.clone(),

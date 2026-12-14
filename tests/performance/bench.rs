@@ -36,6 +36,7 @@ fn pane() {
             size: i,
             modified: None,
             target: None,
+            details: Default::default(),
             permissions: None,
         })
         .collect();

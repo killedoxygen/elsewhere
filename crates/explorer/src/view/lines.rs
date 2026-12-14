@@ -95,6 +95,7 @@ mod tests {
             modified: None,
             hidden: false,
             target: None,
+            details: Default::default(),
             permissions: None,
         }
     }

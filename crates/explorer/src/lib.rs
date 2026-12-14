@@ -9,6 +9,6 @@ mod location;
 #[cfg(feature = "view")]
 pub mod view;
 
-pub use entry::{Entry, Kind};
+pub use entry::{Details, Entry, Kind};
 pub use folder::Folder;
 pub use location::{InvalidName, Location, join, validate_name};

@@ -155,6 +155,7 @@ mod tests {
             modified: None,
             hidden: false,
             target: None,
+            details: Default::default(),
             permissions: None,
         };
         let mut entries = vec![entry("a", Kind::Folder)];

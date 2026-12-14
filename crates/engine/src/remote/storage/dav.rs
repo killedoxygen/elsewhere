@@ -53,7 +53,7 @@ impl Dav {
         let mut res = loop {
             const PROPERTIES: &str = concat!(
                 r#"<D:propfind xmlns:D="DAV:"><D:prop>"#,
-                "<D:resourcetype/><D:getcontentlength/><D:getlastmodified/>",
+                "<D:resourcetype/><D:getcontentlength/><D:getlastmodified/><D:creationdate/>",
                 "</D:prop></D:propfind>"
             );
             let res = self
@@ -150,7 +150,11 @@ impl Dav {
             let modified = get("getlastmodified")
                 .and_then(|s| chrono::DateTime::parse_from_rfc2822(s).ok())
                 .map(Into::into);
-            entries.push(item(name.into(), kind, size, modified)?);
+            let mut entry = item(name.into(), kind, size, modified)?;
+            entry.details.created = get("creationdate")
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                .map(Into::into);
+            entries.push(entry);
         }
         Ok(Some(entries))
     }

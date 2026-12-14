@@ -37,12 +37,16 @@ fn metadata(file: &suppaftp::list::File, name: &str) -> Result<Entry> {
     } else {
         Kind::Other
     };
-    item(
+    let mut entry = item(
         name.to_owned(),
         kind,
         file.size() as u64,
         Some(file.modified()),
-    )
+    )?;
+    entry.details.owner = file.uid();
+    entry.details.group = file.gid();
+    entry.target = file.symlink().map(|p| p.to_string_lossy().into_owned());
+    Ok(entry)
 }
 
 async fn recycle(idle: &Idle, c: Client) {
