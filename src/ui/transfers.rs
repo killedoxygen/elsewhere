@@ -133,10 +133,10 @@ impl Desktop {
     /// The list over the window, for when the shelf is not there to hold it.
     pub(super) fn transfers_popover(&self, cx: &Context<Self>) -> Div {
         let p = self.palette;
-        let panel = surface(p)
+        let panel = surface(p, kit::Layer::Popover)
             .absolute()
             .right(px(10.))
-            .p(px(6.))
+            .p(px(metric::INSET))
             .w(px((self.layout.width - 20.).min(336.)))
             .max_h(px(self.layout.height - workspace::RAIL - 18.))
             .on_mouse_down_out(cx.listener(|d, _, _, cx| {
@@ -221,7 +221,11 @@ impl Desktop {
     /// A line of this list, on the ground it is shown on: the shelf, or over the window.
     fn transfer_face(&self) -> kit::Line {
         let line = kit::line(self.palette);
-        if self.view.shelf { line.aside() } else { line }
+        if self.view.shelf {
+            line.aside()
+        } else {
+            line.raised()
+        }
     }
 
     fn transfer_line(&self, line: Line, cx: &Context<Self>) -> AnyElement {

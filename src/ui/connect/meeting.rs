@@ -3,7 +3,7 @@
 //! has already happened above it and what comes after below.
 use super::*;
 use engine::remote::native::{Answer as Reply, Challenge, Question};
-use kit::{cap, field};
+use kit::cap;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::ui) enum Choice {
@@ -29,9 +29,9 @@ impl Desktop {
     /// The question on show: the one for the folder in front of the side in use, or else
     /// one for the other side, or else one that belongs to no tab.
     pub(in crate::ui) fn shown_login(&self) -> Option<u64> {
-        let active = self.app.folders.active;
-        [active, active.opposite()]
-            .into_iter()
+        self.app
+            .folders
+            .preferred()
             .filter(|&side| self.visible(side))
             .find_map(|side| self.app.login(self.app.folders.front(side).id))
             .or_else(|| self.app.stray_login())
@@ -39,7 +39,9 @@ impl Desktop {
     }
 
     fn challenge(&self, ticket: u64) -> Option<&Challenge> {
-        [Side::Left, Side::Right]
+        self.app
+            .folders
+            .panes()
             .into_iter()
             .filter_map(|side| self.app.login(self.app.folders.front(side).id))
             .find(|challenge| challenge.id == ticket)
@@ -147,9 +149,7 @@ impl Desktop {
         let pick = if lead {
             primary("Choose a key file…", p)
         } else {
-            button("Choose a key file…", p)
-                .bg(p.pill)
-                .font_weight(STRONG)
+            kit::secondary("Choose a key file…", p)
         };
         pick.id("pick-key")
             .cursor_pointer()
@@ -212,8 +212,8 @@ impl Desktop {
         }
         let copy = fingerprint.to_owned();
         row()
-            .rounded(px(8.))
-            .bg(p.raised)
+            .rounded(px(kit::radius::FIELD))
+            .bg(p.well)
             .px(px(14.))
             .py(px(11.))
             .gap(px(10.))
@@ -256,13 +256,15 @@ impl Desktop {
             button
                 .role(Role::Button)
                 .when(self.login_choice == Some((id, choice)), |b| {
-                    b.border_2().border_color(p.accent).aria_active_descendant()
+                    let color = match choice {
+                        Choice::Cancel => p.focus,
+                        Choice::Proceed => kit::mix(p.surface, p.ink, 0.44),
+                    };
+                    kit::ring(b, color).aria_active_descendant()
                 })
         };
         let stop = focus(
-            button("Not now", p)
-                .bg(p.pill)
-                .font_weight(STRONG)
+            kit::secondary("Not now", p)
                 .gap(px(8.))
                 .child(cap("Esc", p))
                 .tap("cancel-login", cx, move |d: &mut Self| {
@@ -343,25 +345,19 @@ impl Desktop {
                 if *key {
                     buttons = buttons.child(self.key_picker(id, !password, cx));
                     if cfg!(windows) || std::env::var_os("SSH_AUTH_SOCK").is_some() {
-                        buttons = buttons.child(
-                            button("Use the SSH agent", p)
-                                .bg(p.pill)
-                                .font_weight(STRONG)
-                                .tap("agent", cx, move |d: &mut Self| {
-                                    d.app.answer_login(id, Some(Reply::Agent))
-                                }),
-                        );
+                        buttons = buttons.child(kit::secondary("Use the SSH agent", p).tap(
+                            "agent",
+                            cx,
+                            move |d: &mut Self| d.app.answer_login(id, Some(Reply::Agent)),
+                        ));
                     }
                 }
                 if *interactive {
-                    buttons = buttons.child(
-                        button("Answer its questions", p)
-                            .bg(p.pill)
-                            .font_weight(STRONG)
-                            .tap("interactive", cx, move |d: &mut Self| {
-                                d.app.answer_login(id, Some(Reply::Interactive))
-                            }),
-                    );
+                    buttons = buttons.child(kit::secondary("Answer its questions", p).tap(
+                        "interactive",
+                        cx,
+                        move |d: &mut Self| d.app.answer_login(id, Some(Reply::Interactive)),
+                    ));
                 }
                 (
                     format!("Signing in to {name}."),
@@ -407,7 +403,7 @@ impl Desktop {
                             .flex_none()
                             .min_h(px(metric::ROW))
                             .px(px(8.))
-                            .rounded(px(6.))
+                            .rounded(px(kit::radius::CONTROL))
                             .text_size(px(12.))
                             .hover(move |s| s.bg(p.hover))
                             .child(label(key.clone()))
@@ -423,13 +419,7 @@ impl Desktop {
             }
         };
         if let Some((_, editor)) = &self.login_field {
-            body = body.child(
-                field(p)
-                    .h(px(40.))
-                    .bg(p.raised)
-                    .border_color(p.accent)
-                    .child(editor.clone()),
-            );
+            body = body.child(kit::ring(kit::address(p), p.focus).child(editor.clone()));
             if matches!(
                 challenge.question,
                 Question::Login {
@@ -489,7 +479,7 @@ impl Desktop {
         challenge: &Challenge,
         cx: &Context<Self>,
     ) -> Div {
-        let side = self.app.folders.side_of(tab).unwrap_or(Side::Right);
+        let side = self.app.folders.side_of(tab).unwrap_or(self.shown());
         let width = self.layout.pane(side);
         let margin = if width < 440. { 16. } else { 34. };
         let (say, qualify, body) = self.question(challenge, cx);
@@ -560,7 +550,7 @@ impl Desktop {
     pub(in crate::ui) fn stray_sign_in(&self, challenge: &Challenge, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let (say, qualify, body) = self.question(challenge, cx);
-        let sheet = surface(p)
+        let sheet = surface(p, kit::Layer::Sheet)
             .w(px((self.layout.width - 32.).min(456.)))
             .max_h(px(self.layout.height - 36.))
             .p(px(16.))

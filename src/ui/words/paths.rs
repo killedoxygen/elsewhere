@@ -23,6 +23,9 @@ pub fn host_label(book: &engine::book::Book, host: &str) -> String {
     {
         return site.name.clone();
     }
+    if let Some(name) = crate::model::catalog::tailnet_name(host) {
+        return name.to_owned();
+    }
     let Ok(a) = Address::parse(host) else {
         return host.to_owned();
     };

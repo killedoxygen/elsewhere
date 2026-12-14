@@ -12,12 +12,12 @@ impl Desktop {
             let id = self.app.jobs[i].task.id;
             self.open_menu(
                 Menu::Review(id),
-                point(px(self.layout.width / 2. - 112.), px(48.)),
+                point(px(self.layout.width / 2. - 112.), px(metric::TOOLBAR)),
             );
         } else if let Some((id, _)) = saved {
             self.open_menu(
                 Menu::SavedEdit(id),
-                point(px(self.layout.width / 2. - 112.), px(48.)),
+                point(px(self.layout.width / 2. - 112.), px(metric::TOOLBAR)),
             );
         } else {
             self.app.notice("No transfers need attention.");
@@ -81,16 +81,22 @@ impl Desktop {
         }
     }
 
-    pub(super) fn workspace_menu(&self, m: &mut MenuList, side: Side) {
+    pub(super) fn workspace_menu(&self, m: &mut MenuList, side: PaneId) {
         let tab = self.app.folders.front(side);
-        let at = point(px(self.layout.left_of(side) + 32.), px(48.));
+        let at = point(
+            px(self.layout.left_of(side) + 32.),
+            px(self.layout.top(side) + metric::TOOLBAR),
+        );
         let mut open = |icon, name, menu| m.run(icon, name, "", move |d| d.open_menu(menu, at));
         open(Icon::Folder, "This folder", Menu::Folder(side));
         if self.app.listing(side) && !self.comparing() {
             open(Icon::Eye, "View", Menu::View(side));
         }
         open(Icon::SortUp, "Sort by", Menu::Order(side));
-        open(Icon::Swap, "Both folders", Menu::Pair);
+        if self.app.folders.multiple() {
+            open(Icon::Swap, "Both folders", Menu::Pair);
+        }
+        open(Icon::Sidebar, "Panes", Menu::Panes(side));
         open(Icon::More, "This tab", Menu::Tab(tab.id));
         if self.layout.compact || self.app.folders.count(side) > 1 {
             open(Icon::Sidebar, "Other tabs", Menu::Tabs(side));

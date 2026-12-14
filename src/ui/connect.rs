@@ -1,6 +1,8 @@
 //! A tab that is nowhere yet asks one question, "Where to?", and offers everywhere it
 //! knows of: saved sites and pairs, SSH aliases, tailnet devices, folders on this computer.
 mod address;
+mod aliases;
+mod choices;
 pub(in crate::ui) mod form;
 mod meeting;
 pub(super) use meeting::Choice;
@@ -12,18 +14,6 @@ use words::picker::{self, Candidate, Source};
 use workspace::RAIL;
 
 const GROUP: f32 = 30.;
-const CHOICE: f32 = 32.;
-
-fn heading(source: Source) -> &'static str {
-    match source {
-        Source::Site => "Saved sites",
-        Source::Saved(_) => "Pairs",
-        Source::Recent(_) => "Recently",
-        Source::Config => "From your SSH config",
-        Source::Tailnet => "On your tailnet",
-        Source::Typed => "As typed",
-    }
-}
 
 impl Desktop {
     /// What a tab's question could be answered with, given what has been typed.
@@ -56,7 +46,9 @@ impl Desktop {
             // Partial URLs are editable, but must not be selectable results.
             rows.retain(|row| row.source != Source::Typed);
         }
-        // A pair says both of its folders, each from its own home.
+        self.present_aliases(tab, &mut rows);
+        // The name alone is ambiguous when the same project is on several
+        // hosts. The selected pair also shows which local folder it will open.
         for row in &mut rows {
             let pair = match row.source {
                 Source::Recent(i) => self.app.book.recent.get(i),
@@ -64,8 +56,15 @@ impl Desktop {
                 _ => None,
             };
             if let Some(pair) = pair {
-                let (local, remote) = words::paths::of_pair(&self.app, pair);
-                row.address = format!("{} with {}", remote.path, local.path);
+                let host = words::paths::host_label(&self.app.book, &pair.host);
+                let (_, remote) = words::paths::of_pair(&self.app, pair);
+                row.address = if remote.path.starts_with("~/") {
+                    format!("{host}    {}", remote.path)
+                } else if pair.name == host {
+                    remote.path
+                } else {
+                    host
+                };
             }
         }
         rows
@@ -125,7 +124,10 @@ impl Desktop {
             return;
         }
         if new_window {
-            let here = [Side::Left, Side::Right]
+            let here = self
+                .app
+                .folders
+                .panes()
                 .into_iter()
                 .map(|side| self.app.folders.front(side))
                 .find(|tab| tab.is_here())
@@ -167,51 +169,110 @@ impl Desktop {
             tab.ask.error = None;
         }
         self.view.focus_address = Focus::Take;
-        self.choices.set_offset(Point::default());
+        self.choices
+            .entry(tab)
+            .or_default()
+            .set_offset(Point::default());
+    }
+
+    /// Compact panes edit the active location directly in the header.
+    pub(in crate::ui) fn inline_picker(&self, side: PaneId) -> bool {
+        !self.app.folders.empty()
+            && (self.layout.rect(side).height < 520.
+                || self.app.folders.pane_count() > 2
+                || self.app.folders.other(side).is_some_and(|peer| {
+                    self.app.stage(self.app.folders.front(peer).id) == Stage::Asking
+                }))
     }
 
     /// The page width and the margin from the folder's edge, for a folder this wide.
-    fn page(&self, side: Side) -> (f32, f32) {
+    pub(in crate::ui) fn page(&self, side: PaneId) -> (f32, f32) {
         let width = self.layout.pane(side);
+        if self.inline_picker(side) {
+            return ((width - 12.).min(728.), 6.);
+        }
         let margin = if width < 440. { 16. } else { 34. };
-        ((width - margin * 2.).min(562.), margin)
+        let field = (width - margin * 2.).min(562.);
+        (
+            field,
+            if self.app.folders.empty() {
+                (width - field) / 2.
+            } else {
+                margin
+            },
+        )
     }
 
     /// Where the protocols menu opens: under the words that offer it.
     pub(super) fn protocol_anchor(&self) -> Point<Pixels> {
         let side = self.app.folders.active;
         let (_, margin) = self.page(side);
+        if self.inline_picker(side) {
+            return point(
+                px(self.layout.left_of(side) + margin),
+                px(self.layout.top(side) + RAIL),
+            );
+        }
         point(
             px(self.layout.left_of(side) + margin),
-            px(RAIL + 52. + 32. + 58.),
+            px(self.layout.top(side)
+                + RAIL
+                + metric::ADDRESS
+                + if self.layout.rect(side).height >= 520. {
+                    80.
+                } else {
+                    56.
+                }),
         )
+    }
+
+    fn picker_title(&self, width: f32) -> Div {
+        const TITLE: &str = "Where to?";
+        const FULL: &str = "Pick a place or type an address";
+        let fits = |suffix: &str, size: f32| {
+            let Some(text) = &self.text else { return false };
+            let title = kit::measure(text, TITLE, size, STRONG);
+            title + kit::measure(text, suffix, size, kit::PLAIN) + size * 0.4 <= width
+        };
+        let (qualifier, size) = [(FULL, 22.), (FULL, 18.), ("Choose a host or folder", 18.)]
+            .into_iter()
+            .find(|(hint, size)| fits(hint, *size))
+            .unwrap_or(("", 18.));
+        self.sentence(TITLE, qualifier)
+            .text_size(px(size))
+            .line_height(px(28.))
+            .flex_none()
+            .mb(px(10.))
     }
 
     /// The page a tab shows while it is nowhere.
     pub(super) fn where_to(&self, id: TabId, cx: &Context<Self>) -> Div {
-        let side = self.app.folders.side_of(id).unwrap_or(Side::Right);
+        let side = self.app.folders.side_of(id).unwrap_or(self.shown());
         let (width, margin) = self.page(side);
         let rows = self.candidates(id);
         let hot = self.cursor(id, &rows);
         let Some(tab) = self.app.folders.tab(id) else {
             return div();
         };
-        let roomy = self.layout.height >= 520.;
+        let roomy = self.layout.rect(side).height >= 520.;
+        let inside = self.inline_picker(side);
         let mut page = col()
             .w(px(width))
             .ml(px(margin))
-            .mt(px(if roomy { 52. } else { 22. }))
+            .mt(px(if inside {
+                0.
+            } else if roomy {
+                38.
+            } else {
+                14.
+            }))
             .flex_1()
             .min_h_0()
             .pb(px(10.))
-            .child(
-                self.sentence("Where to?", "Pick a place or type an address.")
-                    .text_size(px(if width < 400. { 18. } else { 22. }))
-                    .line_height(px(28.))
-                    .flex_none()
-                    .mb(px(14.)),
-            )
-            .child(self.address_field(id, hot.is_some(), cx));
+            .when(!inside, |page| {
+                page.child(self.picker_title(width))
+                    .child(self.address_field(id, hot.is_some(), cx))
+            });
         if let Some(raw) = &tab.ask.error {
             page = page.child(Reveal::Inline.show(
                 ("connection-error", id),
@@ -237,7 +298,7 @@ impl Desktop {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |d, _, _, cx| {
-                    d.app.folders.active = side;
+                    d.app.folders.focus(side);
                     d.view.focus_address = Focus::Take;
                     cx.notify()
                 }),
@@ -247,7 +308,7 @@ impl Desktop {
     /// The page a tab shows while its host is being reached and has asked nothing.
     pub(super) fn reaching(&self, id: TabId, cx: &Context<Self>) -> Div {
         let p = self.palette;
-        let side = self.app.folders.side_of(id).unwrap_or(Side::Right);
+        let side = self.app.folders.side_of(id).unwrap_or(self.shown());
         let (width, margin) = self.page(side);
         let host = self.app.opening(id).unwrap_or_default().to_owned();
         let name = words::paths::host_label(&self.app.book, &host);
@@ -259,18 +320,22 @@ impl Desktop {
             .map(|t| t.elapsed())
             .unwrap_or_default();
         let qualify = if waiting >= motion::SLOW {
-            "It has not answered yet."
+            "Still waiting for an answer"
         } else {
-            "This takes a moment."
+            ""
         };
         col().size_full().relative().child(
             col()
                 .w(px(width))
                 .ml(px(margin))
-                .mt(px(if self.layout.height >= 520. { 52. } else { 22. }))
+                .mt(px(if self.layout.rect(side).height >= 520. {
+                    38.
+                } else {
+                    14.
+                }))
                 .gap(px(14.))
                 .child(
-                    self.sentence(format!("Reaching {name}."), qualify)
+                    self.sentence(format!("Reaching {name}"), qualify)
                         .text_size(px(if width < 400. { 18. } else { 22. }))
                         .line_height(px(28.)),
                 )
@@ -316,225 +381,15 @@ impl Desktop {
         };
         let (local, _) = words::paths::of_pair(&self.app, pair);
         Some(row().flex_none().h(px(30.)).px(px(10.)).child(detail(
-            format!("Also opens {} across the seam.", local.path),
+            format!("Also opens {} in the other pane", local.path),
             self.palette.ink_3,
         )))
     }
 
-    fn choice(&self, icon: Icon, name: String, address: String, selected: bool, live: bool) -> Div {
-        let p = self.palette;
-        let wide = self.layout.pane(self.app.folders.active) >= 510.;
-        row()
-            .h(px(CHOICE))
-            .flex_none()
-            .rounded(px(7.))
-            .pl(px(8.))
-            .pr(px(10.))
-            .gap(px(8.))
-            .when(selected, |s| s.bg(p.hover))
-            .child(glyph(icon, if live { p.ink_2 } else { p.ink_4 }).size(px(22.)))
-            .child(
-                label(name)
-                    .w(px(if wide { 134. } else { 96. }))
-                    .flex_none()
-                    .when(selected, |s| s.font_weight(STRONG))
-                    .when(!live, |s| s.text_color(p.ink_3)),
-            )
-            .child(label(address).flex_1().text_color(p.ink_3))
-    }
-
-    fn choices(
-        &self,
-        tab: TabId,
-        rows: &[Candidate],
-        hot: Option<usize>,
-        cx: &Context<Self>,
-    ) -> Stateful<Div> {
-        let p = self.palette;
-        let moved = self
-            .app
-            .folders
-            .tab(tab)
-            .is_some_and(|tab| tab.ask.cursor.is_some());
-        let typed = self
-            .app
-            .folders
-            .tab(tab)
-            .is_some_and(|tab| !tab.ask.address.trim().is_empty());
-        let side = self.app.folders.side_of(tab).unwrap_or(Side::Right);
-        let mut list = col()
-            .id(("choices", tab))
-            .mt(px(8.))
-            .track_scroll(&self.choices)
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll();
-        let group = |title: &'static str| {
-            row()
-                .h(px(GROUP))
-                .flex_none()
-                .px(px(10.))
-                .pt(px(6.))
-                .child(caption(title, p))
-        };
-        let mut last = None;
-        let mut tailnet = false;
-        let mut index = 0;
-        for (i, candidate) in rows.iter().enumerate() {
-            let source = candidate.source;
-            let title = heading(source);
-            if last != Some(title) {
-                last = Some(title);
-                let mut header = group(title).justify_between();
-                if source == Source::Tailnet {
-                    tailnet = true;
-                    header = header.child(caption("Look again", p).action(
-                        "refresh-devices",
-                        cx,
-                        Action::LoadDevices,
-                    ));
-                }
-                list = list.child(header);
-                index += 1;
-            }
-            let selected = hot == Some(i);
-            if selected && moved {
-                self.choices.scroll_to_item(index);
-            }
-            let icon = match source {
-                Source::Recent(_) => Icon::Clock,
-                Source::Site | Source::Saved(_) => Icon::Bookmark,
-                Source::Tailnet => Icon::Devices,
-                _ => Icon::Host,
-            };
-            let mut answer = self.choice(
-                icon,
-                candidate.name.clone(),
-                candidate.address.clone(),
-                selected,
-                candidate.online,
-            );
-            if !candidate.online {
-                answer = answer.child(detail("Asleep", p.ink_3));
-            }
-            list = if candidate.online {
-                list.child(
-                    answer
-                        .hover(move |s| s.bg(p.hover))
-                        .tap(("choice", i), cx, move |d: &mut Self| {
-                            d.go(tab, Some(i), false)
-                        })
-                        .tooltip(hint(candidate.destination.clone(), p)),
-                )
-            } else {
-                list.child(answer)
-            };
-            index += 1;
-        }
-        // Folders on this computer are as good an answer as any host.
-        if !typed {
-            list = list.child(group("On this computer"));
-            for (i, place) in self.view.places.iter().enumerate() {
-                let Location::Local(path) = &place.location else {
-                    continue;
-                };
-                let to = path.clone();
-                list = list.child(
-                    self.choice(
-                        place.icon,
-                        place.name.to_string(),
-                        words::paths::local(&path.display().to_string()),
-                        false,
-                        true,
-                    )
-                    .hover(move |s| s.bg(p.hover))
-                    .action(("local", i), cx, Action::OpenHere(side, to)),
-                );
-            }
-            list = list.child(group("Something else"));
-            list = list.child(
-                self.choice(
-                    Icon::Sliders,
-                    "Enter details".into(),
-                    "SFTP, FTPS, FTP, WebDAV or S3, field by field".into(),
-                    false,
-                    true,
-                )
-                .hover(move |s| s.bg(p.hover))
-                .tap("manual", cx, |d: &mut Self| {
-                    d.open_menu(Menu::Protocols, d.protocol_anchor())
-                }),
-            );
-            if self.app.book.sites.is_empty() {
-                list = list.child(
-                    self.choice(
-                        Icon::Open,
-                        "Bring sites".into(),
-                        "From FileZilla or Cyberduck".into(),
-                        false,
-                        true,
-                    )
-                    .hover(move |s| s.bg(p.hover))
-                    .tap("bring-sites", cx, |d: &mut Self| d.ask(Dialog::Sites, "")),
-                );
-            }
-        }
-        if !tailnet {
-            list = list.children(self.tailnet(cx));
-        }
-        #[cfg(windows)]
-        {
-            list = list.child(
-                self.choice(
-                    Icon::Host,
-                    "WSL".into(),
-                    "Show the Linux distributions on this computer".into(),
-                    false,
-                    true,
-                )
-                .hover(move |s| s.bg(p.hover))
-                .action("wsl", cx, Action::Wsl(None)),
-            );
-            for (i, distro) in self.app.distros.iter().cloned().enumerate() {
-                let name = distro.clone();
-                list = list.child(
-                    self.choice(Icon::Host, distro.clone(), String::new(), false, true)
-                        .hover(move |s| s.bg(p.hover))
-                        .tap(("distro", i), cx, move |d: &mut Self| {
-                            d.reset_address(tab, &format!("wsl://{name}/"));
-                            d.apply(Action::Wsl(Some(name.clone())));
-                        }),
-                );
-            }
-        }
-        list
-    }
-
-    /// The tailnet is only read when asked. Until then one row offers to.
-    fn tailnet(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
-        let p = self.palette;
-        let (name, words): (&str, String) = if !self.view.tailnet {
-            ("Tailscale", "Show the devices on your tailnet".into())
-        } else {
-            match &self.app.devices {
-                Devices::Idle | Devices::Loading => ("Tailscale", "Looking for devices…".into()),
-                Devices::Failed(error) => ("Tailscale", error.clone()),
-                Devices::Ready(list) if list.is_empty() => {
-                    ("Tailscale", "No other devices on this tailnet".into())
-                }
-                Devices::Ready(_) => return None,
-            }
-        };
-        Some(
-            self.choice(Icon::Devices, name.into(), words, false, true)
-                .hover(move |s| s.bg(p.hover))
-                .action("devices", cx, Action::LoadDevices),
-        )
-    }
-
     /// Ask the system for a folder on this computer and open it on one side.
-    pub(super) fn browse_folder(&mut self, side: Side, cx: &mut Context<Self>) {
+    pub(super) fn browse_folder(&mut self, side: PaneId, cx: &mut Context<Self>) {
         self.menu = None;
+        let tab = self.app.folders.front(side).id;
         let selection = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -544,6 +399,9 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let selection = selection.await;
             let _ = this.update(cx, |d, cx| {
+                if d.app.folders.side_of(tab) != Some(side) || !d.app.folders.is_front(tab) {
+                    return;
+                }
                 match selection {
                     Ok(Ok(Some(mut items))) => {
                         if let Some(path) = items.pop() {

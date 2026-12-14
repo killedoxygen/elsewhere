@@ -55,8 +55,8 @@ impl Desktop {
                 col()
                     .flex_none()
                     .overflow_hidden()
-                    .rounded(px(7.))
-                    .bg(p.surface)
+                    .rounded(px(kit::radius::FIELD))
+                    .bg(p.field)
                     .py(px(8.))
                     .px(px(10.))
                     .child(
@@ -81,7 +81,7 @@ impl Desktop {
                             .size_full()
                             .max_w(px(native.width.0 as f32))
                             .object_fit(ObjectFit::Contain)
-                            .rounded(px(6.))
+                            .rounded(px(kit::radius::CONTROL))
                             .with_animation(
                                 ("preview-image", side as usize),
                                 entrance(145),
@@ -120,7 +120,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn preview(&self, side: Side, node: Node, cx: &Context<Self>) -> Div {
+    pub(super) fn preview(&self, side: PaneId, node: Node, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let name = node.name().to_owned();
         let tab = self.app.folders.front(side);
@@ -130,7 +130,7 @@ impl Desktop {
             .filter(|&row| self.node_of(tab.id, row).as_ref() == Some(&node))
             .map(|row| pane.at(row));
         let mut facts = Vec::new();
-        if let Preview::Picture(image) = &self.app.preview[side as usize] {
+        if let Preview::Picture(image) = &self.app.preview[Side::Left as usize] {
             let size = image.size(0);
             facts.push(format!("{} by {}", size.width.0, size.height.0));
         } else if let Some(entry) = entry {
@@ -147,10 +147,10 @@ impl Desktop {
                     s.child(detail(facts.join(", "), p.ink_3))
                 }),
         );
-        let text = matches!(self.app.preview[side as usize], Preview::Text(..));
+        let text = matches!(self.app.preview[Side::Left as usize], Preview::Text(..));
         if text {
             let file = node.clone();
-            head = head.child(button("Edit", p).bg(p.pill).font_weight(STRONG).tap(
+            head = head.child(kit::secondary("Edit", p).tap(
                 "edit-preview",
                 cx,
                 move |d: &mut Self| {
@@ -163,7 +163,7 @@ impl Desktop {
             && !text
             && entry.is_some_and(|e| e.kind == Kind::File)
         {
-            head = head.child(button("Open", p).bg(p.pill).font_weight(STRONG).tap(
+            head = head.child(kit::secondary("Open", p).tap(
                 "open-preview",
                 cx,
                 move |d: &mut Self| {
@@ -195,7 +195,7 @@ impl Desktop {
         col()
             .gap(px(12.))
             .child(head)
-            .child(self.read(side, height, "preview"))
+            .child(self.read(Side::Left, height, "preview"))
     }
 
     /// The same name on both sides, each with what it is and which is newer said in words.
@@ -223,7 +223,9 @@ impl Desktop {
                 let files = files.clone();
                 tabs = tabs.child(
                     button(title, p)
-                        .when(shown == side, |tab| tab.bg(p.pill).font_weight(STRONG))
+                        .when(shown == side, |tab| {
+                            tab.bg(p.raised_hover).font_weight(STRONG)
+                        })
                         .tap(("version", side as usize), cx, move |d: &mut Self| {
                             d.view.dialog = Some(Dialog::Versions(files.clone(), side));
                         }),
@@ -266,7 +268,7 @@ impl Desktop {
                     ),
             );
         }
-        let from = newer.unwrap_or(self.app.folders.active);
+        let from = newer.unwrap_or(self.app.folders.side(self.shown()));
         let replace = if from == Side::Left {
             "Replace right file"
         } else {
@@ -298,7 +300,7 @@ impl Desktop {
                     row()
                         .justify_end()
                         .gap(px(6.))
-                        .child(button("Keep both", p).bg(p.pill).font_weight(STRONG).tap(
+                        .child(kit::secondary("Keep both", p).tap(
                             "keep-both",
                             cx,
                             move |d: &mut Self| {

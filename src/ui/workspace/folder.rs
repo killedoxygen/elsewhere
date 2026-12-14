@@ -36,9 +36,12 @@ fn twin_note(chosen: &Entry, here: &Entry) -> Option<&'static str> {
 
 impl Desktop {
     /// How many of the files chosen on `from` are already listed in the folder across.
-    fn already_there(&self, from: Side) -> usize {
+    fn already_there(&self, from: PaneId) -> usize {
         let chosen = &self.app.pane(from);
-        let there = self.app.pane(from.opposite());
+        let Some(peer) = self.app.folders.other(from) else {
+            return 0;
+        };
+        let there = self.app.pane(peer);
         // Looking each name up scans the folder; past a few of them the count is not worth it.
         if chosen.selected.len() > 64 || there.rows() > 20_000 {
             return 0;
@@ -50,7 +53,7 @@ impl Desktop {
     }
 
     /// What the heading of a folder says when the other side has something chosen.
-    fn matching_names(&self, side: Side) -> Option<String> {
+    fn matching_names(&self, side: PaneId) -> Option<String> {
         let from = self.app.folders.active;
         if side == from
             || !self.app.pane(side).selected.is_empty()
@@ -74,7 +77,7 @@ impl Desktop {
             .then(|| Node::from_location(&tab.folder.location(row), tab.host().unwrap_or_default()))
     }
 
-    pub(in crate::ui) fn clear_filter(&mut self, side: Side) {
+    pub(in crate::ui) fn clear_filter(&mut self, side: PaneId) {
         self.view.filter = None;
         self.view.filter_text.clear();
         self.apply(Action::Filter(side, String::new()));
@@ -82,7 +85,7 @@ impl Desktop {
 
     /// Start typing the name of something new in the folder in front on one side. In a
     /// tree it goes into the opened folder the focus is on, or the one the focus is in.
-    pub(in crate::ui) fn name_new(&mut self, side: Side, what: Named) {
+    pub(in crate::ui) fn name_new(&mut self, side: PaneId, what: Named) {
         let tab = self.app.folders.front(side);
         let pane = &tab.folder;
         let within = pane
@@ -98,7 +101,7 @@ impl Desktop {
     }
 
     /// Start typing a new name for a row, where the row is.
-    pub(in crate::ui) fn rename(&mut self, side: Side, row: usize) {
+    pub(in crate::ui) fn rename(&mut self, side: PaneId, row: usize) {
         let tab = self.app.folders.front(side);
         let pane = &tab.folder;
         if row >= pane.rows() {
@@ -148,7 +151,7 @@ impl Desktop {
     }
 
     /// The items a prompt will act on: the selection of the folder in front on one side.
-    pub(in crate::ui) fn chosen(&self, side: Side) -> Option<Arc<Selection>> {
+    pub(in crate::ui) fn chosen(&self, side: PaneId) -> Option<Arc<Selection>> {
         self.app
             .selected_items(side)
             .filter(|items| !items.names.is_empty())
@@ -165,12 +168,12 @@ impl Host for Desktop {
     }
 
     fn look(&self, key: Key) -> Look {
-        let side = self.app.folders.side_of(key).unwrap_or(Side::Left);
+        let side = self.app.folders.side_of(key).unwrap_or(self.shown());
         let tab = self.app.folders.tab(key);
         let prefs = &self.app.preferences;
         let comparing = self.comparing();
         let summary = if comparing {
-            self.comparison_summary(side)
+            self.comparison_summary(self.app.folders.side(side))
         } else {
             self.matching_names(side)
         };
@@ -276,7 +279,7 @@ impl Host for Desktop {
             }
         }
         // A file chosen across the seam says how its twin here compares.
-        let side = self.app.folders.side_of(key).unwrap_or(Side::Left);
+        let side = self.app.folders.side_of(key).unwrap_or(self.shown());
         let active = self.app.folders.active;
         if mark.note.is_none() && side != active && self.app.listing(active) {
             let chosen = self.app.pane(active);
@@ -384,11 +387,11 @@ impl Host for Desktop {
                     self.finish_naming(true);
                 }
                 self.focus.focus(w, cx);
-                self.app.folders.active = side;
+                self.app.folders.focus(side);
             }
             Intent::Select { .. } | Intent::Deselect | Intent::Unfold { .. } => {
                 if matches!(intent, Intent::Select { .. }) {
-                    self.app.folders.active = side;
+                    self.app.folders.focus(side);
                 }
                 if let Some(tab) = self.app.folders.tab_mut(key)
                     && explorer::view::apply(&mut tab.folder, &intent)
@@ -399,12 +402,12 @@ impl Host for Desktop {
             Intent::Resize(drag) => self.column_drag = Some(drag),
             Intent::Sort(column) => self.apply(Action::Sort(side, column)),
             Intent::Order { at } => {
-                self.app.folders.active = side;
+                self.app.folders.focus(side);
                 self.open_menu(Menu::Order(side), at)
             }
             Intent::Open(row) => self.apply(Action::Open(side, row)),
             Intent::Menu { row, at } => {
-                self.app.folders.active = side;
+                self.app.folders.focus(side);
                 self.open_menu(
                     match row {
                         Some(row) => Menu::File(side, row),

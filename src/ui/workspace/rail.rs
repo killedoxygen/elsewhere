@@ -1,101 +1,48 @@
-//! The two rails share one centre line for controls, tab labels and fields.
+//! All rails share one centre line for controls, tab labels and fields.
 //! All measurements include the actual margin of each non-shrinking control.
 mod front;
+mod motion;
 mod plan;
+pub(in crate::ui) use motion::RailMotion;
 mod tools;
 
 use super::*;
 use crate::model::{Place, Tab};
 use explorer::Location;
 use kit::{
-    PLAIN, measure, mix,
+    PLAIN, mix,
     window::{BUTTONS, LIGHTS},
 };
 use plan::{Measured, Slot, plan};
-use std::{
-    collections::HashMap,
-    sync::{Arc, LazyLock, Mutex},
-};
+use std::collections::HashMap;
 
 pub(in crate::ui) const RAIL: f32 = metric::TOOLBAR;
-const FRONT: f32 = 38.;
-const BACK: f32 = 34.;
-const SHOULDER: f32 = 27.;
-/// How far the tab after the front one sits under its shoulder.
-const TUCK: f32 = 17.;
-/// The back sheet of the folder in front, showing under its tabs.
-const RIM: f32 = 2.;
+const FACE: f32 = metric::CONTROL;
 const GAP: f32 = 7.;
 const EDGE: f32 = 8.;
 /// Keep the far pane within reach even if the current pane has many tabs.
 const OTHER_MAX: f32 = 96.;
-// Only the area above the rim belongs to the tab label.
-const CENTRE: f32 = RAIL - (FRONT + RIM) / 2.;
-pub(super) const LIFT: f32 = RAIL - CENTRE - metric::CONTROL / 2.;
-const SCALE: u32 = 3;
+pub(super) const LIFT: f32 = (RAIL - FACE) / 2.;
 /// What a tab behind says when something in it is waiting for an answer.
 const ASKING: &str = "Sign in";
 
-/// The curve a front tab comes down on. A path cannot be clipped to, so the shape is
-/// rendered once per colour at three times the size and scaled by the compositor.
-fn shoulder(fill: Rgba) -> Arc<RenderImage> {
-    static MADE: LazyLock<Mutex<HashMap<[u8; 3], Arc<RenderImage>>>> =
-        LazyLock::new(Default::default);
-    let key = [fill.r, fill.g, fill.b].map(|c| (c * 255.) as u8);
-    let mut made = MADE.lock().expect("shoulder cache");
-    made.entry(key)
-        .or_insert_with(|| {
-            let (w, h) = (SHOULDER as u32 * SCALE, FRONT as u32 * SCALE);
-            kit::image_frame(image::RgbaImage::from_fn(w, h, |i, j| {
-                let (x, y) = (
-                    (i as f32 + 0.5) / SCALE as f32,
-                    (j as f32 + 0.5) / SCALE as f32,
-                );
-                // The curve runs from the top left to the bottom right with both ends flat.
-                let (mut low, mut high) = (0f32, 1f32);
-                for _ in 0..18 {
-                    let t = (low + high) / 2.;
-                    if FRONT * (3. * t * t - 2. * t * t * t) < y {
-                        low = t
-                    } else {
-                        high = t
-                    }
-                }
-                let (t, u) = (low, 1. - low);
-                let edge =
-                    1.5 * u * u * u + 40.5 * u * u * t + 40.5 * u * t * t + SHOULDER * t * t * t;
-                let alpha = ((edge - x) * SCALE as f32 + 0.5).clamp(0., 1.);
-                image::Rgba([key[0], key[1], key[2], (alpha * 255.) as u8])
-            }))
-        })
-        .clone()
-}
-
-/// The colours of one kind of folder: this computer's, or one that is elsewhere.
+/// Only the small folded mark uses the destination colour. The tab
+/// under keyboard focus has the strongest fill, regardless of its host.
 #[derive(Clone, Copy)]
 struct Tone {
     fill: Rgba,
     ink: Rgba,
-    behind: Rgba,
-    behind_ink: Rgba,
 }
 
 impl Tone {
-    fn of(here: bool, p: Palette) -> Self {
-        if here {
-            Self {
-                fill: p.here,
-                ink: p.on_here,
-                behind: p.behind,
-                behind_ink: mix(p.ink, p.behind, 0.16),
-            }
-        } else {
-            Self {
-                fill: p.there,
-                ink: p.on_there,
-                behind: p.behind_there,
-                behind_ink: mix(p.ink, p.there, 0.08),
-            }
+    fn of(focused: bool, p: Palette) -> Self {
+        Self {
+            fill: if focused {
+                mix(p.pill, p.ink, 0.055)
+            } else {
+                p.hover
+            },
+            ink: if focused { p.ink } else { p.ink_2 },
         }
     }
 }
@@ -104,7 +51,6 @@ impl Tone {
 struct Behind {
     id: TabId,
     name: SharedString,
-    here: bool,
     /// Explicit extra destination for the keyboard and menu commands.
     ticked: bool,
     /// How far along what is arriving into it is.
@@ -142,14 +88,6 @@ impl Piece {
 }
 
 impl Desktop {
-    /// The width `text` takes on the rail, in the font it is drawn in.
-    fn wide(&self, text: &str, weight: FontWeight) -> f32 {
-        match &self.text {
-            Some(system) => measure(system, text, 13., weight).ceil(),
-            None => text.chars().count() as f32 * 7.2,
-        }
-    }
-
     /// Background tabs and the overflow menu share the same short identity.
     pub(in crate::ui) fn tab_name(&self, tab: &Tab) -> String {
         match &tab.place {
@@ -188,7 +126,6 @@ impl Desktop {
         Behind {
             id: tab.id,
             name: name.into(),
-            here: tab.is_here(),
             ticked: tab.ticked,
             arriving,
             asking,
@@ -200,7 +137,7 @@ impl Desktop {
     /// the shelf back, or a small inset beside the divider.
     fn rail_start(&self, first: bool, cx: &Context<Self>) -> Vec<Piece> {
         let p = self.palette;
-        let l = self.layout;
+        let l = &self.layout;
         let mac = cfg!(target_os = "macos");
         let mut pieces = Vec::new();
         if !first {
@@ -226,7 +163,9 @@ impl Desktop {
                         .mr(px(6.))
                         .mb(px(LIFT))
                         .tap("show-shelf", cx, Desktop::toggle_shelf)
-                        .tooltip(hint("Show the shelf", p)),
+                        .when(self.menu.is_none(), |button| {
+                            button.tooltip(hint("Show the shelf", p))
+                        }),
                 ));
             } else if !mac {
                 pieces.push(Piece::space(8.));
@@ -237,22 +176,54 @@ impl Desktop {
 
     /// What stands on a rail after its tabs. Each piece says how wide it is, so the room
     /// left for the tabs is known before they are placed.
-    fn rail_end(&self, side: Side, listing: bool, editing: bool, cx: &Context<Self>) -> Vec<Piece> {
+    fn rail_end(
+        &self,
+        side: PaneId,
+        listing: bool,
+        editing: bool,
+        cx: &Context<Self>,
+    ) -> Vec<Piece> {
         let p = self.palette;
-        let l = self.layout;
-        let last = l.compact || side == Side::Right;
-        let mut pieces = vec![
-            Piece::new(
+        let l = &self.layout;
+        let last = l.top(side) == 0. && l.left_of(side) + l.pane(side) >= l.width - 0.5;
+        let picker = !listing && self.inline_picker(side);
+        let mut pieces = Vec::new();
+        if !picker {
+            pieces.push(
+                Piece::new(
+                    metric::CONTROL,
+                    control(Icon::Plus, p)
+                        .mb(px(LIFT))
+                        .action(("another", side.0), cx, Action::NewTab(side))
+                        .role(Role::Button)
+                        .aria_label("New tab")
+                        .when(self.menu.is_none(), |button| {
+                            button.tooltip(hint(self.keys("New tab", "T"), p))
+                        }),
+                )
+                .spare(),
+            );
+        }
+        // Only the top edge of the window can be dragged.
+        if l.top(side) == 0. {
+            pieces.push(Piece::new(0., kit::window::grip(("grip", side.0), cx)));
+        } else {
+            pieces.push(Piece::new(0., div().flex_1()));
+        }
+        if picker {
+            let id = self.app.folders.front(side).id;
+            pieces.push(Piece::new(
                 metric::CONTROL,
-                control(Icon::Plus, p)
+                control(Icon::Close, p)
                     .mb(px(LIFT))
-                    .action(("another", side as usize), cx, Action::NewTab(side))
-                    .tooltip(hint(self.keys("New tab", "T"), p)),
-            )
-            .spare(),
-            // The window is dragged by whatever room is left over.
-            Piece::new(0., kit::window::grip(("grip", side as usize), cx)),
-        ];
+                    .action(("dismiss-tab", id), cx, Action::CloseTab(id))
+                    .role(Role::Button)
+                    .aria_label("Close tab")
+                    .when(self.menu.is_none(), |button| {
+                        button.tooltip(hint(self.keys("Close tab", "W"), p))
+                    }),
+            ));
+        }
         if listing && !editing {
             let id = self.app.folders.front(side).id;
             if self.app.listing(side) && !self.comparing() && !self.searching(id) {
@@ -263,7 +234,7 @@ impl Desktop {
                     metric::CONTROL,
                     self.menu_button(
                         control(Icon::More, p),
-                        ("folder", side as usize),
+                        ("folder", side.0),
                         Menu::Folder(side),
                         cx,
                     )
@@ -272,6 +243,23 @@ impl Desktop {
                 )
                 .spare(),
             );
+        }
+        if last {
+            pieces.push(Piece::new(
+                metric::CONTROL,
+                self.menu_button(
+                    kit::control_face(tools::panes_glyph(p.ink_2), p),
+                    "pane-layout",
+                    Menu::Panes(self.shown()),
+                    cx,
+                )
+                .role(Role::Button)
+                .aria_label("Pane layout")
+                .mb(px(LIFT))
+                .when(self.menu.is_none(), |button| {
+                    button.tooltip(hint("Split and arrange panes", p))
+                }),
+            ));
         }
         if last && l.shelf == 0. {
             let jobs = self.transfer_badge();
@@ -305,7 +293,9 @@ impl Desktop {
                     .tap("queue", cx, |d: &mut Self| {
                         d.view.transfers = !d.view.transfers
                     })
-                    .tooltip(hint(self.keys("Transfers", "J"), p)),
+                    .when(self.menu.is_none(), |button| {
+                        button.tooltip(hint(self.keys("Transfers", "J"), p))
+                    }),
             ));
         }
         if last && self.chrome.buttons {
@@ -318,28 +308,30 @@ impl Desktop {
         pieces
     }
 
-    pub(super) fn rail(&self, side: Side, cx: &Context<Self>) -> Div {
+    pub(super) fn rail(&mut self, side: PaneId, w: &Window, cx: &Context<Self>) -> Div {
         let p = self.palette;
-        let l = self.layout;
+        let l = &self.layout;
         let app = &self.app;
         let front = app.folders.front(side);
         let id = front.id;
         let listing = matches!(app.stage(id), Stage::Open | Stage::Lost);
+        let asking = app.stage(id) == Stage::Asking && self.inline_picker(side);
         let editing = listing
             && !self.comparing()
             && (self.view.filter == Some(side) || self.view.path == Some(side));
         let width = l.pane(side);
-        let tone = Tone::of(front.is_here(), p);
-        let mut start = self.rail_start(l.compact || side == Side::Left, cx);
+        let tone = Tone::of(app.folders.active == side, p);
+        let mut start = self.rail_start(l.top(side) == 0. && l.left_of(side) == l.shelf, cx);
         let mut end = self.rail_end(side, listing, editing, cx);
         // The far pane is a permanent drop target, even when the remaining
         // background tabs have to go in the overflow menu.
-        if l.compact {
-            let other = self.behind(app.folders.front(side.opposite()), true);
+        if l.compact
+            && let Some(peer) = app.folders.other(side)
+        {
+            let other = self.behind(app.folders.front(peer), true);
             let slot = Slot {
                 x: 0.,
                 width: other.width.min(OTHER_MAX),
-                tucked: false,
             };
             let piece = Piece::new(
                 slot.width,
@@ -350,7 +342,7 @@ impl Desktop {
                     .h(px(RAIL))
                     .child(self.back_tab(other, slot, cx)),
             );
-            if side == Side::Right {
+            if app.folders.side(side) == Side::Right {
                 start.push(piece);
             } else {
                 end.insert(0, piece);
@@ -359,6 +351,14 @@ impl Desktop {
         let beside: f32 = start.iter().chain(&end).map(|piece| piece.width).sum();
 
         // A tab's position within its own pane never depends on keyboard focus.
+        if app.folders.empty() {
+            return row()
+                .w_full()
+                .h(px(RAIL))
+                .flex_none()
+                .items_end()
+                .children(start.into_iter().chain(end).map(|piece| piece.element));
+        }
         let stack: Vec<&Tab> = app.folders.stack(side).collect();
         let at = stack.iter().position(|tab| tab.id == id).unwrap_or(0);
         let mut before: Vec<Behind> = stack[..at]
@@ -370,7 +370,7 @@ impl Desktop {
             .map(|tab| self.behind(tab, false))
             .collect();
         let face = self.front(front, listing);
-        let plan = plan(&Measured {
+        let mut plan = plan(&Measured {
             room: width - beside,
             face: face.width(),
             spare: end
@@ -380,7 +380,7 @@ impl Desktop {
                 .collect(),
             before: before.iter().map(|tab| tab.width).collect(),
             after: after.iter().map(|tab| tab.width).collect(),
-            editing,
+            editing: editing || asking,
         });
         before.drain(..plan.dropped.0);
         after.truncate(after.len() - plan.dropped.1);
@@ -392,14 +392,27 @@ impl Desktop {
             !goes
         });
 
+        let ids: Vec<_> = before
+            .iter()
+            .map(|b| b.id)
+            .chain(std::iter::once(id))
+            .chain(after.iter().map(|b| b.id))
+            .collect();
+        if self.rails.entry(side).or_default().animate(
+            &mut plan,
+            &ids,
+            self.motion.now,
+            width,
+            self.resizing.is_some() || cx.reduce_motion() || editing,
+        ) {
+            w.request_animation_frame();
+        }
         let mut group = div()
             .relative()
             .flex_none()
             .h(px(RAIL))
             .w(px(plan.width))
             .overflow_hidden();
-        // The curved shoulder must travel with the face all the way to the rim.
-        let lift = px(-self.motion.tab_offset(side));
         for (tab, slot) in before.into_iter().zip(&plan.before) {
             group = group.child(self.back_tab(tab, *slot, cx));
         }
@@ -409,14 +422,26 @@ impl Desktop {
         let tab = row()
             .absolute()
             .left(px(plan.front_x))
-            .bottom(lift)
+            .bottom(px(LIFT))
             .w(px(plan.front_width))
-            .h(px(FRONT))
-            .pb(px(RIM))
-            .rounded_tl(px(9.))
+            .h(px(FACE))
+            .rounded(px(FACE / 2.))
             .bg(tone.fill)
-            .text_color(tone.ink);
-        let tab = if editing {
+            .text_color(tone.ink)
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |d, _, _, cx| {
+                    cx.stop_propagation();
+                    d.apply(Action::CloseTab(id));
+                    cx.notify();
+                }),
+            );
+        let tab = if asking {
+            tab.overflow_hidden().child(
+                self.address_field(id, front.ask.cursor.is_some(), cx)
+                    .w_full(),
+            )
+        } else if editing {
             self.tab_field(tab, side, plan.front_width, tone, cx)
         } else {
             self.tab_path(tab, side, face, plan.front_width, tone, cx)
@@ -430,15 +455,7 @@ impl Desktop {
                 cx,
             )
         });
-        group = group.child(tab).child(
-            img(shoulder(tone.fill))
-                .object_fit(ObjectFit::Fill)
-                .absolute()
-                .left(px(plan.front_x + plan.front_width - 0.5))
-                .bottom(lift)
-                .w(px(SHOULDER))
-                .h(px(FRONT)),
-        );
+        group = group.child(tab);
 
         let mut bar = row()
             .relative()
@@ -453,61 +470,49 @@ impl Desktop {
             bar = bar.child(
                 self.menu_button(
                     control(Icon::ChevronDown, p),
-                    ("more-tabs", side as usize),
+                    ("more-tabs", side.0),
                     Menu::Tabs(side),
                     cx,
                 )
                 .mb(px(LIFT))
                 .mr(px(plan::MORE - metric::CONTROL))
-                .tooltip(hint(
-                    kit::format::count(plan.hidden(), "more folder", "more folders"),
-                    p,
-                )),
+                .when(self.menu.is_none(), |button| {
+                    button.tooltip(hint(
+                        kit::format::count(plan.hidden(), "more folder", "more folders"),
+                        p,
+                    ))
+                }),
             );
         }
         bar.children(end.into_iter().map(|piece| piece.element))
-            // The back sheet of the folder in front, under everything on the rail.
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .h(px(RIM))
-                    .bg(tone.fill),
-            )
     }
 
     /// One tab standing behind the front one.
     fn back_tab(&self, tab: Behind, slot: Slot, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.palette;
-        let t = Tone::of(tab.here, p);
         let id = tab.id;
         let mut face = row()
             .absolute()
             .left(px(slot.x))
-            .bottom(px(RIM))
+            .bottom(px(LIFT))
             .w(px(slot.width))
-            .h(px(BACK))
-            .pl(px(if slot.tucked { 16. } else { 12. }))
-            .pr(px(12.))
-            .pb(px(2. * (RAIL - RIM - CENTRE) - BACK))
+            .h(px(FACE))
+            .px(px(12.))
             .gap(px(GAP))
-            .rounded_t(px(8.))
+            .rounded(px(FACE / 2.))
             .overflow_hidden()
-            .bg(t.behind)
-            .text_color(t.behind_ink)
-            .hover(move |s| s.text_color(p.ink));
+            .text_color(p.ink_3)
+            .hover(move |s| s.bg(p.hover).text_color(p.ink));
         if let Some(share) = tab.arriving {
             face = face.child(kit::progress_fill(
                 id,
                 share,
-                mix(t.behind, p.accent_fill, 0.34),
+                mix(p.surface, p.accent_fill, 0.34),
                 self.app.preferences.reduce_motion,
             ));
         }
         if tab.ticked {
-            face = face.child(glyph(Icon::Check, t.behind_ink).size(px(16.)).flex_none());
+            face = face.child(glyph(Icon::Check, p.ink_2).size(px(16.)).flex_none());
         }
         face = face.child(label(tab.name.clone()).flex_1());
         if tab.asking {
@@ -522,14 +527,16 @@ impl Desktop {
             |node| words::paths::sentence(&self.app, &node),
         );
         // Rows let go on a tab are sent to its folder without bringing it forward.
-        let lit = mix(t.behind, p.accent_fill, 0.34);
+        let lit = mix(p.surface, p.accent_fill, 0.34);
         let face = face.when(self.accepts_drop(id), |face| {
             view::receive(face, id, view::Destination::Folder, move |s| s.bg(lit), cx)
         });
         face.tap(("behind", id), cx, move |d: &mut Self| {
             d.apply(Action::Bring(id))
         })
-        .tooltip(hint(tooltip, p))
+        .when(self.menu.is_none(), |button| {
+            button.tooltip(hint(tooltip, p))
+        })
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |d, e: &MouseDownEvent, _, cx| {
@@ -549,10 +556,10 @@ impl Desktop {
     }
 
     /// Turn a side's tab into a field holding its path, written from home where it can be.
-    pub(in crate::ui) fn open_path(&mut self, side: Side) {
+    pub(in crate::ui) fn open_path(&mut self, side: PaneId) {
         let pane = self.app.pane(side);
         let path = words::paths::shorten(&pane.path.label(), &pane.home.label());
-        self.app.folders.active = side;
+        self.app.folders.focus(side);
         self.view.open_path(side, path);
     }
 

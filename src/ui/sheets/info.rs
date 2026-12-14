@@ -228,7 +228,12 @@ impl Desktop {
                     let cell = index * 3 + column;
                     let on = bits & (1 << (8 - cell)) != 0;
                     let items = items.clone();
-                    let check = tick(on, false, p)
+                    // The ring needs its own space around the 16px mark.
+                    let check = row()
+                        .size(px(24.))
+                        .justify_center()
+                        .rounded(px(kit::radius::CONTROL))
+                        .child(tick(on, false, p))
                         .tap(("bit", cell), cx, move |d: &mut Self| {
                             d.toggle_permission(cell, &items)
                         })
@@ -236,7 +241,7 @@ impl Desktop {
                         .aria_label(format!("{who} {label}"))
                         .aria_toggled(if on { Toggled::True } else { Toggled::False })
                         .when(info.cursor == Some(cell), |r| {
-                            r.border_1().border_color(p.accent).aria_active_descendant()
+                            kit::ring(r, p.focus).aria_active_descendant()
                         });
                     line = line.child(row().w(px(44.)).justify_center().child(check));
                 }
@@ -254,6 +259,9 @@ impl Desktop {
                 let items = items.clone();
                 body = body.child(
                     row()
+                        .h(px(metric::ROW))
+                        .px(px(metric::INSET))
+                        .rounded(px(kit::radius::CONTROL))
                         .gap(px(8.))
                         .child(tick(info.review.is_some(), false, p))
                         .child(label("Include everything inside"))
@@ -268,7 +276,7 @@ impl Desktop {
                             Toggled::False
                         })
                         .when(info.cursor == Some(9), |r| {
-                            r.bg(p.pill).aria_active_descendant()
+                            kit::ring(r, p.focus).aria_active_descendant()
                         }),
                 );
             }
@@ -310,11 +318,7 @@ impl Desktop {
                     .gap(px(6.))
                     .pt(px(4.))
                     .when(changed, |r| {
-                        r.child(button("Cancel", p).bg(p.pill).font_weight(STRONG).tap(
-                            "cancel-info",
-                            cx,
-                            Self::dismiss,
-                        ))
+                        r.child(kit::secondary("Cancel", p).tap("cancel-info", cx, Self::dismiss))
                     })
                     .when(ready, |r| {
                         r.child(primary(if changed { "Change" } else { "Done" }, p).tap(

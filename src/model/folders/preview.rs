@@ -44,7 +44,7 @@ pub enum Preview {
 
 impl Model {
     /// Start reading the file on a row. Returns what is being read, for the sheet's heading.
-    pub fn preview(&mut self, side: Side, row: usize) -> Option<Node> {
+    pub fn preview(&mut self, side: crate::model::PaneId, row: usize) -> Option<Node> {
         if row >= self.pane(side).rows() {
             return None;
         }
@@ -54,13 +54,13 @@ impl Model {
         let pane = self.pane_mut(side);
         pane.select(row, false, false);
         pane.scroll_to = Some(row);
-        self.read_preview(side, file.clone());
+        self.read_preview(Side::Left, file.clone());
         Some(file)
     }
 
     /// Issue two independent, bounded reads only when the user asks for both
     /// versions. A preview never changes the transfer selection or direction.
-    pub fn preview_versions(&mut self, side: Side) -> Option<Versions> {
+    pub fn preview_versions(&mut self, side: crate::model::PaneId) -> Option<Versions> {
         let tab = self.folders.front(side);
         let row = tab.folder.selected.iter().next()?;
         let entry = tab.folder.at(row);
@@ -68,7 +68,7 @@ impl Model {
             return None;
         }
         let file = Node::from_location(&tab.folder.location(row), tab.host().unwrap_or_default());
-        let opposite = side.opposite();
+        let opposite = self.folders.other(side)?;
         let other = self.node(opposite)?.child(&entry.name).ok()?;
         if file == other {
             self.notice("Both panes show the same file.");
@@ -84,7 +84,7 @@ impl Model {
             return None;
         };
         let mut versions = [Version::new(file, entry), Version::new(other, twin)];
-        if side == Side::Right {
+        if self.folders.side(side) == Side::Right {
             versions.swap(0, 1);
         }
         self.close_preview();

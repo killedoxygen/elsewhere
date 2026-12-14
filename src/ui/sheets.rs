@@ -76,6 +76,7 @@ impl Desktop {
                     .child(
                         self.settings(cx)
                             .list
+                            .p(px(metric::INSET))
                             .id("settings-scroll")
                             .track_scroll(&self.navigation.scroll)
                             .overflow_y_scroll()
@@ -92,7 +93,7 @@ impl Desktop {
             Dialog::Review { source, both } => (458., self.review(source, both, cx)),
             other => (372., self.prompt(other, cx)),
         };
-        let sheet = surface(p)
+        let sheet = surface(p, kit::Layer::Sheet)
             .w(px(width.min(self.layout.width - 32.)))
             .max_h(px(self.layout.height - 36.))
             .p(px(16.))
@@ -120,12 +121,7 @@ impl Desktop {
             .pt(px(6.))
             .justify_end()
             .gap(px(6.))
-            .child(
-                button(cancel, p)
-                    .bg(p.pill)
-                    .font_weight(STRONG)
-                    .tap("back", cx, Self::dismiss),
-            )
+            .child(kit::secondary(cancel, p).tap("back", cx, Self::dismiss))
             .child(
                 primary(action, p)
                     .when(danger, |s| s.bg(p.danger).text_color(p.on_danger))
@@ -145,8 +141,7 @@ impl Desktop {
                 field(p)
                     .flex_1()
                     .h(px(30.))
-                    .bg(p.surface)
-                    .border_color(if typing { p.accent } else { p.line_strong })
+                    .when(typing, |s| kit::ring(s, p.focus))
                     .child(self.editor(which, value, if second { "" } else { "launch-" }))
                     .tap(title, cx, move |d: &mut Self| {
                         d.view.on_second = second;
@@ -337,12 +332,7 @@ impl Desktop {
             _ => unreachable!("specialized sheet"),
         };
         if !confirm && !matches!(dialog, Dialog::Rename(_)) {
-            body = body.child(
-                field(p)
-                    .bg(p.surface)
-                    .border_color(p.accent)
-                    .child(self.input.clone()),
-            );
+            body = body.child(kit::ring(field(p), p.focus).child(self.input.clone()));
         }
         if let Some(after) = after {
             body = body.child(after);
@@ -488,11 +478,13 @@ impl Desktop {
                 };
                 self.view.dialog = Some(Dialog::Versions(files, next));
             }
-            (
-                "up" | "down" | "pageup" | "pagedown" | "home" | "end",
-                Dialog::Preview(side, ..) | Dialog::Versions(_, side),
-            ) => self.scroll_preview(side, key),
+            ("up" | "down" | "pageup" | "pagedown" | "home" | "end", Dialog::Versions(_, side)) => {
+                self.scroll_preview(side, key)
+            }
             (_, Dialog::Versions(..)) => return false,
+            ("up" | "down" | "pageup" | "pagedown" | "home" | "end", Dialog::Preview(..)) => {
+                self.scroll_preview(Side::Left, key)
+            }
             ("left" | "right", Dialog::Preview(side, _)) => {
                 let pane = self.app.pane(side);
                 let step = if key == "left" { -1 } else { 1 };
@@ -504,11 +496,11 @@ impl Desktop {
                     self.apply(Action::Preview(side, next))
                 }
             }
-            ("e", Dialog::Preview(side, file))
+            ("e", Dialog::Preview(_, file))
                 if m.secondary(cx)
                     && !held
                     && matches!(
-                        self.app.preview[side as usize],
+                        self.app.preview[Side::Left as usize],
                         crate::model::Preview::Text(..)
                     ) =>
             {

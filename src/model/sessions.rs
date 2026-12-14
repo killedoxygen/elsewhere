@@ -125,7 +125,11 @@ impl Model {
 
     /// Show a place in a tab on one side: the tab in front if it is still asking, or a
     /// new one behind it.
-    pub fn open_in(&mut self, side: Side, request: Request) {
+    pub fn open_in(&mut self, side: PaneId, request: Request) {
+        self.folders.focus(side);
+        if self.folders.empty() {
+            self.folders.open(side, Place::Asking);
+        }
         let front = self.folders.front(side);
         let tab = if front.place == Place::Asking && self.opening(front.id).is_none() {
             front.id
@@ -136,7 +140,11 @@ impl Model {
     }
 
     /// A folder on this computer, in a tab of its own on one side.
-    pub fn open_here(&mut self, side: Side, path: PathBuf) {
+    pub fn open_here(&mut self, side: PaneId, path: PathBuf) {
+        self.folders.focus(side);
+        if self.folders.empty() {
+            self.folders.open(side, Place::Asking);
+        }
         let front = self.folders.front(side);
         let tab = if front.place == Place::Asking && self.opening(front.id).is_none() {
             let id = front.id;
@@ -172,10 +180,19 @@ impl Model {
     /// Reach a host, and show it in a tab if one asked. With no tab the session is opened
     /// for what is already waiting on it: transfers, and the tabs it was lost from.
     pub fn open_request(&mut self, request: Request, tab: Option<TabId>) {
+        let tab = if tab == Some(0) && self.folders.empty() {
+            Some(self.folders.open(self.folders.active, Place::Asking))
+        } else {
+            tab
+        };
         let host = request.host.clone();
         // A pair names a folder on this computer for the other side.
         if let (Some(id), Some(local)) = (tab, &request.local) {
-            let side = self.folders.side_of(id).unwrap_or(Side::Right).opposite();
+            let Some(source) = self.folders.side_of(id) else {
+                return;
+            };
+            let side = self.folders.ensure_other(source);
+            self.folders.focus(source);
             self.show_local(side, local.clone());
             if request.linked
                 && let Some(tab) = self.folders.tab_mut(id)
@@ -242,7 +259,7 @@ impl Model {
 
     /// Bring a folder on this computer to the front of one side, in the tab that already
     /// shows it if there is one.
-    fn show_local(&mut self, side: Side, path: PathBuf) {
+    fn show_local(&mut self, side: PaneId, path: PathBuf) {
         let at = Location::Local(path.clone());
         let showing = self
             .folders
@@ -262,7 +279,7 @@ impl Model {
                 }
             }
         }
-        self.folders.active = active;
+        self.folders.focus(active);
     }
 
     /// A tab reaches a host whose session is open.
@@ -403,6 +420,12 @@ impl Model {
             Ok(o) => o,
             Err(error) => {
                 let message = format!("{error:#}");
+                if !attempt.tabs.is_empty()
+                    && !self.restoring.contains(&id)
+                    && !error.is::<LoginStopped>()
+                {
+                    self.catalog.outcome(&self.hosts, &host, Some(&message));
+                }
                 if error.is::<LoginStopped>() {
                     self.retries.remove(&host);
                 }
@@ -426,20 +449,14 @@ impl Model {
             }
         };
         self.retries.remove(&host);
+        self.catalog.outcome(&self.hosts, &host, None);
         self.pool.insert(host.clone(), opened.session);
         self.homes.insert(host.clone(), opened.home);
-        // Keep a selection made before sign-in ready to send.
-        let chosen = !self.pane(self.folders.active).selected.is_empty();
-        let active = self.folders.active;
+        // The user may already be typing in a different pane. Completing a
+        // connection (including a restored tab) never moves keyboard focus.
         for tab in &attempt.tabs {
             let path = self.folders.tab_mut(*tab).and_then(|tab| tab.wanted.take());
             self.arrive(*tab, &host, path.as_deref());
-        }
-        if let Some(&first) = attempt.tabs.first()
-            && self.folders.is_front(first)
-            && !chosen
-        {
-            self.folders.active = self.folders.side_of(first).unwrap_or(active);
         }
         // The tabs this host was lost from pick up where they were.
         let back: Vec<TabId> = self

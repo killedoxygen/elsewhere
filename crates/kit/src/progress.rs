@@ -49,7 +49,7 @@ pub fn progress_fill(id: u64, measured: f32, color: Rgba, reduce_motion: bool) -
             mask.bounds.size.width *= fraction;
             let edge = mask.bounds.right();
             window.with_content_mask(Some(mask), |window| {
-                window.paint_quad(fill(bounds, color).corner_radii(px(7.)));
+                window.paint_quad(fill(bounds, color).corner_radii(px(crate::radius::CONTROL)));
             });
             // Where the fill is still moving its edge breaks into dots.
             if fraction > 0. && fraction < 1. {

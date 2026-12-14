@@ -3,7 +3,7 @@
 //! with native text services, including during composition.
 use crate::theme::Palette;
 use gpui::{prelude::*, *};
-use std::ops::Range;
+use std::{ops::Range, time::Duration};
 use unicode_segmentation::UnicodeSegmentation;
 use zeroize::Zeroize;
 
@@ -22,6 +22,8 @@ pub struct Input {
     layout: Option<(ShapedLine, Point<Pixels>)>,
     selecting: bool,
     offset: Pixels,
+    caret_on: bool,
+    blink: Option<Task<()>>,
 }
 
 impl Drop for Input {
@@ -60,8 +62,39 @@ impl Input {
             layout: None,
             selecting: false,
             offset: px(0.),
+            caret_on: true,
+            blink: None,
         }
     }
+    fn restart_caret(&mut self) {
+        self.blink = None;
+        self.caret_on = true;
+    }
+
+    /// The next render arms one timer. Removing the field stops the loop.
+    fn show_caret(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        if !self.focus.is_focused(window)
+            || !window.is_window_active()
+            || !self.selection().is_empty()
+            || self.marked.is_some()
+            || cx.reduce_motion()
+        {
+            self.restart_caret();
+        } else if self.blink.is_none() {
+            self.blink = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(530))
+                    .await;
+                let _ = this.update(cx, |field, cx| {
+                    field.blink = None;
+                    field.caret_on = !field.caret_on;
+                    cx.notify();
+                });
+            }));
+        }
+        self.caret_on
+    }
+
     pub fn reset(
         &mut self,
         value: &str,
@@ -76,6 +109,7 @@ impl Input {
         self.layout = None;
         self.offset = px(0.);
         self.focus.focus(window, cx);
+        self.restart_caret();
         window.notify_text_input_changed(&self.focus);
         cx.notify();
     }
@@ -133,6 +167,7 @@ impl Input {
         if !extend {
             self.anchor = i;
         }
+        self.restart_caret();
         window.notify_text_selection_changed(&self.focus);
         cx.notify();
     }
@@ -212,7 +247,8 @@ impl Input {
         self.layout = None;
         inserted
     }
-    fn changed(&self, window: &mut Window, cx: &mut Context<Self>) {
+    fn changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.restart_caret();
         window.notify_text_input_changed(&self.focus);
         if !self.secret {
             cx.emit(Changed)
@@ -330,6 +366,7 @@ impl Render for Input {
             SharedString::from(self.value.clone())
         };
         let focused = self.focus.is_focused(window);
+        let caret_visible = self.show_caret(window, cx);
         div()
             .id("text-input")
             .role(if self.secret {
@@ -386,7 +423,7 @@ impl Render for Input {
                             len: display.len(),
                             font: style.font(),
                             color: match (placeholder, own) {
-                                (true, true) => p.ink_3.into(),
+                                (true, true) => p.ink_2.into(),
                                 (true, false) => faint(0.55),
                                 (false, _) => ink,
                             },
@@ -423,15 +460,15 @@ impl Render for Input {
                                         point(x(r.start), top),
                                         size(x(r.end) - x(r.start), px(18.)),
                                     ),
-                                    if own { p.pill.into() } else { faint(0.18) },
+                                    faint(0.18),
                                 ));
-                            } else {
+                            } else if caret_visible {
                                 w.paint_quad(fill(
                                     Bounds::new(
                                         point(origin.x + caret, top),
                                         size(px(2.), px(18.)),
                                     ),
-                                    if own { p.accent.into() } else { ink },
+                                    ink,
                                 ));
                             }
                             if let Some(r) = &input.marked {

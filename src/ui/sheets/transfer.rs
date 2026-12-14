@@ -90,6 +90,7 @@ impl Desktop {
         };
         let auto = self.app.preferences.auto_upload_edits;
         let option = kit::line(p)
+            .raised()
             .check(tick(auto, false, p))
             .name("Upload remote files on save")
             .into_row()
@@ -130,7 +131,7 @@ impl Desktop {
                 d.apply(action.clone())
             })
         };
-        let quiet = |text: &'static str| button(text, p).bg(p.pill).font_weight(STRONG);
+        let quiet = |text: &'static str| kit::secondary(text, p);
         if let Status::Conflict(conflict) = &job.status {
             let incoming = &conflict.incoming;
             let existing = &conflict.existing;
@@ -199,9 +200,7 @@ impl Desktop {
                         }),
                 )
                 .child(
-                    kit::field(p)
-                        .bg(p.surface)
-                        .border_color(p.accent)
+                    kit::ring(kit::field(p), if valid { p.focus } else { p.danger })
                         .child(self.input.clone()),
                 );
             actions = actions

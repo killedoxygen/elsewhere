@@ -1,31 +1,32 @@
 //! Reading folders: going somewhere, coming back, opening what is listed.
 use super::{Stage, TabId};
+use crate::model::PaneId;
 use crate::model::{Event, Model};
 use anyhow::Context;
-use engine::{Side, files, transfer::Node};
+use engine::{files, transfer::Node};
 use explorer::{Folder, Kind, Location, folder::Nav};
 
 impl Model {
     /// The folder in front on one side.
-    pub fn pane(&self, side: Side) -> &Folder {
+    pub fn pane(&self, side: PaneId) -> &Folder {
         &self.folders.front(side).folder
     }
 
-    pub fn pane_mut(&mut self, side: Side) -> &mut Folder {
+    pub fn pane_mut(&mut self, side: PaneId) -> &mut Folder {
         &mut self.folders.front_mut(side).folder
     }
 
     /// The folder in front, as transfers name it. A side that is still asking has none.
-    pub fn node(&self, side: Side) -> Option<Node> {
+    pub fn node(&self, side: PaneId) -> Option<Node> {
         self.folders.front(side).node()
     }
 
     /// Whether the folder in front on this side is listing files.
-    pub fn listing(&self, side: Side) -> bool {
+    pub fn listing(&self, side: PaneId) -> bool {
         self.stage(self.folders.front(side).id) == Stage::Open
     }
 
-    pub fn navigate(&mut self, side: Side, nav: Nav, dest: Location) {
+    pub fn navigate(&mut self, side: PaneId, nav: Nav, dest: Location) {
         let id = self.folders.front(side).id;
         self.list(id, nav, dest, !matches!(nav, Nav::Refresh));
     }
@@ -62,7 +63,7 @@ impl Model {
         });
     }
 
-    pub fn refresh(&mut self, side: Side) {
+    pub fn refresh(&mut self, side: PaneId) {
         self.navigate(side, Nav::Refresh, self.pane(side).path.clone());
     }
 
@@ -73,7 +74,7 @@ impl Model {
         }
     }
 
-    pub fn history(&mut self, side: Side, nav: Nav) {
+    pub fn history(&mut self, side: PaneId, nav: Nav) {
         let pane = self.pane(side);
         let path = match nav {
             Nav::Back => pane.back.last().cloned(),
@@ -87,7 +88,7 @@ impl Model {
 
     /// Remote files open in the built-in viewer. Only an explicit transfer
     /// command may write to a destination in another tab.
-    pub fn open_row(&mut self, side: Side, row: usize) -> Option<Node> {
+    pub fn open_row(&mut self, side: PaneId, row: usize) -> Option<Node> {
         let pane = self.pane(side);
         if row >= pane.rows() || !self.listing(side) {
             return None;
@@ -120,7 +121,7 @@ impl Model {
 
     /// Read the folders a tree or a column layout shows beside the one in front.
     pub fn read_branches(&mut self) {
-        for side in [Side::Left, Side::Right] {
+        for side in self.folders.panes() {
             if !self.listing(side) {
                 continue;
             }
@@ -147,7 +148,7 @@ impl Model {
     }
 
     /// Read one more folder beside the one in front, for a menu that lists it.
-    pub fn read_beside(&mut self, side: Side, at: Location) {
+    pub fn read_beside(&mut self, side: PaneId, at: Location) {
         if !self.listing(side) {
             return;
         }

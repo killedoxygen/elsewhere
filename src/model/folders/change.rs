@@ -1,8 +1,8 @@
 //! Changing what is in a folder: new folders, new names, permissions, removal.
+use crate::model::PaneId;
 use crate::model::{Event, Model};
 use anyhow::{Context, Result, ensure};
 use engine::{
-    Side,
     files::{self, Edit},
     transfer::{Node, Pool},
 };
@@ -148,7 +148,7 @@ impl Selection {
 impl Model {
     /// The selection of the folder in front, as a prompt will act on it. Each item is
     /// named by its path under that folder, so one chosen deep in a tree stays itself.
-    pub fn selected_items(&self, side: Side) -> Option<Arc<Selection>> {
+    pub fn selected_items(&self, side: PaneId) -> Option<Arc<Selection>> {
         let (names, kinds) = self
             .pane(side)
             .selected_paths()

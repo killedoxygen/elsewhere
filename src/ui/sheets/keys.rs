@@ -1,4 +1,4 @@
-//! The keys, grouped by what you are doing. Use arrows or type to choose in menus.
+//! The keys, grouped by what you are doing. Use arrows or type to choose in menus
 use super::*;
 use kit::caps;
 
@@ -10,15 +10,19 @@ const MOVING: &[(&str, &str)] = &[
     ("Alt ↑", "Up one folder (also Backspace)"),
     ("Alt ←", "Back, and → forward"),
     ("Alt ↓", "The folders beside this one"),
-    ("Tab", "Cross the seam"),
+    ("Tab", "Next pane"),
     ("Ctrl L", "Go to a folder"),
     ("a–z", "Jump to a name"),
+    ("Ctrl ⇧ H", "Show grouped SSH aliases"),
+    ("Ctrl I", "Show connection addresses"),
 ];
 
 const FOLDERS: &[(&str, &str)] = &[
     ("Alt 1", "to 9 bring a folder forward"),
-    ("Ctrl T", "New folder behind"),
-    ("Ctrl K", "New folder across the seam"),
+    ("Ctrl T", "New tab"),
+    ("Ctrl \\", "Split right, add ⇧ to split down"),
+    ("Ctrl ⇧ M", "Maximize or restore pane"),
+    ("Ctrl K", "New tab in the other pane"),
     ("Ctrl W", "Close this folder"),
     ("Ctrl B", "The shelf"),
     ("Ctrl 1", "to 4 change the view"),
@@ -31,7 +35,7 @@ const FOLDERS: &[(&str, &str)] = &[
 ];
 
 const FILES: &[(&str, &str)] = &[
-    ("Ctrl ↵", "Send across the seam"),
+    ("Ctrl ↵", "Send to another pane"),
     ("Space", "Preview"),
     ("⇧ Space", "Both versions"),
     ("Ctrl E", "Edit in your editor"),
@@ -67,7 +71,7 @@ impl Desktop {
         };
         col()
             .gap(px(12.))
-            .child(self.sentence("Keys", "Use arrows or type to choose in menus."))
+            .child(self.sentence("Keys", "Use arrows or type to choose in menus"))
             .child(
                 div()
                     .id("keys")

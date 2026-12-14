@@ -129,7 +129,7 @@ impl Desktop {
         } else {
             Icon::Transfers
         };
-        let body = surface(p)
+        let body = surface(p, kit::Layer::Popover)
             .id("review-status")
             .role(Role::Status)
             .aria_label(message.clone())
@@ -190,7 +190,7 @@ impl Desktop {
                 self.app.notice = None;
                 return None;
             }
-            let body = surface(self.palette)
+            let body = surface(self.palette, kit::Layer::Popover)
                 .max_w(px((self.layout.width - 32.).min(520.)))
                 .px(px(14.))
                 .py(px(9.))
@@ -224,7 +224,7 @@ impl Desktop {
             1 => "1 item moved to Trash".to_owned(),
             n => format!("{n} items moved to Trash"),
         };
-        let mut toast = surface(p)
+        let mut toast = surface(p, kit::Layer::Popover)
             .flex_row()
             .items_center()
             .h(px(38.))
@@ -234,14 +234,12 @@ impl Desktop {
             .child(glyph(Icon::Trash, p.ink_2))
             .child(word(words));
         if engine::files::CAN_RESTORE {
-            toast = toast.child(button("Undo", p).bg(p.pill).font_weight(STRONG).tap(
-                "undo-trash",
-                cx,
-                |d: &mut Self| {
+            toast = toast.child(
+                kit::secondary("Undo", p).tap("undo-trash", cx, |d: &mut Self| {
                     d.binned = None;
                     d.app.restore()
-                },
-            ));
+                }),
+            );
         }
         toast.child(
             control(Icon::Close, p)

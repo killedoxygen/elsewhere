@@ -1,5 +1,5 @@
 //! Complete a folder name without ever connecting to a host on a keystroke.
-use super::{Model, Request, Side};
+use super::{Model, PaneId, Request};
 use explorer::{Entry, Folder, Kind, Location};
 use std::sync::{Arc, OnceLock};
 
@@ -77,7 +77,7 @@ fn resolve(folder: &Folder, typed: &str) -> Location {
 }
 
 impl Model {
-    pub fn typed_address(&self, side: Side, typed: &str) -> Option<anyhow::Result<Request>> {
+    pub fn typed_address(&self, side: PaneId, typed: &str) -> Option<anyhow::Result<Request>> {
         let folder = self.pane(side);
         let explicit = address(typed);
         let alias = self.hosts.iter().any(|h| h.alias == typed);
@@ -88,11 +88,11 @@ impl Model {
         ((explicit || alias) && !listed).then(|| Request::parse(typed))
     }
 
-    pub fn typed_path(&self, side: Side, typed: &str) -> Location {
+    pub fn typed_path(&self, side: PaneId, typed: &str) -> Location {
         resolve(self.pane(side), typed)
     }
 
-    pub fn suggest(&self, side: Side, typed: &str) -> Option<Suggestions> {
+    pub fn suggest(&self, side: PaneId, typed: &str) -> Option<Suggestions> {
         if typed.is_empty() || address(typed) || typed == "~" {
             return None;
         }

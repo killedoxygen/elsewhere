@@ -12,7 +12,7 @@ struct Dot {
     delay: f32,
 }
 
-/// Screen geometry never changes with theme, which corner it is in or time.
+/// Keep the pattern anchored to the bottom right at every scale.
 /// Compute the density falloff just once, including for the final still frame.
 static DOTS: LazyLock<Vec<Dot>> = LazyLock::new(|| {
     const PITCH: f32 = 7.;
@@ -40,7 +40,7 @@ static DOTS: LazyLock<Vec<Dot>> = LazyLock::new(|| {
     dots
 });
 
-pub fn halftone_corner(id: impl Into<ElementId>, color: Rgba, left: bool) -> impl IntoElement {
+pub fn halftone_corner(id: impl Into<ElementId>, color: Rgba, room: f32) -> impl IntoElement {
     div().absolute().inset_0().with_animation(
         id,
         Animation::new(Duration::from_millis(380)),
@@ -49,23 +49,22 @@ pub fn halftone_corner(id: impl Into<ElementId>, color: Rgba, left: bool) -> imp
                 canvas(
                     |_, _, _| (),
                     move |bounds, _, window, _| {
-                        let corner = if left {
-                            bounds.bottom_left()
-                        } else {
-                            bounds.bottom_right()
-                        };
+                        let corner = bounds.bottom_right();
                         for dot in DOTS.iter() {
-                            if phase <= dot.delay {
+                            if phase <= dot.delay || dot.x >= room {
                                 continue;
                             }
-                            let x = if left { dot.x } else { -dot.x };
+                            // The pattern should disappear before the first
+                            // text column, even while resizing a narrow pane.
+                            let fade = ((room - dot.x) / 100.).clamp(0., 1.);
+                            let x = -dot.x;
                             let origin =
                                 point((corner.x + px(x)).floor(), (corner.y - px(dot.y)).floor());
                             if !bounds.contains(&origin) {
                                 continue;
                             }
                             let d = px(dot.diameter);
-                            let a = dot.alpha * settle((phase - dot.delay) / 0.46);
+                            let a = dot.alpha * fade * settle((phase - dot.delay) / 0.46);
                             let bounds = Bounds::new(origin, size(d, d));
                             window
                                 .paint_quad(fill(bounds, Rgba { a, ..color }).corner_radii(d / 2.));

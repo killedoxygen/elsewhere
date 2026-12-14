@@ -2,7 +2,7 @@
 use super::*;
 
 impl Desktop {
-    pub(in crate::ui) fn look_below(&mut self, side: Side, query: &str) {
+    pub(in crate::ui) fn look_below(&mut self, side: PaneId, query: &str) {
         let pattern = if query.contains(['*', '?', '[']) {
             query.to_owned()
         } else {
@@ -15,7 +15,7 @@ impl Desktop {
         };
         self.dismiss();
         self.close_fields();
-        self.app.folders.active = side;
+        self.app.folders.focus(side);
         self.app.pane_mut(side).clear_selection();
         self.match_index = 0;
         self.matches = Default::default();
@@ -26,7 +26,7 @@ impl Desktop {
         self.app.search.as_ref().is_some_and(|s| s.tab == id)
     }
 
-    fn reveal_match(&mut self, side: Side, i: usize) {
+    fn reveal_match(&mut self, side: PaneId, i: usize) {
         let Some(search) = self.app.search.as_ref() else {
             return;
         };
@@ -38,11 +38,11 @@ impl Desktop {
         };
         let action = Action::Reveal(side, node.parent().location(), entry.name.clone());
         self.app.search = None;
-        self.app.folders.active = side;
+        self.app.folders.focus(side);
         self.apply(action)
     }
 
-    pub(in crate::ui) fn match_key(&mut self, side: Side, key: &str, command: bool) {
+    pub(in crate::ui) fn match_key(&mut self, side: PaneId, key: &str, command: bool) {
         let Some(search) = &self.app.search else {
             return;
         };
@@ -63,7 +63,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn search_results(&self, side: Side, cx: &Context<Self>) -> Div {
+    pub(super) fn search_results(&self, side: PaneId, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let Some(search) = &self.app.search else {
             return div();

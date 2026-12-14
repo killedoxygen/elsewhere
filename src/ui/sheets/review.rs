@@ -9,7 +9,12 @@ impl Desktop {
         let Some(table) = self.app.comparison.table() else {
             return div();
         };
-        let here = |side: Side| self.app.folders.front(side).is_here();
+        let here = |side: Side| {
+            self.app
+                .folders
+                .front(self.app.folders.member(side))
+                .is_here()
+        };
         let verb = |s: Side| match (here(s), here(s.opposite())) {
             (true, false) => "Upload",
             (false, true) => "Download",
@@ -52,6 +57,7 @@ impl Desktop {
                 continue;
             }
             let line = kit::line(p)
+                .raised()
                 .name(format!(
                     "{} {}",
                     verb(s),

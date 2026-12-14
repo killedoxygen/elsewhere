@@ -3,6 +3,7 @@
 //!
 //! Nothing here knows what a file is. Views take a [`Palette`] and build with [`row`],
 //! [`col`], [`label`] and the controls; anything that reacts goes through [`Tap`].
+mod chrome;
 mod controls;
 pub mod format;
 mod halftone;
@@ -17,7 +18,10 @@ pub mod theme;
 mod tooltip;
 pub mod window;
 
-pub use controls::{Tap, button, cap, caps, control, control_face, field, primary, surface, tick};
+pub use chrome::{Layer, address, field, ring, surface};
+pub use controls::{
+    Tap, button, cap, caps, control, control_face, primary, return_key, secondary, tick,
+};
 pub use halftone::halftone_corner;
 pub use icons::{Icon, glyph, image_frame, object};
 pub use input::Input;
@@ -25,5 +29,5 @@ pub use layout::{base, col, row};
 pub use line::{Align, Line, answer, heading, line, opener, slot};
 pub use progress::progress_fill;
 pub use text::{PLAIN, STRONG, caption, detail, label, measure, word};
-pub use theme::{Palette, metric, mix};
+pub use theme::{Palette, metric, mix, radius};
 pub use tooltip::hint;

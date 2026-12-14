@@ -35,7 +35,7 @@ pub(super) fn open(
         Ok((mut state, list)) => {
             let book = state.previous.clone();
             if state.first && !book.private {
-                match store::read(&state.dir.join("tabs.json")) {
+                match Tabs::read(&state.dir.join("tabs.json")) {
                     Ok(tabs) => *restore = tabs,
                     Err(e) => report(format!("Couldn’t reopen folders. {e:#}")),
                 }

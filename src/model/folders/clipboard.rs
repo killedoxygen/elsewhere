@@ -1,10 +1,8 @@
 //! Copying files to paste somewhere else: another folder here, or the desktop.
+use crate::model::PaneId;
 use crate::model::{Event, Model};
 use anyhow::{Context, Result, ensure};
-use engine::{
-    Side,
-    transfer::{Node, Progress, Transfer},
-};
+use engine::transfer::{Node, Progress, Transfer};
 use explorer::Kind;
 use std::{
     collections::HashSet,
@@ -103,7 +101,7 @@ impl Model {
         self.clipboard.feedback = self.notice.as_ref().map(|(_, at)| *at);
     }
 
-    pub fn copy(&mut self, side: Side, desktop: bool) {
+    pub fn copy(&mut self, side: PaneId, desktop: bool) {
         let items = self.selection(side);
         if let Err(error) = self.clipboard.set(items.clone()) {
             self.notice(error.to_string());
@@ -173,7 +171,7 @@ impl Model {
             Err(e) => e.to_string(),
         });
     }
-    pub fn cut(&mut self, side: Side) {
+    pub fn cut(&mut self, side: PaneId) {
         if let Err(error) = self.clipboard.set(self.selection(side)) {
             self.notice(error.to_string());
             return;
@@ -201,7 +199,7 @@ impl Model {
         self.clipboard.references.len()
     }
 
-    pub fn paste(&mut self, side: Side) {
+    pub fn paste(&mut self, side: PaneId) {
         if let Some(at) = self.clipboard.feedback.take()
             && self.notice.as_ref().is_some_and(|(_, time)| *time == at)
         {

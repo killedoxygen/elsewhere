@@ -76,6 +76,7 @@ jobs:
           cargo +stable build --locked --target "$TARGET"
           ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" tests/desktop-smoke.sh
           ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" tests/workspace-smoke.sh
+          ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" tests/tiling-smoke.sh
           # Use Mesa's software GL renderer for Xvfb captures. Jammy's software
           # Vulkan driver returns black frames on both hosted architectures.
           VK_ICD_FILENAMES=/dev/null ELSEWHERE_FAILED_FRAMES="$RUNNER_TEMP/layout-failures" \

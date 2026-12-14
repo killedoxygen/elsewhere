@@ -1,13 +1,11 @@
 //! Cut only the SSH process owned by a disposable fixture. Never run on a live host.
+use crate::model::PaneId;
 use crate::{
     launch::Launch,
     model::{Model, Status},
 };
 use anyhow::{Result, ensure};
-use engine::{
-    Side,
-    transfer::{Node, Policy},
-};
+use engine::transfer::{Node, Policy};
 use explorer::Kind;
 use std::{
     fs,
@@ -31,7 +29,7 @@ fn wait(app: &mut Model, condition: impl Fn(&Model) -> bool) -> Result<()> {
         ensure!(
             start.elapsed() < Duration::from_secs(40),
             "timed out: {:?}",
-            app.folders.front(Side::Right).ask.error
+            app.folders.front(PaneId::SECOND).ask.error
         );
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -66,10 +64,12 @@ fn interrupted_copies() -> Result<()> {
         },
         wake,
     )?;
-    let mut asking = app.folders.front(Side::Right).id;
+    let mut asking = app.folders.front(PaneId::SECOND).id;
     app.connect(asking, "fixture".into());
     wait(&mut app, |a| !a.pool.is_empty())?;
-    let second = app.folders.open(Side::Right, crate::model::Place::Asking);
+    let second = app
+        .folders
+        .open(PaneId::SECOND, crate::model::Place::Asking);
     app.connect(second, "fixture".into());
     wait(&mut app, |a| {
         a.folders.on_host("fixture").count() == 2
@@ -89,11 +89,14 @@ fn interrupted_copies() -> Result<()> {
             fs::remove_file(&server)?;
         }
         let path = if upload {
-            app.drop_paths(vec![src.clone()], app.node(Side::Right).unwrap());
+            app.drop_paths(vec![src.clone()], app.node(PaneId::SECOND).unwrap());
             server.clone()
         } else {
             app.send_to(
-                vec![(app.node(Side::Right).unwrap().child("payload")?, Kind::File)],
+                vec![(
+                    app.node(PaneId::SECOND).unwrap().child("payload")?,
+                    Kind::File,
+                )],
                 &[Node::Local(dest.clone())],
             );
             dest.join("payload")
@@ -104,7 +107,7 @@ fn interrupted_copies() -> Result<()> {
         ensure!(!path.exists(), "partial was already visible");
         if !upload {
             app.close_tab(second);
-            ensure!(app.folders.front(Side::Right).id == asking && app.pool.len() == 1);
+            ensure!(app.folders.front(PaneId::SECOND).id == asking && app.pool.len() == 1);
             let alive = std::sync::Arc::downgrade(&app.pool["fixture"]);
             app.close_tab(asking);
             ensure!(app.folders.on_host("fixture").next().is_none());
@@ -112,7 +115,7 @@ fn interrupted_copies() -> Result<()> {
                 app.pool.contains_key("fixture"),
                 "closing a tab interrupted a running copy"
             );
-            asking = app.folders.front(Side::Right).id;
+            asking = app.folders.front(PaneId::SECOND).id;
             app.connect(asking, "fixture".into());
             ensure!(alive.ptr_eq(&std::sync::Arc::downgrade(&app.pool["fixture"])));
         }
@@ -137,7 +140,7 @@ fn interrupted_copies() -> Result<()> {
             app.pool.values().next().unwrap().abort();
         }
         wait(&mut app, |a| {
-            !a.busy() && !a.pool.is_empty() && !a.pane(Side::Right).loading
+            !a.busy() && !a.pool.is_empty() && !a.pane(PaneId::SECOND).loading
         })?;
         let job = app.jobs.last().unwrap();
         ensure!(matches!(job.status, Status::Done) && job.interruptions == 1);
@@ -185,7 +188,7 @@ fn interrupted_copies() -> Result<()> {
     // The previous destination must survive until an explicit fresh start.
     fs::write(&server, b"keep this version")?;
     let index = app.jobs.len();
-    app.drop_paths(vec![src.clone()], app.node(Side::Right).unwrap());
+    app.drop_paths(vec![src.clone()], app.node(PaneId::SECOND).unwrap());
     wait(&mut app, |a| {
         matches!(a.jobs[index].status, Status::Conflict(_))
     })?;
@@ -202,24 +205,26 @@ fn interrupted_copies() -> Result<()> {
     let partial = PathBuf::from(app.jobs[index].task.partial()?.location().label());
     ensure!(partial.exists());
     app.retry(index, true);
-    wait(&mut app, |a| !a.busy() && !a.pane(Side::Right).loading)?;
+    wait(&mut app, |a| !a.busy() && !a.pane(PaneId::SECOND).loading)?;
     ensure!(matches!(app.jobs[index].status, Status::Done));
     ensure!(fs::read(server)? == data && !partial.exists());
     println!("changed source preserved original until explicit restart");
     app.reopen_tabs(true);
-    app.open_here(Side::Left, dest.clone());
-    wait(&mut app, |a| !a.pane(Side::Left).loading)?;
+    app.open_here(PaneId::FIRST, dest.clone());
+    wait(&mut app, |a| !a.pane(PaneId::FIRST).loading)?;
     drop(app);
     let (wake, _) = async_channel::bounded(1);
     let mut app = Model::new(Launch::default(), wake)?;
     wait(&mut app, |a| {
         a.pool.contains_key("fixture")
-            && !a.pane(Side::Right).loading
-            && !a.pane(Side::Left).loading
+            && !a.pane(PaneId::SECOND).loading
+            && !a.pane(PaneId::FIRST).loading
     })?;
-    ensure!(app.folders.active == Side::Left && app.node(Side::Left) == Some(Node::Local(dest)));
-    ensure!(app.folders.count(Side::Left) == 2 && app.folders.on_host("fixture").count() == 1);
-    let asking = app.folders.front(Side::Right).id;
+    ensure!(
+        app.folders.active == PaneId::FIRST && app.node(PaneId::FIRST) == Some(Node::Local(dest))
+    );
+    ensure!(app.folders.count(PaneId::FIRST) == 2 && app.folders.on_host("fixture").count() == 1);
+    let asking = app.folders.front(PaneId::SECOND).id;
     app.close_tab(asking);
     ensure!(app.pool.is_empty(), "last closed tab kept a session alive");
     Ok(())

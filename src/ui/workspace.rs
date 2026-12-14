@@ -1,4 +1,4 @@
-//! Two folders standing side by side and filling the window, each under its rail of tabs.
+//! Each pane owns a rail and a folder. Comparison temporarily shares a list.
 mod complete;
 mod find;
 mod folder;
@@ -8,7 +8,7 @@ mod seam;
 mod shelf;
 
 pub(super) use landing::Landing;
-pub(super) use rail::RAIL;
+pub(super) use rail::{RAIL, RailMotion};
 
 use super::*;
 use explorer::view;
@@ -16,8 +16,10 @@ use explorer::view;
 impl Desktop {
     /// The shelf, then for each side on show its rail and under it whatever the tab in
     /// front is showing. When comparing, the two sides share one list under both rails.
-    pub(super) fn workspace(&mut self, cx: &Context<Self>) -> Div {
-        let l = self.layout;
+    pub(super) fn workspace(&mut self, w: &Window, cx: &Context<Self>) -> Div {
+        self.rails
+            .retain(|pane, _| self.layout.panes.iter().any(|(id, _)| id == pane));
+        let l = &self.layout;
         let p = self.palette;
         let mut layout = row().size_full().relative().items_stretch();
         if l.shelf > 0. {
@@ -32,17 +34,17 @@ impl Desktop {
             );
         }
         let comparing = self.comparing();
-        let mut rails = row().w_full().h(px(RAIL)).flex_none().bg(p.back);
+        let mut rails = row().w_full().h(px(RAIL)).flex_none().bg(p.surface);
         let mut headings = row().w_full().flex_none();
-        let mut folders = row().w_full().flex_1().min_h_0().items_stretch();
-        for side in [Side::Left, Side::Right] {
+        for (side, rect) in self.layout.panes.clone() {
             if !self.visible(side) {
                 continue;
             }
-            let width = l.pane(side);
-            rails = rails.child(self.rail(side, cx));
+            let width = rect.width;
+
             let id = self.app.folders.front(side).id;
             if comparing {
+                rails = rails.child(self.rail(side, w, cx));
                 headings = headings.child(
                     div()
                         .w(px(width))
@@ -52,7 +54,10 @@ impl Desktop {
                 continue;
             }
             let mut area = col()
-                .id(("side", side as usize))
+                .id(("side", side.0))
+                .h_full()
+                .min_h_0()
+                .flex_1()
                 .w(px(width))
                 .flex_none()
                 .overflow_hidden()
@@ -74,13 +79,20 @@ impl Desktop {
                     );
                 }
             }
-            let area = area.when(matches!(stage, Stage::Asking | Stage::Opening), |area| {
-                area.relative().child(kit::halftone_corner(
-                    ("connection-paper", id),
-                    p.accent_fill,
-                    side == Side::Left && !l.compact,
-                ))
-            });
+            let area = area.when(
+                !self.inline_picker(side) && matches!(stage, Stage::Asking | Stage::Opening),
+                |area| {
+                    let (field, margin) = self.page(side);
+                    let room = width - field - margin;
+                    area.relative().when(room >= 28., |area| {
+                        area.child(kit::halftone_corner(
+                            ("connection-paper", id),
+                            p.accent_fill,
+                            room,
+                        ))
+                    })
+                },
+            );
             let area = match stage {
                 Stage::Asking => area.child(self.where_to(id, cx)),
                 Stage::Opening => match self.app.login(id) {
@@ -103,24 +115,34 @@ impl Desktop {
                     .child(div().flex_1().min_h_0().child(view::folder(self, id, cx)))
                     .child(Reveal::Inline.show(("lost", id), self.lost(id, cx))),
             };
-            folders = folders.child(area);
-        }
-        let mut desk = col().flex_1().h_full().relative().child(rails);
-        desk = if comparing {
-            desk.child(
+            layout = layout.child(
                 col()
-                    .flex_1()
-                    .w_full()
+                    .absolute()
+                    .left(px(rect.x))
+                    .top(px(rect.y))
+                    .w(px(width))
+                    .h(px(rect.height))
                     .bg(p.surface)
-                    .child(headings)
-                    .child(Reveal::Inline.show("comparison", self.compare(cx))),
-            )
+                    .overflow_hidden()
+                    .child(self.rail(side, w, cx))
+                    .child(area),
+            );
+        }
+        if comparing {
+            layout = layout.child(
+                col().flex_1().h_full().relative().child(rails).child(
+                    col()
+                        .flex_1()
+                        .w_full()
+                        .bg(p.surface)
+                        .child(headings)
+                        .child(Reveal::Inline.show("comparison", self.compare(cx))),
+                ),
+            );
         } else {
-            desk.child(folders)
-        };
-        layout = layout.child(desk);
-        if !l.compact {
-            layout = layout.child(self.divider(cx));
+            for &divider in &self.layout.dividers {
+                layout = layout.child(self.divider(divider, cx));
+            }
         }
         layout
     }

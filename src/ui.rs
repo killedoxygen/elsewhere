@@ -14,6 +14,7 @@ mod wake;
 mod words;
 mod workspace;
 
+use crate::model::{Axis, PaneId, Tile};
 use crate::model::{Model, Stage, Status, TabId};
 use action::{Act, Action};
 use engine::Side;
@@ -28,65 +29,8 @@ use kit::{
 use state::{Dialog, Field, Focus, Menu, Named, Naming, View};
 use std::{collections::HashMap, time::Duration};
 
-#[derive(Default, Clone, Copy)]
-struct Layout {
-    width: f32,
-    height: f32,
-    shelf: f32,
-    /// The window is too narrow for two folders: only the side in use is shown.
-    compact: bool,
-    seam: f32,
-}
-
-impl Layout {
-    fn new(width: f32, height: f32, shelf: f32, split: Option<f32>) -> Self {
-        let compact = width < metric::COMPACT_BELOW;
-        let shelf = if width >= metric::SIDEBAR_FROM {
-            shelf.clamp(0., metric::SIDEBAR)
-        } else {
-            0.
-        };
-        let space = width - shelf;
-        let seam = if compact {
-            width
-        } else {
-            let left = (space * split.unwrap_or(0.5))
-                .round()
-                .clamp(metric::PANE_MIN, space - metric::PANE_MIN);
-            shelf + left
-        };
-        Self {
-            width,
-            height,
-            shelf,
-            compact,
-            seam,
-        }
-    }
-
-    fn pane(self, side: Side) -> f32 {
-        if self.compact {
-            self.width
-        } else if side == Side::Left {
-            self.seam - self.shelf
-        } else {
-            self.width - self.seam
-        }
-    }
-
-    /// Where one side's folder starts, from the window's left edge.
-    fn left_of(self, side: Side) -> f32 {
-        if self.compact || side == Side::Left {
-            self.shelf
-        } else {
-            self.seam
-        }
-    }
-
-    fn split_at(self, x: f32) -> f32 {
-        (x - self.shelf) / (self.width - self.shelf)
-    }
-}
+mod layout;
+use layout::{Divider, Layout};
 
 pub struct Desktop {
     app: Model,
@@ -114,7 +58,7 @@ pub struct Desktop {
     /// What the open info sheet shows.
     info: Option<sheets::Info>,
     /// A side waiting for the system's folder picker, which needs the window to open.
-    pending_browse: Option<Side>,
+    pending_browse: Option<PaneId>,
     /// When something was last moved to the trash, while putting it back is on offer.
     binned: Option<std::time::Instant>,
     dismissed_review: Option<notices::Pending>,
@@ -122,14 +66,15 @@ pub struct Desktop {
     suggestions: Option<crate::model::Suggestions>,
     matches: UniformListScrollHandle,
     match_index: usize,
-    choices: ScrollHandle,
+    choices: HashMap<TabId, ScrollHandle>,
     /// Kept from the last frame so the rail can measure what it writes.
     text: Option<std::rc::Rc<WindowTextSystem>>,
     /// The window has no title bar from the system, so the rail stands in for it.
     chrome: Chrome,
-    resizing: bool,
+    resizing: Option<Divider>,
     column_drag: Option<explorer::view::Resize>,
     motion: motion::Motion,
+    rails: HashMap<PaneId, workspace::RailMotion>,
     wake: wake::Wake,
 }
 
@@ -155,7 +100,10 @@ impl Desktop {
                         tab.ask.cursor = None;
                         tab.ask.details = false;
                     }
-                    this.choices.set_offset(Point::default());
+                    this.choices
+                        .entry(tab)
+                        .or_default()
+                        .set_offset(Point::default());
                 }
                 Some(Field::Filter(side)) => {
                     this.view.filter_text = text.clone();
@@ -246,9 +194,10 @@ impl Desktop {
             match_index: 0,
             text: None,
             chrome: Chrome::default(),
-            resizing: false,
+            resizing: None,
             column_drag: None,
             motion: motion::Motion::new(),
+            rails: Default::default(),
             wake: wake::Wake::default(),
         }
     }
@@ -304,7 +253,7 @@ impl Desktop {
         if self.editing == Some(field) {
             area.child(self.input.clone())
         } else if value.is_empty() {
-            area.child(label(hint).text_color(self.palette.ink_3))
+            area.child(label(hint).text_color(self.palette.ink_2))
         } else {
             area.child(label(value.to_owned()))
         }
@@ -314,13 +263,21 @@ impl Desktop {
         self.app.comparison.is_open()
     }
 
-    /// The side whose folder is on show when the window has room for only one.
-    fn shown(&self) -> Side {
+    /// The width `text` takes in the standard folder and picker font.
+    fn wide(&self, text: &str, weight: FontWeight) -> f32 {
+        match &self.text {
+            Some(system) => kit::measure(system, text, 13., weight).ceil(),
+            None => text.chars().count() as f32 * 7.2,
+        }
+    }
+
+    /// The pane on show when the window has room for only one.
+    fn shown(&self) -> PaneId {
         self.app.folders.active
     }
 
-    fn visible(&self, side: Side) -> bool {
-        !self.layout.compact || self.shown() == side
+    fn visible(&self, side: PaneId) -> bool {
+        self.layout.panes.iter().any(|(id, _)| *id == side)
     }
 
     /// The side with the keyboard, when its folder is still asking where to go.
@@ -484,9 +441,16 @@ impl Render for Desktop {
             self.app.search = None;
         }
         self.land();
-        for side in [Side::Left, Side::Right] {
+        self.choices
+            .retain(|id, _| self.app.folders.tab(*id).is_some());
+        self.states
+            .retain(|id, _| self.app.folders.tab(*id).is_some());
+        for side in self.app.folders.panes() {
             let tab = self.app.folders.front(side);
             let id = tab.id;
+            if self.app.stage(id) == Stage::Asking {
+                self.choices.entry(id).or_default();
+            }
             let ghosts = if tab.folder.scroll_to.is_some() {
                 explorer::view::Host::ghosts(self, id)
             } else {
@@ -507,7 +471,10 @@ impl Render for Desktop {
         }
         // Rows are drawn after this returns, so what they wanted is collected once the
         // frame is done.
-        let icons = [Side::Left, Side::Right]
+        let icons = self
+            .app
+            .folders
+            .panes()
             .iter()
             .any(|&side| self.app.pane(side).mode() == explorer::folder::Mode::Icons);
         if icons {
@@ -544,26 +511,28 @@ impl Render for Desktop {
                         drag.update(&mut state.widths, e.position.x.into());
                         cx.notify();
                     }
-                } else if this.resizing && e.dragging() {
-                    let layout = this.layout;
-                    this.view.split = Some(layout.split_at(e.position.x.into()));
+                } else if let Some(drag) = this.resizing
+                    && e.dragging()
+                {
+                    let fraction = drag.fraction(e.position.x.into(), e.position.y.into());
+                    this.resize(drag.pane, fraction);
                     cx.notify();
                 } else {
                     this.column_drag = None;
-                    this.resizing = false;
+                    this.resizing = None;
                 }
             }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| {
                     this.column_drag = None;
-                    this.resizing = false;
+                    this.resizing = None;
                     this.chrome.released()
                 }),
             );
         root = root
             .bg(p.back)
-            .child(self.workspace(cx))
+            .child(self.workspace(w, cx))
             .children(self.completions(cx));
         if self.chrome.resizable_edges() {
             root = root.children(kit::window::edges(cx));
@@ -588,49 +557,5 @@ impl Render for Desktop {
             root = root.child(self.popup(menu, point, cx));
         }
         root.children(self.notices(w, cx))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Layout, Side, metric};
-
-    #[test]
-    fn the_two_folders_share_the_window_evenly_at_the_default_size() {
-        let layout = Layout::new(1240., 768., 0., None);
-        assert_eq!(layout.shelf, 0.);
-        assert_eq!(layout.seam, 620.);
-        assert_eq!(layout.pane(Side::Left), 620.);
-        assert_eq!(layout.pane(Side::Right), 620.);
-        let shelved = Layout::new(1240., 768., metric::SIDEBAR, None);
-        assert_eq!(shelved.shelf, metric::SIDEBAR);
-        assert_eq!(shelved.left_of(Side::Left), metric::SIDEBAR);
-        assert_eq!(
-            shelved.pane(Side::Left) + shelved.pane(Side::Right),
-            1240. - metric::SIDEBAR
-        );
-    }
-
-    #[test]
-    fn resizing_keeps_both_folders_or_shows_one_across_the_window() {
-        for width in [400., 639., 640., 959., 960., 1180.] {
-            for split in [-1., 0.5, 2.] {
-                for shelf in [0., 7., 104., 200., metric::SIDEBAR] {
-                    let layout = Layout::new(width, 420., shelf, Some(split));
-                    let left = layout.pane(Side::Left);
-                    let right = layout.pane(Side::Right);
-                    if width < metric::COMPACT_BELOW {
-                        assert!(layout.compact);
-                        assert_eq!(left, right);
-                        assert_eq!(left, width);
-                    } else {
-                        assert!(left >= metric::PANE_MIN && right >= metric::PANE_MIN);
-                        assert_eq!(layout.shelf + left + right, width);
-                        let ratio = layout.split_at(layout.seam);
-                        assert!((ratio - left / (left + right)).abs() < 0.001);
-                    }
-                }
-            }
-        }
     }
 }

@@ -1,7 +1,8 @@
 //! What the window remembers between frames. None of it is the model's.
 use super::words::places;
+use crate::model::PaneId;
 use crate::model::{Selection, TabId};
-use engine::{Side, transfer::Node};
+use engine::transfer::Node;
 use std::sync::Arc;
 
 /// Whether a text field should take the keyboard on the next frame.
@@ -20,20 +21,20 @@ pub enum Dialog {
     Transfer(u64),
     /// Name the two folders in front as a pair.
     Pin,
-    Preview(Side, Node),
+    Preview(PaneId, Node),
     /// The same name on both sides, and which of the two is being looked at.
-    Versions(crate::model::Versions, Side),
+    Versions(crate::model::Versions, engine::Side),
     Info(Arc<Selection>),
     Settings,
     Keys,
     Review {
-        source: Side,
+        source: engine::Side,
         both: bool,
     },
     Editor,
     Bandwidth,
     FileLimit,
-    Find(Side),
+    Find(PaneId),
     /// Change part of several names at once.
     Rename(Arc<Selection>),
     Sites,
@@ -86,9 +87,9 @@ impl Naming {
 pub enum Field {
     /// The "Where to?" field of a tab that is asking.
     Address(TabId),
-    Filter(Side),
+    Filter(PaneId),
     /// The tab of one side turned into a path to type.
-    Path(Side),
+    Path(PaneId),
     /// A name being typed in a row.
     Name(TabId),
     /// The field of the open sheet.
@@ -100,32 +101,34 @@ pub enum Field {
 /// A menu that is open, and what it is about.
 #[derive(Clone, Copy)]
 pub enum Menu {
-    Workspace(Side),
+    Workspace(PaneId),
+    Panes(PaneId),
+    Destination(TabId),
     Review(u64),
     SavedEdit(u64),
-    Ancestors(Side),
+    Ancestors(PaneId),
     /// What to do with everything that is crossing.
     Transfers,
     Protocols,
     /// One tab: its place, and what can be done with the tab.
     Tab(TabId),
     /// The tabs that did not fit on one side's rail.
-    Tabs(Side),
+    Tabs(PaneId),
     /// Layout and visibility options for one pane.
-    View(Side),
+    View(PaneId),
     /// Commands for the folder in front on one side.
-    Folder(Side),
+    Folder(PaneId),
     /// The selection of one side, from the row that was clicked.
-    File(Side, usize),
+    File(PaneId, usize),
     /// Both folders: compare, save as a pair, swap, browse together.
     Pair,
     RemovePair(usize),
     /// The folders beside one part of a path.
-    Beside(Side, usize),
+    Beside(PaneId, usize),
     /// Where the folder on one side has been.
-    Past(Side),
+    Past(PaneId),
     /// The ways to order the folder on one side.
-    Order(Side),
+    Order(PaneId),
 }
 
 #[derive(Default)]
@@ -140,10 +143,10 @@ pub struct View {
     pub on_second: bool,
     pub focus_prompt: Focus,
     /// The side whose tab has turned into a filter field.
-    pub filter: Option<Side>,
+    pub filter: Option<PaneId>,
     pub filter_text: String,
     /// The side whose tab has turned into a path to type.
-    pub path: Option<Side>,
+    pub path: Option<PaneId>,
     pub path_text: String,
     /// A row whose name is being typed, in the folder in front of this tab.
     pub naming: Option<Naming>,
@@ -154,8 +157,8 @@ pub struct View {
     pub focus_address: Focus,
     /// The user asked to see tailnet devices. Nothing is read from Tailscale before that.
     pub tailnet: bool,
-    /// Share of the width given to the left folder.
-    pub split: Option<f32>,
+    /// Show the focused pane alone without changing the saved splits.
+    pub zoom: bool,
     pub places: Vec<places::Place>,
     /// The shelf is on show this frame.
     pub shelf: bool,
@@ -179,14 +182,14 @@ impl View {
         self.focus_prompt = Focus::TakeAndSelect;
     }
 
-    pub fn open_filter(&mut self, side: Side) {
+    pub fn open_filter(&mut self, side: PaneId) {
         self.path = None;
         self.filter = Some(side);
         self.filter_text.clear();
         self.focus_field = Focus::TakeAndSelect;
     }
 
-    pub fn open_path(&mut self, side: Side, text: String) {
+    pub fn open_path(&mut self, side: PaneId, text: String) {
         self.filter = None;
         self.path = Some(side);
         self.path_text = text;

@@ -31,6 +31,7 @@ impl Desktop {
             let id = site.id;
             let address = site.address.clone();
             let mut item = kit::line(p)
+                .raised()
                 .glyph(Icon::Host, p.ink_2)
                 .name(site.name.clone())
                 .strong(true)
@@ -81,10 +82,13 @@ impl Desktop {
                             d.dismiss();
                             match engine::address::Request::parse(&open) {
                                 Ok(request) => {
-                                    let side = [Side::Right, Side::Left]
+                                    let side = d
+                                        .app
+                                        .folders
+                                        .panes()
                                         .into_iter()
                                         .find(|&s| !d.app.folders.front(s).is_here())
-                                        .unwrap_or(Side::Right);
+                                        .unwrap_or(d.shown());
                                     d.apply(Action::OpenIn(side, request))
                                 }
                                 Err(e) => d.app.notice(e.to_string()),
@@ -111,9 +115,7 @@ impl Desktop {
         if preview.is_some() {
             return body.child(self.footer("Cancel", "Bring them", false, cx));
         }
-        let pick = button("Bring from a file…", p)
-            .bg(p.pill)
-            .font_weight(STRONG)
+        let pick = kit::secondary("Bring from a file…", p)
             .id("import-sites")
             .cursor_pointer()
             .on_click(cx.listener(|_, _, _, cx| {

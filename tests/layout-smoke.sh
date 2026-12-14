@@ -32,6 +32,14 @@ head -c 2097152 /dev/zero > "$local_dir/Studio.bin"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 size 1240
 capture dark 1240 idle
+# The lower pane starts at the field, without a second title bar.
+key ctrl+shift+backslash
+capture dark 1240 split
+xdotool type --delay 35 archive
+key Return
+expect_file "$root/archive.pid"
+capture dark 1240 embedded
+key ctrl+w
 # Double-click, Enter and Space must all stay read-only. Check both the
 # initial position and scrolling, with the pane underneath still visible.
 xdotool mousemove --window "$win" "$(pixels 816)" "$(pixels 172)" click --repeat 2 --delay 85 1
@@ -46,7 +54,7 @@ capture dark 1240 preview-end
 key Escape
 test ! -e "$local_dir/server.txt"
 # Use the actual Up control in this pane, then re-enter the selected folder.
-click "$(pixels 1132)" "$(pixels 24)"
+click "$(pixels 1104)" "$(pixels 24)"
 sleep .35
 key Return
 sleep .35
@@ -149,12 +157,12 @@ click "$(pixels 80)" "$(pixels 86)"
 key ctrl+a
 size 390
 pick_up "$(pixels 92)" "$(pixels 86)"
-drag_to "$(pixels 248)" "$(pixels 21)"
+drag_to "$(pixels 212)" "$(pixels 21)"
 key Escape
 xdotool mouseup 1
 sleep .35
 test ! -e "$remote/red.txt" && test ! -e "$remote/blue.txt" || exit 1
-drag_file "$(pixels 92)" "$(pixels 86)" "$(pixels 248)" "$(pixels 21)"
+drag_file "$(pixels 92)" "$(pixels 86)" "$(pixels 212)" "$(pixels 21)"
 expect_file "$remote/red.txt" "$long/red.txt"
 expect_file "$remote/blue.txt" "$long/blue.txt"
 echo "Verified rails, overlapping transfers, compact drag, review notices and layouts at scale $scale"

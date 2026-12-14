@@ -157,7 +157,7 @@ pub fn buttons<V: Framed>(maximized: bool, p: Palette, cx: &Context<V>) -> Div {
             .justify_center()
             .size(px(metric::CONTROL))
             .flex_none()
-            .rounded(px(7.))
+            .rounded(px(crate::radius::CONTROL))
             .child(mark)
             .id(id)
     };

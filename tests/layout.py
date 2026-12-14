@@ -19,6 +19,19 @@ dark = theme == "dark"
 def inspect(frame):
     # The surface at the end of the last row identifies the actual theme.
     r, g, b = frame.getpixel((w - int(14 * scale), h - int(20 * scale)))
+    if state in ("split", "embedded"):
+        # No second title bar. The field and the folder share a baseline
+        # and the only coral in this header belongs to the small folder mark.
+        crop = frame.crop((w // 2, h // 2, w, h // 2 + round(47 * scale)))
+        colors = crop.getcolors(crop.width * crop.height)
+        red = sum(n for n, (r, g, b) in colors if r > 210 and g < 130)
+        assert red < 500 * scale ** 2, (name, red)
+        if state == "embedded":
+            assert red > 130 * scale ** 2, (name, red)
+        text = crop.crop((round(12 * scale), round(7 * scale), round(190 * scale), round(30 * scale)))
+        ink = sum(n for n, rgb in text.getcolors(text.width * text.height) if min(rgb) > 102)
+        assert ink > 55 * scale ** 2, (name, ink)
+        return
     if state.startswith("preview"):
         def ink(x1, y1, x2, y2):
             area = frame.crop(tuple(round(v * scale) for v in (x1, y1, x2, y2)))
@@ -54,28 +67,21 @@ def inspect(frame):
         assert tinted > 220 * scale ** 2, (name, tinted)
         return
     if state in ("idle", "selection", "long"):
-        # The tab face runs from y=6 to the rim at y=42. The first glyph and
-        # the name share its centre, regardless of scale or path depth.
-        line = frame.crop((0, round(24 * scale), w // 2, round(24 * scale) + 1))
-        paper = [x for x in range(line.width) if min(line.getpixel((x, 0))) > 210]
-        assert paper, (name, frame.size, line.getextrema())
-        start = min(paper)
-        end = max(paper)
-        assert 85 * scale <= end - start <= 220 * scale, (name, start, end)
-        ink = frame.crop((start + round(11 * scale), round(8 * scale),
-                          start + round(37 * scale), round(40 * scale)))
-        rows = [y for y in range(ink.height) if any(
-            max(ink.getpixel((x, y))) < 100 for x in range(ink.width))]
-        assert rows and abs(rows[0] + rows[-1] + 1 - ink.height) <= 3 * scale, (name, rows)
-        # Both rails keep the same edge with or without a selection. The
-        # remote tab begins just across the split, leaving no action slot.
-        seam = w // 2
-        y = round(24 * scale)
-        red = [x for x in range(seam, w) if frame.getpixel((x, y))[0] > 210
-               and frame.getpixel((x, y))[1] < 120]
-        assert red and abs(min(red) - seam - 8 * scale) <= 1, (name, red[:4])
-        assert all(max(frame.getpixel((x, y))) < 40
-                   for x in range(seam - round(8 * scale), seam + round(7 * scale))), name
+        # Both location marks stay the same size and sit on a common
+        # baseline, even when the name is long or the focus changes.
+        for x, local in [(48, True), (w / (2 * scale) + 14, False)]:
+            region = frame.crop(tuple(round(v * scale) for v in (x - 3, 0, x + 26, 36)))
+            def mark(rgb):
+                return min(rgb) > 210 if local else rgb[0] > 210 and rgb[1] < 130
+            points = [(a, b) for a in range(region.width) for b in range(region.height)
+                      if mark(region.getpixel((a, b)))]
+            assert points, (name, local)
+            xs, ys = zip(*points)
+            assert 20 <= (max(xs) - min(xs) + 1) / scale <= 25, (name, local, min(xs), max(xs))
+            assert abs((max(ys) + min(ys) + 1) / (2 * scale) - 18) <= 1.5, (name, local)
+        # There must be no solid band of local or remote colour underneath.
+        y = round(35 * scale)
+        assert all(max(frame.getpixel((x, y))) < 70 for x in range(0, w, 4)), name
         return
 
     # A decision must never insert a row in the folder. The single Review

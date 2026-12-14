@@ -2,10 +2,10 @@
 //! and its parents are resolved on demand in the path menu.
 use super::*;
 
-const START: f32 = 12.;
-const ICON: f32 = 24. + 5.;
+const START: f32 = 6.;
+const ICON: f32 = 24. + 6.;
 const NAME_GAP: f32 = 10.;
-const MENU: f32 = 21.;
+const MENU: f32 = 25.;
 const LOCAL_LIMIT: f32 = 204.;
 const REMOTE_LIMIT: f32 = 244.;
 
@@ -20,7 +20,7 @@ pub(super) struct Front {
 
 impl Front {
     pub fn width(&self) -> f32 {
-        let path = if self.listing { MENU } else { 5. };
+        let path = if self.listing { MENU } else { 13. };
         let secondary = if self.leaf.is_some() {
             NAME_GAP + self.leaf_width
         } else {
@@ -33,6 +33,41 @@ impl Front {
         };
         (START + ICON + self.name_width + secondary + path).min(limit)
     }
+}
+
+/// A folded corner carries the local paper or remote coral from the file
+/// icons. The glyph conveys the same distinction without depending on colour.
+fn mark(icon: Icon, local: bool, p: Palette) -> Div {
+    let (paper, ink) = if local {
+        (p.here, p.on_here)
+    } else {
+        (mix(p.there, p.accent, 0.45), p.on_there)
+    };
+    div()
+        .relative()
+        .flex_none()
+        .w(px(23.))
+        .h(px(19.))
+        .child(
+            div()
+                .absolute()
+                .left(px(1.))
+                .top_0()
+                .w(px(10.))
+                .h(px(7.))
+                .rounded_t(px(3.))
+                .bg(mix(paper, ink, 0.24)),
+        )
+        .child(
+            row()
+                .absolute()
+                .inset_0()
+                .top(px(2.))
+                .rounded(px(kit::radius::MARK))
+                .justify_center()
+                .bg(paper)
+                .child(glyph(icon, ink).size(px(19.))),
+        )
 }
 
 /// Keep the host identifiable even when both names are long. A very short
@@ -78,6 +113,10 @@ impl Desktop {
             Place::Host(host) => {
                 let icon = if self.app.book.production_site(host).is_some() {
                     Icon::Warning
+                } else if self.app.catalog.entry(host).is_some_and(|e| e.tailnet)
+                    || crate::model::catalog::tailnet_name(host).is_some()
+                {
+                    Icon::Devices
                 } else {
                     Icon::Host
                 };
@@ -101,7 +140,7 @@ impl Desktop {
     pub(super) fn tab_path(
         &self,
         tab: Div,
-        side: Side,
+        side: PaneId,
         face: Front,
         width: f32,
         tone: Tone,
@@ -120,11 +159,12 @@ impl Desktop {
         let (first, gap, last) = split(name_space, face.name_width, face.leaf_width);
         let mut tab = tab.pl(px(START)).overflow_hidden();
         if show_icon {
-            let handle = row()
-                .w(px(ICON))
-                .h(px(28.))
-                .flex_none()
-                .child(glyph(face.icon, tone.ink));
+            let handle =
+                row()
+                    .w(px(ICON))
+                    .h(px(28.))
+                    .flex_none()
+                    .child(mark(face.icon, front.is_here(), p));
             let what = front.host().unwrap_or(if front.is_here() {
                 "This computer"
             } else {
@@ -142,7 +182,9 @@ impl Desktop {
                             cx.notify()
                         }),
                     )
-                    .tooltip(hint(what.to_owned(), p)),
+                    .when(self.menu.is_none(), |button| {
+                        button.tooltip(hint(what.to_owned(), p))
+                    }),
             );
         }
         let name = row()
@@ -161,13 +203,15 @@ impl Desktop {
                         .w(px(last))
                         .flex_none()
                         .ml(px(gap))
-                        .text_color(mix(tone.ink, tone.fill, 0.12)),
+                        .text_color(mix(tone.ink, tone.fill, 0.24)),
                 )
             });
         if !face.listing {
             return tab.child(
                 self.menu_button(name, ("connection-tab", id), Menu::Tab(id), cx)
-                    .tooltip(hint(face.name, p)),
+                    .when(self.menu.is_none(), |button| {
+                        button.tooltip(hint(face.name, p))
+                    }),
             );
         }
         let tooltip = front
@@ -177,7 +221,9 @@ impl Desktop {
             .tap(("address", id), cx, move |d: &mut Self| d.open_path(side))
             .role(Role::Button)
             .aria_label(format!("Edit path {tooltip}"))
-            .tooltip(hint(tooltip, p))
+            .when(self.menu.is_none(), |button| {
+                button.tooltip(hint(tooltip, p))
+            })
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |d, e: &MouseDownEvent, _, cx| {
@@ -204,7 +250,9 @@ impl Desktop {
                 self.menu_button(menu, ("ancestors", id), Menu::Ancestors(side), cx)
                     .role(Role::Button)
                     .aria_label("Show path and enclosing folders")
-                    .tooltip(hint("Show path and enclosing folders", p)),
+                    .when(self.menu.is_none(), |button| {
+                        button.tooltip(hint("Show path and enclosing folders", p))
+                    }),
             );
         }
         tab
@@ -213,7 +261,7 @@ impl Desktop {
     pub(super) fn tab_field(
         &self,
         tab: Div,
-        side: Side,
+        side: PaneId,
         width: f32,
         tone: Tone,
         cx: &Context<Self>,
@@ -240,7 +288,7 @@ impl Desktop {
             .overflow_hidden()
             .when(width >= 120., |t| t.child(glyph(icon, tone.ink)))
             .child(Reveal::Hint.show(
-                ("tab-editor", side as usize),
+                ("tab-editor", side.0),
                 self.editor(field, value, hint).text_color(tone.ink),
             ))
             .child(
@@ -251,7 +299,7 @@ impl Desktop {
                     .rounded(px(6.))
                     .hover(move |s| s.bg(mix(tone.fill, tone.ink, 0.14)))
                     .child(glyph(Icon::Close, quiet).size(px(20.)))
-                    .tap(("close-field", side as usize), cx, move |d: &mut Self| {
+                    .tap(("close-field", side.0), cx, move |d: &mut Self| {
                         if d.view.filter == Some(side) {
                             d.clear_filter(side)
                         }

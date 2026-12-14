@@ -15,7 +15,7 @@ use super::*;
 
 impl Model {
     /// The selection of the folder in front on one side, as transfers name it.
-    pub fn selection(&self, side: Side) -> Vec<(Node, Kind)> {
+    pub fn selection(&self, side: PaneId) -> Vec<(Node, Kind)> {
         let tab = self.folders.front(side);
         let host = tab.host().unwrap_or_default();
         let pane = &tab.folder;
@@ -30,10 +30,17 @@ impl Model {
 
     /// Send the selection across the seam: to the folder in front there, and to any ticked
     /// behind it. In a tree, what was chosen inside a folder keeps its place under it.
-    pub fn send(&mut self, side: Side) {
+    pub fn send(&mut self, side: PaneId) {
+        let Some(other) = self.folders.other(side) else {
+            return;
+        };
+        self.send_into(side, other)
+    }
+
+    pub fn send_into(&mut self, side: PaneId, to: PaneId) {
         let targets: Vec<Node> = self
             .folders
-            .targets(side)
+            .destinations(side, to)
             .into_iter()
             .filter(|tab| self.stage(tab.id) == Stage::Open)
             .filter_map(|tab| tab.node())
@@ -115,7 +122,7 @@ impl Model {
         self.send_to(entries, &[to]);
     }
 
-    pub fn duplicate(&mut self, side: Side) {
+    pub fn duplicate(&mut self, side: PaneId) {
         self.paste_copies(self.selection(side), None);
     }
 

@@ -53,7 +53,12 @@ impl Desktop {
 
     /// The word for sending from one side: it depends on what is on each.
     fn sending(&self, from: Side) -> &'static str {
-        let here = |side: Side| self.app.folders.front(side).is_here();
+        let here = |side: Side| {
+            self.app
+                .folders
+                .front(self.app.folders.member(side))
+                .is_here()
+        };
         match (here(from), here(from.opposite())) {
             (true, false) => "upload",
             (false, true) => "download",
@@ -83,13 +88,11 @@ impl Desktop {
                     .pt(px(26.))
                     .px(px(16.))
                     .child(self.sentence(say, qualify).max_w(px(420.)))
-                    .child(
-                        row().child(button(stop, p).bg(p.pill).font_weight(STRONG).action(
-                            "stop-compare",
-                            cx,
-                            Action::CloseCompare,
-                        )),
-                    ),
+                    .child(row().child(kit::secondary(stop, p).action(
+                        "stop-compare",
+                        cx,
+                        Action::CloseCompare,
+                    ))),
             );
         };
         let mut header = row()
@@ -99,12 +102,12 @@ impl Desktop {
             .border_color(p.line);
         for s in [Side::Left, Side::Right]
             .into_iter()
-            .filter(|&s| self.visible(s))
+            .filter(|&s| self.visible(self.app.folders.member(s)))
         {
             let total = table.totals(s);
             let n = total.count;
             let all = n == total.offered.len();
-            let width = self.layout.pane(s);
+            let width = self.layout.pane(self.app.folders.member(s));
             let narrow = width < 410.;
             let verb = self.sending(s);
             let text = if plan.rows.is_empty() {
@@ -176,7 +179,7 @@ impl Desktop {
                             .map(|i| {
                                 let mut line = row().h(px(metric::ROW)).w_full();
                                 for s in [Side::Left, Side::Right] {
-                                    if this.visible(s) {
+                                    if this.visible(this.app.folders.member(s)) {
                                         line = line.child(this.compare_cell(i, s, cx));
                                     }
                                 }
@@ -202,7 +205,7 @@ impl Desktop {
             return;
         };
         table.cursor = Some(index);
-        self.app.folders.active = side;
+        self.app.folders.focus(self.app.folders.member(side));
         if expand && let Some(group) = line.group(plan) {
             table.expand(plan, group);
         } else {
@@ -219,7 +222,10 @@ impl Desktop {
     /// One side of one line: the file as its folder would list it, with a tick box before
     /// it and, for a folder with differences inside, the chevron that shows them.
     fn compare_cell(&self, i: usize, s: Side, cx: &Context<Self>) -> Div {
-        let cell = div().h_full().w(px(self.layout.pane(s))).flex_none();
+        let cell = div()
+            .h_full()
+            .w(px(self.layout.pane(self.app.folders.member(s))))
+            .flex_none();
         let Comparison::Ready(plan, table) = &self.app.comparison else {
             return cell;
         };
@@ -228,8 +234,11 @@ impl Desktop {
         };
         let p = self.palette;
         let look = |side: Side| Look {
-            width: self.layout.pane(s),
-            ..Host::look(self, self.app.folders.front(side).id)
+            width: self.layout.pane(self.app.folders.member(s)),
+            ..Host::look(
+                self,
+                self.app.folders.front(self.app.folders.member(side)).id,
+            )
         };
         let entry = |side| match line {
             Line::Root(i) => plan.roots[i].entry(side),
@@ -242,7 +251,7 @@ impl Desktop {
                 return cell;
             };
             let mark = Mark {
-                note: Some("only across the seam".into()),
+                note: Some("only in the other pane".into()),
                 dim: true,
                 ..Default::default()
             };
@@ -252,7 +261,11 @@ impl Desktop {
                     .indent(nested)
                     .lead_kept()
                     .into_div()
-                    .action(("other", i), cx, Action::Focus(s.opposite())),
+                    .action(
+                        ("other", i),
+                        cx,
+                        Action::Focus(self.app.folders.member(s.opposite())),
+                    ),
             ));
         };
         let direct = line.direct(plan).map(|id| &plan.rows[id]);
@@ -261,7 +274,7 @@ impl Desktop {
         let selected = coverage.selected > 0;
         let receiving = direct.is_some_and(|r| r.source == Some(s.opposite()));
         let same = direct.is_none() && group.is_none();
-        let focus = table.cursor == Some(i) && s == self.app.folders.active;
+        let focus = table.cursor == Some(i) && s == self.app.folders.side(self.shown());
         let description = match (direct, group) {
             (Some(change), _) => note(change, s),
             (_, Some(root)) => {
@@ -310,7 +323,7 @@ impl Desktop {
 
     /// Keys while the two folders are being compared.
     pub(super) fn compare_key(&mut self, key: &str, command: bool) {
-        let side = self.app.folders.active;
+        let side = self.app.folders.side(self.shown());
         let Some(table) = self.app.comparison.table_mut() else {
             if key == "escape" {
                 self.apply(Action::CloseCompare);
@@ -321,8 +334,8 @@ impl Desktop {
         let action = match key {
             "escape" => Action::CloseCompare,
             "enter" => Action::Review(side),
-            "left" => Action::Focus(Side::Left),
-            "right" => Action::Focus(Side::Right),
+            "left" => Action::Focus(self.app.folders.member(Side::Left)),
+            "right" => Action::Focus(self.app.folders.member(Side::Right)),
             "a" if command => Action::TickRows {
                 rows: table.totals(side).offered.iter().collect(),
                 source: side,

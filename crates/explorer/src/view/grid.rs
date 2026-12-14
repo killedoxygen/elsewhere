@@ -124,7 +124,7 @@ fn tile(
         .items_center()
         .pt(px(7.))
         .gap(px(4.))
-        .rounded(px(8.))
+        .rounded(px(kit::radius::CONTROL))
         .overflow_hidden();
     tile = if selected {
         tile.bg(if look.active {

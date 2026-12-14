@@ -1,4 +1,5 @@
 //! What the window knows and does. Nothing here draws.
+pub mod catalog;
 mod compare;
 mod completion;
 pub use completion::Suggestions;
@@ -11,6 +12,8 @@ mod preferences;
 mod rows;
 mod sessions;
 mod tabs;
+mod tiles;
+pub use tiles::{Axis, PaneId, Tile};
 mod transfers;
 
 pub use compare::{Comparison, Line, Table};
@@ -57,6 +60,7 @@ pub struct Model {
     events: mpsc::Receiver<Event>,
     pub folders: Folders,
     pub hosts: Vec<hosts::Host>,
+    pub catalog: catalog::Catalog,
     #[cfg(windows)]
     pub distros: Vec<String>,
     #[cfg(windows)]
@@ -123,6 +127,7 @@ impl Model {
             #[cfg(windows)]
             wsl_hosts: vec![],
             hosts: vec![],
+            catalog: Default::default(),
             devices: Devices::Idle,
             host_revision: 0,
             pool: Pool::new(),
@@ -163,15 +168,14 @@ impl Model {
             app.restore_tabs(tabs);
             return Ok(app);
         }
-        app.refresh(Side::Left);
-        let asking = app.folders.front(Side::Right).id;
+        app.refresh(PaneId::FIRST);
+        let asking = app.folders.front(PaneId::SECOND).id;
         if let Some(tab) = app.folders.tab_mut(asking) {
             tab.ask.error = start.error;
         }
-        match start.remote {
-            Some(target) => app.connect(asking, target),
-            // Nothing was asked for: the first thing to do is say where to.
-            None => app.folders.active = Side::Right,
+        app.folders.focus(PaneId::SECOND);
+        if let Some(target) = start.remote {
+            app.connect(asking, target);
         }
         Ok(app)
     }

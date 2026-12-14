@@ -1,44 +1,44 @@
 //! Things that are pressed, ticked or typed into.
 use crate::{
     icons::{Icon, glyph},
-    layout::{col, row},
+    layout::row,
     motion::{hover_fill, switch},
     text::{STRONG, label},
-    theme::{Palette, metric},
+    theme::{Palette, metric, radius},
 };
 use gpui::{prelude::*, *};
 
-/// What floats above the window's content: menus, sheets, toasts and tooltips.
-pub fn surface(p: Palette) -> Div {
-    col()
-        .bg(p.raised)
-        .rounded(px(11.))
-        .border_1()
-        .border_color(p.line_strong)
-        .shadow_lg()
-        .occlude()
+fn control_hover(p: Palette) -> impl IntoElement {
+    hover_fill(Rgba { a: 0.085, ..p.ink }, radius::CONTROL)
 }
 
 /// A quiet button: words that gain a fill under the pointer.
 pub fn button(text: impl Into<SharedString>, p: Palette) -> Div {
     row()
         .flex_none()
-        .h(px(26.))
-        .rounded(px(6.))
+        .h(px(metric::CONTROL))
+        .rounded(px(radius::CONTROL))
         .px(px(9.))
         .justify_center()
         .text_size(px(12.))
         .relative()
-        .child(hover_fill(Rgba { a: 0.085, ..p.ink }, 6.))
+        .child(control_hover(p))
         .child(label(text))
+}
+
+/// Tint the actual surface beneath a secondary action, including on sheets.
+pub fn secondary(text: impl Into<SharedString>, p: Palette) -> Div {
+    button(text, p)
+        .bg(Rgba { a: 0.07, ..p.ink })
+        .font_weight(STRONG)
 }
 
 /// The one button a prompt wants pressed.
 pub fn primary(text: impl Into<SharedString>, p: Palette) -> Div {
     row()
         .flex_none()
-        .h(px(26.))
-        .rounded(px(6.))
+        .h(px(metric::CONTROL))
+        .rounded(px(radius::CONTROL))
         .px(px(10.))
         .justify_center()
         .text_size(px(12.))
@@ -51,7 +51,7 @@ pub fn primary(text: impl Into<SharedString>, p: Palette) -> Div {
                 a: 0.15,
                 ..p.surface
             },
-            6.,
+            radius::CONTROL,
         ))
         .child(label(text))
 }
@@ -67,9 +67,9 @@ pub fn control_face(face: impl IntoElement, p: Palette) -> Div {
         .justify_center()
         .size(px(metric::CONTROL))
         .flex_none()
-        .rounded(px(7.))
+        .rounded(px(radius::CONTROL))
         .relative()
-        .child(hover_fill(p.pill, 7.))
+        .child(control_hover(p))
         .child(face)
 }
 
@@ -80,13 +80,13 @@ pub fn tick(selected: bool, mixed: bool, p: Palette) -> Div {
     let mark = row()
         .size(px(16.))
         .justify_center()
-        .rounded(px(5.))
+        .rounded(px(radius::MARK))
         .border_1();
     row().size(px(16.)).flex_none().child(mark.with_spring(
         "check-fill",
         switch(selected),
         move |mut mark, t| {
-            mark = mark.border_color(crate::mix(p.ink_4, p.ink, t));
+            mark = mark.border_color(crate::mix(p.ink_3, p.ink, t));
             mark.bg(Rgba { a: t, ..p.ink }).when(t > 0., |s| {
                 let mark = if mixed {
                     div().w(px(8.)).h(px(2.)).bg(p.surface)
@@ -107,7 +107,7 @@ pub fn cap(text: impl Into<SharedString>, p: Palette) -> Div {
         .px(px(5.))
         .h(px(18.))
         .min_w(px(18.))
-        .rounded(px(5.))
+        .rounded(px(radius::MARK))
         .bg(p.pill)
         .justify_center()
         .text_color(p.ink_2)
@@ -115,33 +115,36 @@ pub fn cap(text: impl Into<SharedString>, p: Palette) -> Div {
         .child(text.into())
 }
 
-/// The keys of a shortcut, as they are printed on this computer's keyboard: "Ctrl ⇧ N".
+/// A single, actionable key at the end of the connection field.
+pub fn return_key(p: Palette) -> Div {
+    row()
+        .flex_none()
+        .w(px(25.))
+        .h(px(24.))
+        .rounded(px(radius::KEY))
+        .justify_center()
+        .bg(Rgba { a: 0.07, ..p.ink })
+        .hover(move |s| s.bg(Rgba { a: 0.13, ..p.ink }))
+        .text_size(px(14.))
+        .text_color(p.ink_2)
+        .child("↵")
+}
+
+/// Menu shortcuts read as a single quiet label. Only real buttons get a fill.
 pub fn caps(keys: &str, p: Palette) -> Div {
     row()
         .flex_none()
-        .gap(px(4.))
+        .gap(px(6.))
+        .text_color(p.ink_2)
+        .text_size(px(11.5))
         .children(keys.split_whitespace().map(|key| {
-            cap(
-                if cfg!(target_os = "macos") && key == "Ctrl" {
-                    "⌘"
-                } else {
-                    key
-                },
-                p,
-            )
+            let key = if cfg!(target_os = "macos") && key == "Ctrl" {
+                "⌘"
+            } else {
+                key
+            };
+            div().flex_none().child(key.to_owned())
         }))
-}
-
-/// The box a text field sits in.
-pub fn field(p: Palette) -> Div {
-    row()
-        .flex_none()
-        .h(px(34.))
-        .rounded(px(8.))
-        .bg(p.surface)
-        .border_color(p.ink_4)
-        .border_1()
-        .px(px(10.))
 }
 
 /// Make an element answer a click by changing the view that drew it.

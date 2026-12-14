@@ -81,11 +81,29 @@ impl Desktop {
             if self.layout.width >= metric::SIDEBAR_FROM {
                 self.toggle_shelf();
             }
-        } else if command && key == "t" {
+        } else if command && matches!(key, "\\" | "|") && !e.is_held {
+            self.split_pane(
+                active,
+                if m.shift || key == "|" {
+                    Axis::Rows
+                } else {
+                    Axis::Columns
+                },
+            );
+        } else if command && m.shift && key == "m" && !e.is_held && self.app.folders.multiple() {
+            self.app.close_comparison();
+            self.view.zoom = !self.view.zoom;
+        } else if key == "f10" && !m.shift && stage != Stage::Open {
+            self.open_menu(Menu::Panes(active), self.pane_anchor(active));
+        } else if command && key == "t" && !e.is_held {
             self.apply(Action::NewTab(active));
         } else if command && key == "k" {
-            self.apply(Action::NewTab(active.opposite()));
-        } else if command && key == "w" {
+            if let Some(peer) = self.app.folders.other(active) {
+                self.apply(Action::NewTab(peer));
+            } else {
+                self.split_pane(active, Axis::Columns);
+            }
+        } else if command && key == "w" && !e.is_held {
             self.apply(Action::CloseTab(front));
         } else if m.alt && key.len() == 1 && matches!(key.as_bytes()[0], b'1'..=b'9') {
             let n = usize::from(key.as_bytes()[0] - b'1');
@@ -114,7 +132,7 @@ impl Desktop {
         } else if stage == Stage::Opening {
             match key {
                 "escape" => self.apply(Action::CancelConnect(front)),
-                "tab" => self.apply(Action::Focus(active.opposite())),
+                "tab" => self.cycle_pane(m.shift),
                 _ => return,
             }
         } else if stage == Stage::Asking {
@@ -127,7 +145,9 @@ impl Desktop {
                 "tab" if !e.is_held && m.shift => {
                     self.open_menu(Menu::Protocols, self.protocol_anchor())
                 }
-                "tab" if !e.is_held => self.apply(Action::Focus(active.opposite())),
+                "tab" if !e.is_held => self.cycle_pane(m.shift),
+                "h" if command && m.shift && !e.is_held => self.toggle_aliases(front, false),
+                "i" if command && !e.is_held => self.toggle_aliases(front, true),
                 "escape" if typed => self.reset_address(front, ""),
                 // A question that was only just asked can be taken back.
                 "escape" if self.app.folders.count(active) > 1 => {
@@ -154,7 +174,7 @@ impl Desktop {
                 _ => return,
             }
         } else if key == "tab" {
-            self.apply(Action::Focus(active.opposite()));
+            self.cycle_pane(m.shift);
         } else if self.comparing() && command && m.shift && key == "s" {
             self.apply(Action::CloseCompare);
         } else if self.comparing() {
@@ -183,7 +203,7 @@ impl Desktop {
     }
 
     /// Go where the path field says: a path here, `~`, or something under this folder.
-    fn go_to_typed(&mut self, side: Side) {
+    fn go_to_typed(&mut self, side: PaneId) {
         let typed = self.view.path_text.trim().to_owned();
         self.view.path = None;
         if typed.is_empty() {
@@ -227,7 +247,10 @@ impl Desktop {
             "f10" if !m.shift => {
                 self.open_menu(
                     Menu::Workspace(s),
-                    point(px(self.layout.left_of(s) + 32.), px(48.)),
+                    point(
+                        px(self.layout.left_of(s) + 32.),
+                        px(self.layout.top(s) + workspace::RAIL),
+                    ),
                 );
                 return true;
             }
@@ -245,7 +268,10 @@ impl Desktop {
                     } else {
                         32.
                     };
-                self.open_menu(menu, point(px(x), px(52.)));
+                self.open_menu(
+                    menu,
+                    point(px(x), px(self.layout.top(s) + workspace::RAIL + 4.)),
+                );
                 return true;
             }
             "v" if command => Action::Paste(s),
@@ -332,7 +358,10 @@ impl Desktop {
             "down" if command && !e.is_held && focus.is_some() => Action::Open(s, focus.unwrap()),
             "down" if m.alt => {
                 let steps = words::crumbs::trail(&pane.path, &pane.home).len();
-                let at = point(px(self.layout.left_of(s) + 60.), px(workspace::RAIL - 6.));
+                let at = point(
+                    px(self.layout.left_of(s) + 60.),
+                    px(self.layout.top(s) + workspace::RAIL - 6.),
+                );
                 self.open_beside(s, steps.saturating_sub(1), at);
                 return true;
             }
@@ -378,8 +407,8 @@ impl Desktop {
         self.states.get(&id)?.typing()
     }
 
-    /// Select, across the seam, the item with the same name as the one selected here.
-    fn find_twin(&mut self, source: Side) {
+    /// Select, in the other pane, the item with the same name as the one selected here.
+    fn find_twin(&mut self, source: PaneId) {
         let Some(name) = self
             .app
             .pane(source)
@@ -389,31 +418,35 @@ impl Desktop {
         else {
             return;
         };
-        let other = source.opposite();
+        let Some(other) = self.app.folders.other(source) else {
+            return;
+        };
         let pane = self.app.pane_mut(other);
         match pane.find(&name) {
             Some(row) => {
                 pane.select(row, false, false);
                 pane.scroll_to = Some(row);
-                self.app.folders.active = other;
+                self.app.folders.focus(other);
             }
             None => {
                 let message = if pane.search.is_empty() {
-                    "Nothing across the seam has that name."
+                    "Nothing in the other pane has that name."
                 } else {
-                    "Nothing in the filtered list across the seam has that name."
+                    "Nothing in the filtered list in the other pane has that name."
                 };
                 self.app.notice(message)
             }
         }
     }
 
-    /// Show the selected file beside the one with its name across the seam.
+    /// Show the selected file beside the one with its name in the other pane.
     pub(super) fn view_both(&mut self) {
         let source = self.app.folders.active;
         if let Some(files) = self.app.preview_versions(source) {
-            self.view
-                .ask(Dialog::Versions(files, source), String::new());
+            self.view.ask(
+                Dialog::Versions(files, self.app.folders.side(source)),
+                String::new(),
+            );
         }
     }
 }

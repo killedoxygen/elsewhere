@@ -5,7 +5,7 @@ use super::*;
 impl Model {
     /// The two folders in front, when one is here and the other on a host.
     pub fn pair(&self) -> Option<Pair> {
-        let tabs = [Side::Left, Side::Right].map(|side| self.folders.front(side));
+        let tabs = self.folders.pair().map(|side| self.folders.front(side));
         let (here, there) = match tabs {
             [a, b] if a.is_here() && b.host().is_some() => (a, b),
             [a, b] if b.is_here() && a.host().is_some() => (b, a),
@@ -30,7 +30,9 @@ impl Model {
     }
 
     pub(super) fn remember(&mut self) {
-        if [Side::Left, Side::Right]
+        if self
+            .folders
+            .pair()
             .iter()
             .any(|&side| self.pane(side).loading)
         {
@@ -91,7 +93,10 @@ impl Model {
         if !self.folders.is_front(moved) {
             return;
         }
-        let other = self.folders.front(side.opposite());
+        let Some(peer) = self.folders.other(side) else {
+            return;
+        };
+        let other = self.folders.front(peer);
         let tab = self.folders.front(side);
         // The pair is the two folders in front: one here, one on the pair's host.
         let hosts = [tab.host(), other.host()];

@@ -1,48 +1,125 @@
 //! Only settled folder locations survive a restart. No half-typed address,
 //! login prompt, selection or extra transfer destination is serialized.
-use super::{Folders, Location, Model, Node, Place, Request, Side};
+use super::{Folders, Location, Model, Node, PaneId, Place, Request, Tile};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
-#[derive(Default, Serialize, Deserialize, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, PartialEq, Debug)]
 pub(super) struct Tabs {
-    stacks: [Vec<Option<Node>>; 2],
-    front: [usize; 2],
-    right: bool,
+    tree: Tile,
+    stacks: BTreeMap<usize, SavedStack>,
+    active: PaneId,
+    previous: Option<PaneId>,
 }
 
-impl Tabs {
-    fn capture(folders: &Folders) -> Self {
-        let mut tabs = Self {
-            right: folders.active == Side::Right,
-            ..Default::default()
-        };
-        for side in [Side::Left, Side::Right] {
-            let at = side as usize;
-            for tab in folders.stack(side) {
-                if folders.is_front(tab.id) {
-                    tabs.front[at] = tabs.stacks[at].len()
-                }
-                tabs.stacks[at].push(tab.node());
-            }
+#[derive(Serialize, Deserialize, PartialEq, Debug)]
+struct SavedStack {
+    locations: Vec<Option<Node>>,
+    front: usize,
+}
+
+impl Default for Tabs {
+    fn default() -> Self {
+        Self {
+            tree: Tile::Pane(PaneId::FIRST),
+            stacks: BTreeMap::from([(
+                0,
+                SavedStack {
+                    locations: vec![],
+                    front: 0,
+                },
+            )]),
+            active: PaneId::FIRST,
+            previous: None,
         }
-        tabs
+    }
+}
+impl Tabs {
+    /// Import the two columns from the original opt-in session file once.
+    /// No connection is attempted until the resulting tree passes validation.
+    pub(super) fn read(path: &std::path::Path) -> anyhow::Result<Option<Self>> {
+        let Some(value) = super::store::read::<Option<serde_json::Value>>(path)? else {
+            return Ok(None);
+        };
+        if !value.get("stacks").is_some_and(serde_json::Value::is_array) {
+            return Ok(Some(serde_json::from_value(value)?));
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Columns {
+            stacks: [Vec<Option<Node>>; 2],
+            front: [usize; 2],
+            right: bool,
+        }
+        let Columns {
+            stacks,
+            front,
+            right,
+        } = serde_json::from_value(value)?;
+        let mut tree = Tile::Pane(PaneId::FIRST);
+        tree.split(PaneId::FIRST, PaneId::SECOND, super::Axis::Columns);
+        Ok(Some(Self {
+            tree,
+            stacks: stacks
+                .into_iter()
+                .zip(front)
+                .enumerate()
+                .map(|(i, (locations, front))| (i, SavedStack { locations, front }))
+                .collect(),
+            active: PaneId(usize::from(right)),
+            previous: Some(PaneId(usize::from(!right))),
+        }))
+    }
+
+    fn capture(folders: &Folders) -> Self {
+        let stacks = folders
+            .panes()
+            .into_iter()
+            .map(|pane| {
+                let front = folders
+                    .stack(pane)
+                    .position(|t| folders.is_front(t.id))
+                    .unwrap_or_default();
+                let locations = folders.stack(pane).map(|t| t.node()).collect();
+                (pane.0, SavedStack { locations, front })
+            })
+            .collect();
+        Self {
+            tree: folders.tree.clone(),
+            stacks,
+            active: folders.active,
+            previous: folders.previous,
+        }
     }
 
     fn install(self, folders: &mut Folders) -> Vec<(u64, Node)> {
         let mut open = Vec::new();
-        for (side, stack) in [Side::Left, Side::Right].into_iter().zip(self.stacks) {
-            let mut front = folders.front(side).id;
-            for (position, node) in stack.into_iter().enumerate() {
-                let id = if position == 0 {
-                    front
-                } else {
-                    folders.open(side, Place::Asking)
-                };
-                if position == self.front[side as usize] {
-                    front = id
+        let panes = self.tree.panes();
+        if panes.len() != self.stacks.len()
+            || !panes.contains(&self.active)
+            || panes.iter().collect::<std::collections::HashSet<_>>().len() != panes.len()
+            || panes.iter().any(|id| {
+                id.0 > usize::MAX / 2
+                    || self.stacks.get(&id.0).is_none_or(|s| {
+                        (s.locations.is_empty() && panes.len() > 1)
+                            || s.front >= s.locations.len().max(1)
+                    })
+            })
+        {
+            return folders
+                .iter()
+                .filter_map(|tab| Some((tab.id, tab.node()?)))
+                .collect();
+        }
+        folders.restore_layout(self.tree);
+        for (pane, stack) in self.stacks {
+            let mut selected = None;
+            for (position, node) in stack.locations.into_iter().enumerate() {
+                let id = folders.open(PaneId(pane), Place::Asking);
+                if position == stack.front {
+                    selected = Some(id)
                 }
                 let tab = folders.tab_mut(id).unwrap();
-                tab.place = Place::Asking;
                 match &node {
                     Some(Node::Local(path)) if path.is_absolute() => {
                         tab.place = Place::Here;
@@ -56,9 +133,15 @@ impl Tabs {
                     open.push((id, node))
                 }
             }
-            folders.bring(front);
+            if let Some(id) = selected {
+                folders.bring(id)
+            }
         }
-        folders.active = if self.right { Side::Right } else { Side::Left };
+        folders.active = self.active;
+        folders.previous = self
+            .previous
+            .filter(|p| *p != self.active && panes.contains(p))
+            .or_else(|| panes.into_iter().find(|p| *p != self.active));
         open
     }
 }
@@ -123,9 +206,9 @@ mod tests {
         let here = Location::Local(std::env::temp_dir());
         let new = || Folders::new(here.clone(), here.clone());
         let mut before = new();
-        let other = before.open(Side::Right, Place::Host("studio".into()));
+        let other = before.open(PaneId::SECOND, Place::Host("studio".into()));
         before.tab_mut(other).unwrap().folder.path = Location::Remote("/photos".into());
-        let next = before.open(Side::Left, Place::Here);
+        let next = before.open(PaneId::FIRST, Place::Here);
         before.bring(1);
         before.tab_mut(next).unwrap().ticked = true;
         before.tab_mut(2).unwrap().ask.address = "private draft".into();
@@ -135,16 +218,59 @@ mod tests {
         let requests = serde_json::from_str::<Tabs>(&bytes)
             .unwrap()
             .install(&mut after);
-        assert_eq!(after.active, Side::Left);
-        assert_eq!(after.front(Side::Left).id, 1);
+        assert_eq!(after.active, PaneId::FIRST);
+        assert_eq!(after.front(PaneId::FIRST).id, 1);
         assert!(after.iter().all(|tab| !tab.ticked));
         assert_eq!(requests.len(), 3);
         assert_eq!(
             requests.last(),
             Some(&(
-                after.front(Side::Right).id,
+                after.front(PaneId::SECOND).id,
                 Node::Remote("studio".into(), "/photos".into())
             ))
         );
+    }
+
+    #[test]
+    fn importing_a_saved_pair_keeps_both_tab_stacks_and_focus() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("tabs.json");
+        let here = Location::Local(dir.path().into());
+        let mut f = Folders::new(here.clone(), here.clone());
+        let first = f.front(PaneId::FIRST).node().unwrap();
+        let old = serde_json::json!({"stacks":[[first,null],[null]],"front":[1,0],"right":true});
+        super::super::store::write(&file, &old).unwrap();
+        let opens = Tabs::read(&file).unwrap().unwrap().install(&mut f);
+        assert_eq!(opens, [(1, first)]);
+        assert_eq!(f.active, PaneId::SECOND);
+        assert_eq!(f.front(PaneId::FIRST).id, 2);
+        let saved = Tabs::capture(&f);
+        super::super::store::write(&file, &saved).unwrap();
+        assert_eq!(Tabs::read(&file).unwrap().unwrap(), saved);
+    }
+
+    #[test]
+    fn nested_splits_and_closed_workspaces_round_trip() {
+        let here = Location::Local(std::env::temp_dir());
+        let new = || Folders::new(here.clone(), here.clone());
+        let mut before = new();
+        let bottom = before.split(PaneId::SECOND, super::super::Axis::Rows);
+        before.tree.rotate(PaneId::FIRST);
+        before.open(bottom, Place::Here);
+        before.focus(PaneId::FIRST);
+        for empty in [false, true] {
+            if empty {
+                while !before.empty() {
+                    before.close(before.front(before.active).id);
+                }
+            }
+            let mut after = new();
+            let state = Tabs::capture(&before);
+            let bytes = serde_json::to_string(&state).unwrap();
+            serde_json::from_str::<Tabs>(&bytes)
+                .unwrap()
+                .install(&mut after);
+            assert_eq!(Tabs::capture(&after), state);
+        }
     }
 }

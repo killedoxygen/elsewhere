@@ -72,6 +72,7 @@ impl Model {
                         self.hosts = list;
                         #[cfg(windows)]
                         self.hosts.extend(self.wsl_hosts.iter().cloned());
+                        self.catalog.rebuild(&self.hosts);
                     }
                 }
                 Event::Tailnet(devices) => self.devices = devices,
@@ -79,7 +80,7 @@ impl Model {
                     let active = self.folders.active;
                     self.opened(host, id, result);
                     if self.restoring.remove(&id) {
-                        self.folders.active = active;
+                        self.folders.focus(active);
                     }
                 }
                 Event::Lost(host, session) => self.lost(host, session),

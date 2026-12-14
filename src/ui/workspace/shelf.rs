@@ -88,12 +88,14 @@ impl Desktop {
         if let Some(id) = showing {
             return self.apply(Action::Bring(id));
         }
-        let side = [self.app.folders.active, self.app.folders.active.opposite()]
-            .into_iter()
+        let side = self
+            .app
+            .folders
+            .preferred()
             .find(|&side| self.app.folders.front(side).is_here());
         match (side, to) {
             (Some(side), to) => {
-                self.app.folders.active = side;
+                self.app.folders.focus(side);
                 self.apply(Action::Navigate(side, to))
             }
             (None, Location::Local(path)) => {
@@ -109,10 +111,13 @@ impl Desktop {
         if let Some(id) = showing {
             return self.apply(Action::Bring(id));
         }
-        let side = [Side::Right, Side::Left]
+        let side = self
+            .app
+            .folders
+            .panes()
             .into_iter()
             .find(|&side| !self.app.folders.front(side).is_here())
-            .unwrap_or(Side::Right);
+            .unwrap_or(self.shown());
         self.apply(Action::OpenIn(
             side,
             Request {
@@ -125,7 +130,12 @@ impl Desktop {
     fn places(&self, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.palette;
         let app = &self.app;
-        let fronts = [Side::Left, Side::Right].map(|side| app.folders.front(side));
+        let fronts = app
+            .folders
+            .panes()
+            .into_iter()
+            .map(|side| app.folders.front(side))
+            .collect::<Vec<_>>();
         let in_front = |at: &Location| {
             fronts
                 .iter()
@@ -187,7 +197,13 @@ impl Desktop {
                 .filter_map(|tab| words::jobs::arriving(&app.jobs, &tab.node()?))
                 .reduce(f32::max);
             let mut item = entry(
-                Icon::Host,
+                if app.catalog.entry(&host).is_some_and(|e| e.tailnet)
+                    || crate::model::catalog::tailnet_name(&host).is_some()
+                {
+                    Icon::Devices
+                } else {
+                    Icon::Host
+                },
                 words::paths::host_label(&app.book, &host),
                 front,
                 p,

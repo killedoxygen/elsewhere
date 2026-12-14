@@ -14,7 +14,7 @@ use crate::{
     layout::row,
     progress::progress_fill,
     text::{STRONG, caption, detail, label},
-    theme::{Palette, metric},
+    theme::{Palette, metric, radius},
 };
 use gpui::{prelude::*, *};
 
@@ -291,6 +291,12 @@ impl Line {
         self
     }
 
+    /// On a raised surface the normal pane hover would darken the row.
+    pub fn raised(mut self) -> Self {
+        self.hover = self.p.raised_hover;
+        self
+    }
+
     /// The line is on the shelf, whose ground is darker: the pointer shows in its tone.
     pub fn aside(mut self) -> Self {
         self.hover = self.p.hover_side;
@@ -324,7 +330,7 @@ impl Line {
             .pl(px(if bare { GAP } else { EDGE }))
             .pr(px(GAP))
             .gap(px(GAP))
-            .rounded(px(6.));
+            .rounded(px(radius::CONTROL));
         let hover = self.hover;
         line = match self.ground {
             Ground::Plain => line.hover(move |style| style.bg(hover)),
@@ -339,7 +345,7 @@ impl Line {
                 ..p.selected
             })),
             Ground::Marked => line.bg(p.hover),
-            Ground::Current => line.bg(p.pill),
+            Ground::Current => line.bg(p.raised_hover),
         };
         if let Some((id, share, reduce_motion)) = self.fill {
             line = line.child(progress_fill(id, share, p.selected, reduce_motion));
@@ -425,15 +431,14 @@ fn narrow(element: Option<impl IntoElement>) -> AnyElement {
 pub fn name_field(frame: Div, field: AnyView, p: Palette) -> impl IntoElement {
     frame
         .h(px(ANSWER))
-        .px(px(5.))
-        .rounded(px(5.))
-        .border_1()
-        .bg(p.surface)
+        .px(px(7.))
+        .rounded(px(radius::INLINE))
+        .bg(p.field)
         .child(field)
         .with_animation(
             "name-field",
             crate::motion::entrance(120),
-            move |frame, t| frame.border_color(crate::mix(p.ink_4, p.accent, t)),
+            move |frame, t| crate::ring(frame, crate::mix(p.ink_4, p.focus, t)),
         )
 }
 

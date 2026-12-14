@@ -40,18 +40,26 @@ impl Comparison {
 
 impl Model {
     pub fn compare(&mut self) {
+        if !self.folders.multiple() {
+            return;
+        }
         self.close_comparison();
-        let (Some(left), Some(right)) = (self.node(Side::Left), self.node(Side::Right)) else {
+        let (Some(left), Some(right)) = (
+            self.node(self.folders.member(Side::Left)),
+            self.node(self.folders.member(Side::Right)),
+        ) else {
             return;
         };
-        if !self.listing(Side::Left) || !self.listing(Side::Right) {
+        if !self.listing(self.folders.member(Side::Left))
+            || !self.listing(self.folders.member(Side::Right))
+        {
             return;
         }
         let token = fastrand::u64(..);
         let sessions = self.pool.clone();
         let visible = Visibility {
-            left: self.pane(Side::Left).show_hidden,
-            right: self.pane(Side::Right).show_hidden,
+            left: self.pane(self.folders.member(Side::Left)).show_hidden,
+            right: self.pane(self.folders.member(Side::Right)).show_hidden,
         };
         let send = self.send.clone();
         let work = self.runtime.spawn(async move {
@@ -90,10 +98,10 @@ impl Model {
         let Comparison::Ready(mut plan, mut table) = std::mem::take(&mut self.comparison) else {
             return;
         };
-        if self.node(Side::Left).as_ref() != Some(&plan.left)
-            || self.node(Side::Right).as_ref() != Some(&plan.right)
-            || !self.listing(Side::Left)
-            || !self.listing(Side::Right)
+        if self.node(self.folders.member(Side::Left)).as_ref() != Some(&plan.left)
+            || self.node(self.folders.member(Side::Right)).as_ref() != Some(&plan.right)
+            || !self.listing(self.folders.member(Side::Left))
+            || !self.listing(self.folders.member(Side::Right))
         {
             self.notice("The folders changed. Compare them again.");
             return;

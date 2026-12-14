@@ -2,11 +2,11 @@
 //! [`Desktop::apply`] changes the model on their behalf.
 use super::{
     Desktop,
-    state::{Dialog, Focus},
+    state::{Dialog, Focus, Menu},
 };
+use crate::model::PaneId;
 use crate::model::{Answer, Batch, Place, Stage, Status, TabId};
 use engine::{
-    Side,
     address::Request,
     book::Pair,
     compare::Scope,
@@ -24,32 +24,32 @@ use std::path::PathBuf;
 #[derive(Clone)]
 pub enum Action {
     /// Give this pane keyboard focus.
-    Focus(Side),
-    Navigate(Side, Location),
+    Focus(PaneId),
+    Navigate(PaneId, Location),
     /// Go somewhere and select a name there once it is listed.
-    Reveal(Side, Location, String),
-    History(Side, Nav),
-    Refresh(Side),
-    Open(Side, usize),
-    SelectAll(Side),
-    Deselect(Side),
-    Sort(Side, Column),
-    Descending(Side, bool),
-    Filter(Side, String),
-    Layout(Side, Mode),
-    FoldersFirst(Side, bool),
-    ToggleHidden(Side),
+    Reveal(PaneId, Location, String),
+    History(PaneId, Nav),
+    Refresh(PaneId),
+    Open(PaneId, usize),
+    SelectAll(PaneId),
+    Deselect(PaneId),
+    Sort(PaneId, Column),
+    Descending(PaneId, bool),
+    Filter(PaneId, String),
+    Layout(PaneId, Mode),
+    FoldersFirst(PaneId, bool),
+    ToggleHidden(PaneId),
     /// Make one change in a folder.
     Edit(Node, Edit),
     /// Send the selection of this side across the seam.
-    Send(Side),
+    Send(PaneId),
     /// Copy these into a folder under their own names.
     SendTo(Vec<(Node, explorer::Kind)>, Node),
     Drop(Vec<PathBuf>, Node),
-    Duplicate(Side),
-    Copy(Side, bool),
-    Cut(Side),
-    Paste(Side),
+    Duplicate(PaneId),
+    Copy(PaneId, bool),
+    Cut(PaneId),
+    Paste(PaneId),
     Cancel(usize),
     Pause(usize),
     Retry(usize, bool),
@@ -60,11 +60,11 @@ pub enum Action {
     Visit(usize),
     ClearFinished,
     /// A new tab on this side, asking where to.
-    NewTab(Side),
+    NewTab(PaneId),
     /// A folder on this computer in a tab of its own.
-    OpenHere(Side, PathBuf),
+    OpenHere(PaneId, PathBuf),
     /// A place, in the asking tab in front or a new one.
-    OpenIn(Side, Request),
+    OpenIn(PaneId, Request),
     /// The same folder again, in a tab behind.
     Again(TabId),
     Bring(TabId),
@@ -82,7 +82,7 @@ pub enum Action {
     Pin(String),
     Forget(Pair),
     ToggleLink,
-    Preview(Side, usize),
+    Preview(PaneId, usize),
     EditFile(Node),
     StopEdit(u64),
     SetEditor(String),
@@ -92,10 +92,10 @@ pub enum Action {
     /// Tick or clear rows of the comparison, as seen from one side.
     TickRows {
         rows: Vec<usize>,
-        source: Side,
+        source: engine::Side,
         on: bool,
     },
-    Review(Side),
+    Review(engine::Side),
     Sync(Scope),
     ClearHistory,
     TogglePrivacy,
@@ -143,9 +143,9 @@ impl Desktop {
     fn perform(&mut self, action: Action) {
         let app = &mut self.app;
         match action {
-            Action::Focus(side) => app.folders.active = side,
+            Action::Focus(side) => app.folders.focus(side),
             Action::Navigate(side, to) => {
-                app.folders.active = side;
+                app.folders.focus(side);
                 app.navigate(side, Nav::Go, to)
             }
             Action::Reveal(side, to, name) => {
@@ -161,7 +161,7 @@ impl Desktop {
                 }
             }
             Action::History(side, nav) => {
-                app.folders.active = side;
+                app.folders.focus(side);
                 app.history(side, nav)
             }
             Action::Refresh(side) => app.refresh(side),
@@ -176,7 +176,7 @@ impl Desktop {
                 pane.scroll_to = Some(0);
             }
             Action::Layout(side, mode) => {
-                app.folders.active = side;
+                app.folders.focus(side);
                 app.pane_mut(side).set_mode(mode)
             }
             Action::FoldersFirst(side, on) => app.pane_mut(side).set_folders_first(on),
@@ -188,11 +188,17 @@ impl Desktop {
             }
             Action::Edit(folder, edit) => app.edit(folder, edit),
             Action::Send(side) => {
-                if app.listing(side.opposite()) {
+                if app.folders.pane_count() > 2 {
+                    let source = app.folders.front(side).id;
+                    self.open_menu(Menu::Destination(source), self.pane_anchor(side));
+                    return;
+                }
+                let peer = app.folders.ensure_other(side);
+                if app.listing(peer) {
                     app.send(side);
                 } else {
                     // Nowhere to send to yet: the other side is asked where.
-                    app.folders.active = side.opposite();
+                    app.folders.focus(peer);
                     self.view.focus_address = Focus::TakeAndSelect;
                 }
             }
@@ -262,7 +268,12 @@ impl Desktop {
                 app.folders.bring(id);
             }
             Action::Bring(id) => {
-                if !app.folders.is_front(id) {
+                if !app.folders.is_front(id)
+                    || app
+                        .folders
+                        .side_of(id)
+                        .is_some_and(|p| !app.folders.pair().contains(&p))
+                {
                     app.close_comparison();
                     self.close_fields();
                 }
@@ -317,7 +328,9 @@ impl Desktop {
             Action::OpenPair(pair, link) => {
                 app.close_comparison();
                 // A pair opens with its host on the right and its folder here on the left.
-                app.open_in(Side::Right, pair.route(link));
+                let pane = app.folders.active;
+                app.folders.ensure_other(pane);
+                app.open_in(app.folders.pair()[1], pair.route(link));
             }
             Action::Pin(name) => app.pin(name),
             Action::Forget(pair) => app.forget(pair),
@@ -339,7 +352,8 @@ impl Desktop {
             }
             Action::ToggleLink => app.toggle_link(),
             Action::Compare => {
-                if app.listing(Side::Left) && app.listing(Side::Right) {
+                if app.folders.multiple() && app.folders.pair().into_iter().all(|p| app.listing(p))
+                {
                     self.close_fields();
                     self.app.compare()
                 } else {
@@ -417,12 +431,15 @@ impl Desktop {
         self.close_fields();
         self.states.remove(&id);
         self.app.close_tab(id);
+        if self.app.folders.empty() {
+            self.view.focus_address = Focus::Take;
+        }
     }
 
     /// A tab's filter, path field or row being named belongs to the folder it was opened
     /// on. When another folder comes forward they close.
     pub(super) fn close_fields(&mut self) {
-        for side in [Side::Left, Side::Right] {
+        for side in self.app.folders.panes() {
             if self.view.filter == Some(side) {
                 self.clear_filter(side);
             }
@@ -453,18 +470,26 @@ impl Desktop {
         }
         match folder {
             Node::Local(path) => {
-                let side = [Side::Left, Side::Right]
+                let side = self
+                    .app
+                    .folders
+                    .panes()
                     .into_iter()
-                    .find(|&side| self.app.folders.front(side).is_here())
-                    .unwrap_or(Side::Left);
-                self.app.folders.active = side;
+                    .find(|&side| self.app.folders.front(side).is_here());
+                let Some(side) = side else {
+                    return self.apply(Action::OpenHere(self.shown(), path));
+                };
+                self.app.folders.focus(side);
                 self.apply(Action::Reveal(side, Location::Local(path), name));
             }
             Node::Remote(host, path) => {
-                let side = [Side::Right, Side::Left]
+                let side = self
+                    .app
+                    .folders
+                    .panes()
                     .into_iter()
                     .find(|&side| self.app.folders.front(side).host().is_some())
-                    .unwrap_or(Side::Right);
+                    .unwrap_or(self.shown());
                 self.apply(Action::OpenIn(
                     side,
                     Request {

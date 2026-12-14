@@ -101,15 +101,7 @@ pub(super) fn draggable<H: Host>(
 /// A subfolder must stand out from both the surrounding pane and its
 /// selected files. An inset stroke keeps the icon and text exactly in place.
 pub(super) fn subfolder(p: Palette) -> impl Fn(StyleRefinement) -> StyleRefinement + Copy {
-    let edge = kit::mix(p.surface, p.accent, 0.68);
-    let fill = kit::mix(p.surface, p.accent_fill, 0.19);
-    move |style| {
-        style.bg(fill).shadow(vec![
-            BoxShadow::new(px(0.), px(0.), edge.into())
-                .spread_radius(px(1.))
-                .inset(),
-        ])
-    }
+    move |style| kit::ring(style.bg(p.selected), p.accent)
 }
 
 /// All drop zones use the same dispatch, including empty folders and tabs.
@@ -188,13 +180,12 @@ impl Render for Preview {
             12.
         };
         let p = self.palette;
-        let body = surface(p)
+        let body = surface(p, kit::Layer::Drag)
             .flex_row()
             .items_center()
             .gap(px(5.))
             .w(px(self.width))
             .h(px(30.))
-            .rounded(px(8.))
             .font_family("Inter")
             .font_weight(PLAIN)
             .text_color(p.ink)

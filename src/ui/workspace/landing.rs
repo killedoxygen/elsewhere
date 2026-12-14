@@ -53,7 +53,7 @@ fn progress(job: &Job) -> Option<Mark> {
 impl Desktop {
     pub(in crate::ui) fn land(&mut self) {
         self.landing.clear();
-        for side in [Side::Left, Side::Right] {
+        for side in self.app.folders.panes() {
             let tab = self.app.folders.front(side);
             if !self.visible(side) || self.comparing() || self.searching(tab.id) {
                 continue;

@@ -77,7 +77,7 @@ sleep 1
 xdotool type --delay 25 'demo@stu'
 sleep 0.3
 [[ ! -e "$root/queried" ]]
-xdotool mousemove --window "$win" 719 268 click 1
+xdotool mousemove --window "$win" 719 234 click 1
 for _ in {1..50}; do
     [[ -f "$root/queried" ]] && break
     sleep 0.1
@@ -91,7 +91,7 @@ for _ in {1..50}; do
 done
 [[ -s "$root/peer-request" ]]
 sleep 0.5
-xdotool mousemove --window "$win" 700 233 click 1
+xdotool mousemove --window "$win" 700 199 click 1
 for _ in {1..50}; do
     [[ $(wc -l < "$root/peer-request") -eq 2 ]] && break
     sleep 0.1

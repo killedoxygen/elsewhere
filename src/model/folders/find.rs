@@ -1,7 +1,8 @@
 //! Looking below a folder for names that match.
+use crate::model::PaneId;
 use crate::model::{Event, Model};
 use anyhow::Result;
-use engine::{Side, search, transfer::Node};
+use engine::{search, transfer::Node};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering::Relaxed},
@@ -25,7 +26,7 @@ impl Drop for Search {
 }
 
 impl Model {
-    pub fn find(&mut self, side: Side, pattern: glob::Pattern) {
+    pub fn find(&mut self, side: PaneId, pattern: glob::Pattern) {
         let Some(root) = self.node(side) else { return };
         let path = root.clone();
         let pool = self.pool.clone();

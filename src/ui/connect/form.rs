@@ -233,15 +233,14 @@ impl ServerForm {
             body = body.child(
                 row()
                     .gap(px(8.))
-                    .h(px(34.))
+                    .h(px(metric::FIELD))
                     .flex_none()
                     .child(label(title).w(px(96.)).text_color(p.ink_2))
                     .child(
                         field(p)
                             .flex_1()
-                            .border_color(p.line_strong)
                             .track_focus(&focus)
-                            .focus(move |s| s.border_color(p.accent))
+                            .focus(move |s| kit::ring(s, p.focus))
                             .child(field_input.clone()),
                     ),
             );

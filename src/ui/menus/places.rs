@@ -4,7 +4,7 @@ use super::*;
 
 impl Desktop {
     /// Resolve the full trail only on demand. Put the nearest parent first.
-    pub(super) fn ancestors_menu(&self, m: &mut MenuList, side: Side) {
+    pub(super) fn ancestors_menu(&self, m: &mut MenuList, side: PaneId) {
         let pane = self.app.pane(side);
         if !pane.back.is_empty() {
             m.action(
@@ -41,10 +41,10 @@ impl Desktop {
         }
     }
 
-    pub(super) fn tabs_menu(&self, m: &mut MenuList, side: Side) {
+    pub(super) fn tabs_menu(&self, m: &mut MenuList, side: PaneId) {
         let folders = &self.app.folders;
         let front = folders.front(side).id;
-        for pane in [side, side.opposite()] {
+        for pane in folders.panes() {
             if pane != side && !self.layout.compact {
                 continue;
             }
@@ -73,7 +73,7 @@ impl Desktop {
     }
 
     /// Open the menu of the folders beside one part of a path, reading them if need be.
-    pub(in crate::ui) fn open_beside(&mut self, side: Side, step: usize, at: Point<Pixels>) {
+    pub(in crate::ui) fn open_beside(&mut self, side: PaneId, step: usize, at: Point<Pixels>) {
         self.open_menu(Menu::Beside(side, step), at);
         let pane = self.app.pane(side);
         let steps = words::crumbs::trail(&pane.path, &pane.home);
@@ -82,7 +82,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn beside_menu(&self, m: &mut MenuList, side: Side, step: usize) {
+    pub(super) fn beside_menu(&self, m: &mut MenuList, side: PaneId, step: usize) {
         let pane = self.app.pane(side);
         let steps = words::crumbs::trail(&pane.path, &pane.home);
         let Some(crumb) = steps.get(step) else { return };
@@ -131,7 +131,10 @@ impl Desktop {
                     .iter()
                     .find(|h| &h.alias == host)
                     .map(|h| h.detail())
-                    .filter(|d| d != host)
+                    .filter(|d| !d.is_empty() && d != host)
+                    .or_else(|| {
+                        (words::paths::host_label(&app.book, host) != *host).then(|| host.clone())
+                    })
                     .unwrap_or_default();
                 let session = app.pool.get(host);
                 let under = match (&address, session) {
@@ -149,8 +152,41 @@ impl Desktop {
                 d.apply(Action::Tick(id))
             });
         }
+        if app.folders.count(side) > 1 {
+            for (label, axis) in [
+                ("Move to new pane on right", Axis::Columns),
+                ("Move to new pane below", Axis::Rows),
+            ] {
+                m.run(Icon::GoTo, label, "", move |d| {
+                    d.prepare_split();
+                    d.app.folders.split_off(id, axis);
+                });
+            }
+        }
         if tab.place != Place::Asking {
-            m.action(Icon::GoTo, "Move across the seam", "", Action::Cross(id));
+            if app.folders.multiple() {
+                if app.folders.pane_count() == 2 {
+                    m.action(
+                        Icon::GoTo,
+                        if app.folders.count(side) == 1 {
+                            "Swap panes"
+                        } else {
+                            "Move to other pane"
+                        },
+                        "",
+                        Action::Cross(id),
+                    );
+                } else {
+                    for other in app.folders.panes().into_iter().filter(|&p| p != side) {
+                        let name = self.tab_name(app.folders.front(other));
+                        m.run(Icon::GoTo, format!("Move to {name}"), "", move |d| {
+                            d.close_fields();
+                            d.app.close_comparison();
+                            d.app.folders.move_to(id, other);
+                        });
+                    }
+                }
+            }
             m.action(Icon::Copy, "Open again behind", "", Action::Again(id));
         }
         match &tab.place {
@@ -212,6 +248,9 @@ impl Desktop {
             Place::Asking => (),
         }
         m.gap();
+        m.run(Icon::Sidebar, "Pane layout…", "", move |d| {
+            d.open_menu(Menu::Panes(side), d.pane_anchor(side))
+        });
         m.action(Icon::Close, "Close", "Ctrl W", Action::CloseTab(id));
         if app.folders.count(side) > 1 {
             m.action(Icon::Close, "Close the others", "", Action::CloseOthers(id));
@@ -221,7 +260,7 @@ impl Desktop {
     /// Both folders: what they have to do with each other.
     pub(super) fn pair_menu(&self, m: &mut MenuList) {
         let app = &self.app;
-        let name = |side: Side| {
+        let name = |side: PaneId| {
             let tab = app.folders.front(side);
             match tab.host() {
                 // A host's own home is just the host.
@@ -236,7 +275,11 @@ impl Desktop {
                 None => tab.folder.path.leaf(),
             }
         };
-        m.heading(format!("{} and {}", name(Side::Left), name(Side::Right)));
+        m.heading(format!(
+            "{} and {}",
+            name(app.folders.pair()[0]),
+            name(app.folders.pair()[1])
+        ));
         if self.comparing() {
             m.action(Icon::Close, "Stop comparing", "Esc", Action::CloseCompare)
         } else {

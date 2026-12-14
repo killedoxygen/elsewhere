@@ -1,13 +1,11 @@
 //! Allocate real, measured slots before building the rail. The active tab is
 //! bounded even in an empty, very wide window. At the other extreme the field
 //! yields its preferred width before it can cover a window control.
-use super::{SHOULDER, TUCK};
 use kit::metric;
 
 pub(super) const MORE: f32 = metric::CONTROL + 2.;
 const BETWEEN: f32 = 2.;
 const END: f32 = 6.;
-const TUCK_PAD: f32 = 4.;
 const FIELD: f32 = 360.;
 const FIELD_PREFERRED: f32 = 200.;
 const TAB_PREFERRED: f32 = 140.;
@@ -17,7 +15,7 @@ pub(super) struct Measured {
     pub spare: Vec<f32>,
     pub before: Vec<f32>,
     pub after: Vec<f32>,
-    /// Intrinsic width of the face without the curved shoulder.
+    /// Width of the location label and controls.
     pub face: f32,
     pub editing: bool,
 }
@@ -26,7 +24,6 @@ pub(super) struct Measured {
 pub(super) struct Slot {
     pub x: f32,
     pub width: f32,
-    pub tucked: bool,
 }
 
 #[derive(Debug)]
@@ -46,11 +43,6 @@ impl Plan {
     }
 }
 
-// The first neighbour on the right shares part of the curved shoulder.
-fn offset(tucked: bool) -> f32 {
-    if tucked { TUCK_PAD - TUCK } else { BETWEEN }
-}
-
 pub(super) fn plan(m: &Measured) -> Plan {
     let desired = if m.editing { FIELD } else { m.face };
     let minimum = if m.editing {
@@ -62,13 +54,11 @@ pub(super) fn plan(m: &Measured) -> Plan {
     let mut last = m.after.len();
     let mut spare = 0;
     let mut available = m.room
-        - SHOULDER
         - END
-        - m.before.iter().map(|w| w + BETWEEN).sum::<f32>()
-        - m.after
+        - m.before
             .iter()
-            .enumerate()
-            .map(|(i, w)| w + offset(i == 0))
+            .chain(&m.after)
+            .map(|w| w + BETWEEN)
             .sum::<f32>();
     // Account for overflow once. Each tab is visited at most twice even with
     // hundreds open. Hide the furthest neighbour first, on either side.
@@ -81,7 +71,7 @@ pub(super) fn plan(m: &Measured) -> Plan {
             first += 1;
         } else {
             last -= 1;
-            available += m.after[last] + offset(last == 0);
+            available += m.after[last] + BETWEEN;
         }
     }
     // Dropping the new-tab shortcut buys room for the label. Only drop
@@ -100,34 +90,14 @@ pub(super) fn plan(m: &Measured) -> Plan {
     }
     let front_width = desired.min(available.max(0.));
     let mut x = 0.;
-    let before = m.before[first..]
-        .iter()
-        .map(|&width| {
-            let slot = Slot {
-                x,
-                width,
-                tucked: false,
-            };
-            x += width + BETWEEN;
-            slot
-        })
-        .collect();
-    let front_x = x;
-    x += front_width + SHOULDER;
-    let after = m.after[..last]
-        .iter()
-        .enumerate()
-        .map(|(i, &width)| {
-            let tucked = i == 0;
-            let slot = Slot {
-                x: x + if tucked { -TUCK } else { BETWEEN },
-                width: width + if tucked { TUCK_PAD } else { 0. },
-                tucked,
-            };
-            x = slot.x + slot.width;
-            slot
-        })
-        .collect();
+    let mut place = |&width: &f32| {
+        let slot = Slot { x, width };
+        x += width + BETWEEN;
+        slot
+    };
+    let before = m.before[first..].iter().map(&mut place).collect();
+    let front_x = place(&front_width).x;
+    let after = m.after[..last].iter().map(place).collect();
     Plan {
         dropped: (first, m.after.len() - last),
         before,
@@ -135,7 +105,7 @@ pub(super) fn plan(m: &Measured) -> Plan {
         front_x,
         front_width,
         spared: spare,
-        width: x + END,
+        width: x - BETWEEN + END,
     }
 }
 
@@ -178,13 +148,13 @@ mod tests {
                     assert!(p.dropped.0.abs_diff(p.dropped.1) <= 1);
                     let mut edge = 0.;
                     for s in &p.before {
-                        assert!(s.x >= edge && !s.tucked);
+                        assert!(s.x >= edge);
                         edge = s.x + s.width;
                     }
                     assert!(p.front_x >= edge);
-                    edge = p.front_x + p.front_width + SHOULDER;
+                    edge = p.front_x + p.front_width;
                     for s in &p.after {
-                        assert!(s.x >= edge - if s.tucked { TUCK } else { 0. });
+                        assert!(s.x >= edge);
                         edge = s.x + s.width;
                     }
                     assert_eq!(edge + END, p.width);

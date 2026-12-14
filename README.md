@@ -1,10 +1,10 @@
 # Elsewhere
 
-A native file manager for folders here and elsewhere, with built-in SFTP, FTP, explicit FTPS, WebDAV and S3. Two folders stand side by side and any number more stand behind them as tabs. The desktop and the [command line](docs/automation.md) share the same Rust transfer engine.
+A native file manager for folders here and elsewhere, with built-in SFTP, FTP, explicit FTPS, WebDAV and S3. Use one folder, keep others in tabs or tile folders side by side and above one another. The desktop and the [command line](docs/automation.md) share the same Rust transfer engine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/elsewhere-dark.png">
-  <img alt="A folder on this computer beside a folder on a host, in Elsewhere" src="docs/elsewhere.png">
+  <img alt="A local project beside two remote folders in Elsewhere" src="docs/elsewhere.png">
 </picture>
 
 ## Open a workspace
@@ -15,7 +15,9 @@ The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, i
 
 A window opens with a folder on this computer on the left and a question on the right: **Where to?** Enter an alias, `user@host:port`, `studio:~/sites/atlas` or `sftp://user@host:2222/srv/data`, or pick one of the places listed under the field. A folder on this computer is as good an answer as a host. For separate fields, choose **Enter details** or press Shift+Tab, pick a protocol and choose **Connect**.
 
-Each folder is a tab on the rail above it. The plus beside a tab opens another folder behind it, and either kind of folder can be on either side. A tab's menu moves it across the seam, opens the same folder again, reconnects, disconnects or closes it.
+Each pane has its own tabs. Choose **Pane layout** at the top right to split the active pane, rotate the nearest split, balance the dividers or merge the panes back into tabs. Drag a divider to resize it, or double-click it to center it. Click the folder mark to move a tab to another pane or split it off into a new one. Closing the last tab in a pane returns its space to its neighbor. Closing the last tab in the window brings back **Where to?**
+
+The picker groups SSH aliases with matching host, user and port hints. It also tucks away local endpoints, names that look like SSH directives and entries whose name lookup has failed twice during this session. Choose **hidden** to see why, or type the alias to find it directly. The eye shows full addresses, including Tailscale names. Grouping uses local configuration and the results of connections you requested. It never probes hosts or edits SSH configuration. Choosing an alternate alias keeps its own SSH settings.
 
 To start with the current local folder and a specific remote folder, run `elsewhere . studio:~/sites/atlas`.
 
@@ -46,23 +48,27 @@ Simple SSH aliases with a literal `HostName` and optional `User` and `Port` can 
 
 Use the **Up** arrow in either pane to go to its parent folder. Elsewhere highlights the folder you left. The tab chevron opens Back, Forward and the full trail up to the root. Click the tab name to edit its path.
 
-The **View** button beside Up switches between List, Icons, Tree and Columns. The folder menu includes **Both folders** for comparing, pairing and swapping sides.
+The **View** button beside Up switches between List, Icons, Tree and Columns. The folder menu includes **Both folders** for comparing, pairing and swapping the two most recently focused panes.
 
 Double-click or press Enter to enter a folder, open a local file in its default app or preview a remote file. Opening a remote file never writes to the other pane. Use **Edit** to work on text, or choose **Download** to save a copy. Space opens a preview on either side. Scroll with the wheel, Up and Down, Page Up and Page Down, Home or End. Left and Right step between files.
 
-Drag files from either pane to the other, onto a subfolder, or straight onto a tab. You can start a download while an upload is running. Each drop copies only to the destination under the pointer. Esc cancels the drag and keeps your selection. In narrow windows, the other pane stays visible as a tab.
+Drag files to any pane, onto a subfolder, or straight onto a tab. You can start a download while an upload is running. Each drop copies only to the destination under the pointer. Esc cancels the drag and keeps your selection. When space runs out, the focused pane fills the window. Use Tab or the layout menu to switch panes. The arrangement returns when the window grows.
 
-To copy to several folders at once, right-click a background tab in the destination pane and choose **Add as extra destination**. Use Ctrl+Enter or the transfer command in the file menu to send to the open folder and any checked tabs.
+To copy to several folders at once, right-click a background tab in the destination pane and choose **Add as extra destination**. Use Ctrl+Enter to send to the open folder and any checked tabs in its pane. With more than two panes, choose the destination first.
 
 Use Command in place of Ctrl on macOS.
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+T | Another folder behind this one |
-| Ctrl+K | Another folder across the seam |
+| Ctrl+T | New tab in this pane |
+| Ctrl+K | New tab in the previous pane, or split if there is only one |
+| Ctrl+<kbd>\</kbd> | Split right |
+| Ctrl+Shift+<kbd>\</kbd> | Split down |
+| Ctrl+Shift+M | Maximize the focused pane or restore the layout |
+| Ctrl+Shift+H or Ctrl+I in the picker | Show grouped aliases or full addresses |
 | Ctrl+W | Close this folder |
-| Alt+1 to 9 | Bring a folder of this side forward |
-| Tab | Cross the seam. On the first connection, Tab focuses a decision and Space confirms it. Enter never accepts a host key |
+| Alt+1 to 9 | Select a tab in this pane |
+| Tab | Move to the next pane. On the first connection, Tab focuses a decision and Space confirms it. Enter never accepts a host key |
 | Ctrl+B | Show or put away the shelf |
 | Ctrl+L | Type a path or host address. Use the arrow keys to choose a folder and Tab to complete its name |
 | Backspace or Alt+↑ | Up one folder (also Command+↑ on macOS) |
@@ -71,13 +77,13 @@ Use Command in place of Ctrl on macOS.
 | Ctrl+1 to 4 | List, icons, tree or columns |
 | Ctrl+F | Filter the current listing |
 | Ctrl+Shift+F | Search below this folder. Enter reveals a result and Esc returns to the folder |
-| Ctrl+G | Find the selected name across the seam |
+| Ctrl+G | Find the selected name in the previous pane |
 | Ctrl+H | Toggle hidden files |
 | Letters | Jump to the name they spell |
 | Space | Preview text and images |
 | Shift+Space | See both versions of a file that is on both sides |
 | Ctrl+E | Edit a text file in your preferred editor |
-| Ctrl+Enter | Send the selection across the seam |
+| Ctrl+Enter | Send the selection to another pane |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut and paste, including from another connected host. Esc cancels a cut and leaves a copy on the clipboard |
 | Ctrl+D | Duplicate |
 | F2 | Rename in the row, or part of several names at once |
@@ -118,7 +124,7 @@ Select several entries and press F2 to replace part of each name, with every new
 
 **Files at once** limits concurrent file copies in the window, including files inside folders. Enter 0 for automatic scheduling. **Keep dates on local and SFTP files** preserves modification times when the source provides them. SFTP stores whole seconds.
 
-**Remember where I have been** stores recent folders and transfer history on this device. Enable **Reopen tabs on launch** to restore both sides and reconnect on the next launch. Explicit startup paths and additional windows open independently. Turning history off clears saved tabs and disables recovery across launches. Saved folder pairs are kept separately.
+**Remember where I have been** stores recent folders and transfer history on this device. Enable **Reopen tabs on launch** to restore panes, split positions and tabs and reconnect on the next launch. Explicit startup paths and additional windows open independently. Turning history off clears saved tabs and disables recovery across launches. Saved folder pairs are kept separately.
 
 ## Long-distance transfers
 
@@ -151,7 +157,7 @@ The repository is a Cargo workspace. The app is at the root and three libraries 
 
 `cargo test --locked` runs an encrypted client and server over memory streams with synthetic keys and files. On Linux, run `cargo build --locked` and `tests/builtin-smoke.sh` to drive the desktop against a temporary loopback server with an empty executable search path. This needs Xvfb, xauth, xdotool and Python 3. With the optional OpenSSH test tools installed, `cargo test --locked openssh_ -- --ignored` also exercises an independent server over local pipes.
 
-On Linux, `tests/layout-smoke.sh` checks native layouts with ImageMagick and Pillow at two display scales. `tests/accessibility-smoke.sh` checks focus and checkbox state on a private AT-SPI bus using the system Python and PyGObject. `tests/disk-full.sh` fills a disposable 4 MiB memory filesystem and checks that a replacement can resume. It requires user and mount namespaces.
+On Linux, `tests/tiling-smoke.sh` checks grouped SSH aliases, sending to a specific pane and reopening from an empty window. `tests/layout-smoke.sh` checks native layouts with ImageMagick and Pillow at two display scales. `tests/accessibility-smoke.sh` checks focus and checkbox state on a private AT-SPI bus using the system Python and PyGObject. `tests/disk-full.sh` fills a disposable 4 MiB memory filesystem and checks that a replacement can resume. It requires user and mount namespaces.
 
 Run `python3 tests/automation.py` after a debug build for headless automation and interrupted-copy tests. On Linux, `tests/keychain.sh` uses a disposable D-Bus session and GNOME Keyring. The independent loopback servers in `python3 tests/protocols.py` need `pyftpdlib`, `pyOpenSSL`, `wsgidav`, `cheroot` and `moto[server]` in a Python environment. The test creates a short-lived certificate authority and trusts it only inside its test processes.
 

@@ -4,14 +4,18 @@ use gpui::{Rgba, rgb};
 /// Every colour the interface uses, for one theme.
 #[derive(Clone, Copy)]
 pub struct Palette {
+    pub dark: bool,
     /// The content itself: both panes and the welcome page.
     pub surface: Rgba,
     /// Menus, dialogs and toasts.
     pub raised: Rgba,
     /// The rule between two regions.
     pub line: Rgba,
-    /// The edge of a field or a quiet button.
-    pub line_strong: Rgba,
+    /// Recessed fields on a pane and inside a raised sheet.
+    pub well: Rgba,
+    pub field: Rgba,
+    pub focus: Rgba,
+    pub raised_hover: Rgba,
     pub hover: Rgba,
     pub hover_side: Rgba,
     /// The place you are in, and filled chips.
@@ -33,25 +37,28 @@ pub struct Palette {
     pub on_danger: Rgba,
     /// What is behind the folders: the rail and the shelf.
     pub back: Rgba,
-    /// The tab of a folder on this computer, and what is written on it.
+    /// Local folder mark and its glyph.
     pub here: Rgba,
     pub on_here: Rgba,
-    /// The tab of a folder that is elsewhere, and what is written on it.
+    /// Remote folder mark and its glyph.
     pub there: Rgba,
     pub on_there: Rgba,
-    /// The tab of a folder standing behind the one in front, here and elsewhere.
+    /// Window button hover.
     pub behind: Rgba,
-    pub behind_there: Rgba,
 }
 
 impl Palette {
     pub fn of(dark: bool) -> Self {
         if dark {
             Self {
+                dark,
                 surface: rgb(0x181617),
-                raised: rgb(0x221f20),
+                raised: rgb(0x272425),
                 line: rgb(0x242122),
-                line_strong: rgb(0x383435),
+                well: rgb(0x2b2728),
+                field: rgb(0x181617),
+                focus: rgb(0xb5afad),
+                raised_hover: rgb(0x343031),
                 hover: rgb(0x1f1c1d),
                 hover_side: rgb(0x1a1819),
                 pill: rgb(0x2b2728),
@@ -72,14 +79,17 @@ impl Palette {
                 there: rgb(0xf0364a),
                 on_there: rgb(0x16090b),
                 behind: rgb(0x272425),
-                behind_there: rgb(0x40181e),
             }
         } else {
             Self {
+                dark,
                 surface: rgb(0xffffff),
                 raised: rgb(0xffffff),
                 line: rgb(0xece8e6),
-                line_strong: rgb(0xddd7d5),
+                well: rgb(0xf1eeec),
+                field: rgb(0xf1eeec),
+                focus: rgb(0x716865),
+                raised_hover: rgb(0xf4f1f0),
                 hover: rgb(0xf4f1f0),
                 hover_side: rgb(0xdad5d1),
                 pill: rgb(0xebe6e4),
@@ -100,7 +110,6 @@ impl Palette {
                 there: rgb(0xec3b4c),
                 on_there: rgb(0x16090b),
                 behind: rgb(0xd5d0cc),
-                behind_there: rgb(0xf3cfcd),
             }
         }
     }
@@ -117,12 +126,24 @@ pub fn mix(a: Rgba, b: Rgba, amount: f32) -> Rgba {
     }
 }
 
+/// Corner radii in logical pixels. A menu's 6px inset follows the curve of its rows.
+pub mod radius {
+    pub const MARK: f32 = 5.;
+    pub const INLINE: f32 = 6.;
+    pub const KEY: f32 = 7.;
+    pub const CONTROL: f32 = 8.;
+    pub const HINT: f32 = 9.;
+    pub const FIELD: f32 = 11.;
+    pub const POPOVER: f32 = CONTROL + super::metric::INSET;
+    pub const SHEET: f32 = 18.;
+}
+
 /// Sizes shared by more than one view, in points.
 pub mod metric {
     /// One list row, everywhere: files, hosts, queue, menus.
     pub const ROW: f32 = 28.;
     /// The rail: toolbar and title bar in one, and the shelf's heading beside it.
-    pub const TOOLBAR: f32 = 44.;
+    pub const TOOLBAR: f32 = 36.;
     /// The column captions under a toolbar.
     pub const CAPTIONS: f32 = 26.;
     /// A caption above a group in the sidebar.
@@ -130,6 +151,8 @@ pub mod metric {
     pub const SIDEBAR: f32 = 208.;
     /// A square control holding one glyph.
     pub const CONTROL: f32 = 28.;
+    pub const FIELD: f32 = 34.;
+    pub const ADDRESS: f32 = 40.;
     /// Rows stop this far from the edge of their region.
     pub const INSET: f32 = 6.;
     /// Below this width the sidebar steps aside.

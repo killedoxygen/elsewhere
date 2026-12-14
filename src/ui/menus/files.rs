@@ -4,7 +4,7 @@ use super::*;
 
 impl Desktop {
     /// The folder in front: new things in it, how it is laid out, what it shows.
-    pub(super) fn folder_menu(&self, m: &mut MenuList, side: Side) {
+    pub(super) fn folder_menu(&self, m: &mut MenuList, side: PaneId) {
         let app = &self.app;
         let tab = app.folders.front(side);
         let id = tab.id;
@@ -70,15 +70,19 @@ impl Desktop {
                 move |d| d.keep(path.clone(), !kept),
             );
         }
-        if app.listing(side) && app.listing(side.opposite()) {
-            let at = point(px(self.layout.left_of(side) + 32.), px(48.));
+        if app.listing(side) && app.folders.other(side).is_some_and(|p| app.listing(p)) {
+            let at = point(
+                px(self.layout.left_of(side) + 32.),
+                px(self.layout.top(side) + metric::TOOLBAR),
+            );
             m.run(Icon::Swap, "Both folders…", "", move |d| {
+                d.app.folders.focus(side);
                 d.open_menu(Menu::Pair, at)
             });
         }
     }
 
-    pub(super) fn view_menu(&self, m: &mut MenuList, side: Side) {
+    pub(super) fn view_menu(&self, m: &mut MenuList, side: PaneId) {
         let app = &self.app;
         let pane = app.pane(side);
         m.heading("View");
@@ -119,7 +123,7 @@ impl Desktop {
     }
 
     /// What the selection can have done to it, from the row that was clicked.
-    pub(super) fn file_menu(&self, m: &mut MenuList, side: Side, row: usize) {
+    pub(super) fn file_menu(&self, m: &mut MenuList, side: PaneId, row: usize) {
         let app = &self.app;
         let tab = app.folders.front(side);
         let id = tab.id;
@@ -130,7 +134,7 @@ impl Desktop {
         let entry = pane.at(row);
         let count = pane.selected.len().max(1);
         let several = count > 1;
-        let across = side.opposite();
+        let across = app.folders.other(side).unwrap_or(side);
         let here = tab.is_here();
         let Some(node) = self.node_of(id, row) else {
             return;
@@ -147,14 +151,16 @@ impl Desktop {
         if !several {
             m.action(Icon::Open, "Open", "↵", Action::Open(side, row));
         }
-        if let Some(verb) = self.send_verb(side) {
+        if app.folders.pane_count() > 2 {
+            m.send(Icon::Transfers, "Send to…", Action::Send(side));
+        } else if let Some(verb) = self.send_verb(side) {
             let to = self.receivers(side);
             let what = if several {
                 format!("{verb} {count} to {to}")
             } else {
                 format!("{verb} to {to}")
             };
-            let icon = if side == Side::Left {
+            let icon = if app.folders.side(side) == Side::Left {
                 Icon::ArrowRight
             } else {
                 Icon::ArrowLeft
@@ -187,7 +193,9 @@ impl Desktop {
                     d.apply(behind.clone());
                     d.apply(Action::Bring(id));
                 });
-                m.action(Icon::GoTo, "Open across the seam", "", over);
+                if across != side {
+                    m.action(Icon::GoTo, "Open in other pane", "", over);
+                }
             } else if entry.kind == Kind::File {
                 if here {
                     m.action(Icon::Eye, "Preview", "Space", Action::Preview(side, row));
@@ -279,11 +287,11 @@ impl Desktop {
     }
 
     /// Turn a side's tab into its filter field.
-    pub(in crate::ui) fn filter(&mut self, side: Side) {
+    pub(in crate::ui) fn filter(&mut self, side: PaneId) {
         if let Some(other) = self.view.filter.filter(|&other| other != side) {
             self.clear_filter(other);
         }
-        self.app.folders.active = side;
+        self.app.folders.focus(side);
         self.view.open_filter(side);
     }
 

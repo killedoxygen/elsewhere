@@ -2,12 +2,13 @@
 use explorer::Kind;
 #[path = "recovery.rs"]
 mod recovery;
+use crate::model::PaneId;
 use crate::{
     launch::Launch,
     model::{Comparison, Model, Status},
 };
 use anyhow::{Result, ensure};
-use engine::{Side, transfer::Node};
+use engine::transfer::Node;
 use std::{fs, hint::black_box, path::PathBuf, process::Command, time::Instant};
 
 #[test]
@@ -59,8 +60,8 @@ fn workload() -> Result<()> {
         let mut foreground = std::time::Duration::ZERO;
         while app.connecting()
             || app.busy()
-            || app.pane(Side::Left).loading
-            || app.pane(Side::Right).loading
+            || app.pane(PaneId::FIRST).loading
+            || app.pane(PaneId::SECOND).loading
             || matches!(app.comparison, Comparison::Loading { .. })
         {
             updates.recv_blocking()?;
@@ -71,7 +72,7 @@ fn workload() -> Result<()> {
         ensure!(
             !app.pool.is_empty(),
             "connection failed: {:?}",
-            app.folders.front(Side::Right).ask.error
+            app.folders.front(PaneId::SECOND).ask.error
         );
         ensure!(
             app.jobs.iter().all(|j| matches!(j.status, Status::Done)),
@@ -82,12 +83,12 @@ fn workload() -> Result<()> {
     wait(&mut app)?;
     report("startup", start);
     let start = Instant::now();
-    app.pane_mut(Side::Left).select_all();
-    app.send(Side::Left);
+    app.pane_mut(PaneId::FIRST).select_all();
+    app.send(PaneId::FIRST);
     wait(&mut app)?;
     report("batch", start);
     assert_eq!(app.jobs.len(), N);
-    assert_eq!(app.pane(Side::Right).visible.len(), N);
+    assert_eq!(app.pane(PaneId::SECOND).visible.len(), N);
     for i in 0..N {
         assert_eq!(
             fs::read(remote.join(format!("data-{i}.txt")))?,
@@ -105,14 +106,17 @@ fn workload() -> Result<()> {
     app.close_comparison();
 
     let start = Instant::now();
-    app.drop_paths(vec![source], app.node(Side::Right).unwrap());
+    app.drop_paths(vec![source], app.node(PaneId::SECOND).unwrap());
     wait(&mut app)?;
     report("upload", start);
     let dest = root.join("out");
     fs::create_dir(&dest)?;
     let start = Instant::now();
     app.send_to(
-        vec![(app.node(Side::Right).unwrap().child("payload")?, Kind::File)],
+        vec![(
+            app.node(PaneId::SECOND).unwrap().child("payload")?,
+            Kind::File,
+        )],
         &[Node::Local(dest.clone())],
     );
     wait(&mut app)?;
@@ -123,44 +127,48 @@ fn workload() -> Result<()> {
         fs::write(remote.join(format!("row-{i}.txt")), [])?;
     }
     let start = Instant::now();
-    app.refresh(Side::Right);
+    app.refresh(PaneId::SECOND);
     let foreground = wait(&mut app)?;
     report("browse", start);
     println!(
         "encrypted browsecpu {:.6} ms",
         foreground.as_secs_f64() * 1000.
     );
-    assert_eq!(app.pane(Side::Right).visible.len(), N + 10_001);
-    app.pane_mut(Side::Right).select_all();
+    assert_eq!(app.pane(PaneId::SECOND).visible.len(), N + 10_001);
+    app.pane_mut(PaneId::SECOND).select_all();
     let start = Instant::now();
-    app.refresh(Side::Right);
+    app.refresh(PaneId::SECOND);
     let foreground = wait(&mut app)?;
     report("refresh", start);
     println!(
         "encrypted refreshcpu {:.6} ms",
         foreground.as_secs_f64() * 1000.
     );
-    assert_eq!(app.pane(Side::Right).selected.len(), N + 10_001);
+    assert_eq!(app.pane(PaneId::SECOND).selected.len(), N + 10_001);
     app.compare();
     wait(&mut app)?;
     let start = Instant::now();
     for i in 0..1000 {
-        app.tick(&[i], Side::Right, false);
+        app.tick(&[i], engine::Side::Right, false);
         black_box(app.comparison.table());
     }
     report("ticks", start);
     assert_eq!(
-        app.comparison.table().unwrap().totals(Side::Right).count,
+        app.comparison
+            .table()
+            .unwrap()
+            .totals(engine::Side::Right)
+            .count,
         9001
     );
 
     // Time the same model calls used by the desktop against the live listing.
     let start = Instant::now();
     for _ in 0..1000 {
-        let pane = app.pane_mut(Side::Right);
+        let pane = app.pane_mut(PaneId::SECOND);
         pane.descending = !pane.descending;
-        app.pane_mut(Side::Right).sort();
-        black_box(app.pane(Side::Right).at(0));
+        app.pane_mut(PaneId::SECOND).sort();
+        black_box(app.pane(PaneId::SECOND).at(0));
     }
     report("reverse", start);
     let start = Instant::now();
@@ -172,13 +180,13 @@ fn workload() -> Result<()> {
     let start = Instant::now();
     for _ in 0..50 {
         for query in ["2", "23", "234", "23", "2", ""] {
-            app.pane_mut(Side::Right).search = query.into();
-            app.pane_mut(Side::Right).filter();
-            black_box(&app.pane(Side::Right).visible);
+            app.pane_mut(PaneId::SECOND).search = query.into();
+            app.pane_mut(PaneId::SECOND).filter();
+            black_box(&app.pane(PaneId::SECOND).visible);
         }
     }
     report("filter", start);
-    assert_eq!(app.pane(Side::Right).visible.len(), N + 10_001);
+    assert_eq!(app.pane(PaneId::SECOND).visible.len(), N + 10_001);
     let tree = root.join("tree");
     let other = remote.join("tree");
     for i in 0..192 {
@@ -193,7 +201,7 @@ fn workload() -> Result<()> {
         .build()?
         .block_on(engine::compare::scan(
             Node::Local(tree),
-            app.node(Side::Right).unwrap().child("tree")?,
+            app.node(PaneId::SECOND).unwrap().child("tree")?,
             app.pool.clone(),
             Default::default(),
         ))?;

@@ -16,37 +16,50 @@ fn verb(local: bool, destination_local: bool) -> &'static str {
 }
 
 impl Desktop {
-    /// The seam can be dragged to give one folder more room. It shows only while it moves.
-    pub(super) fn divider(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let l = self.layout;
-        let p = self.palette;
-        row()
-            .absolute()
-            .left(px(l.seam - 3.))
-            .w(px(6.))
-            .top(px(RAIL + metric::CAPTIONS))
-            .bottom_0()
-            .justify_center()
-            .cursor(CursorStyle::ResizeLeftRight)
-            .child(
-                div()
-                    .w(px(1.))
-                    .h_full()
-                    .bg(if self.resizing { p.ink_4 } else { p.line }),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|d, e: &MouseDownEvent, _, cx| {
-                    if e.click_count > 1 {
-                        d.view.split = None;
-                        d.resizing = false;
-                    } else {
-                        d.resizing = true;
-                    }
-                    cx.stop_propagation();
-                    cx.notify()
-                }),
-            )
+    pub(in crate::ui) fn resize(&mut self, pane: PaneId, value: f32) {
+        if let Some(Tile::Split { fraction, .. }) = self.app.folders.tree.boundary(pane) {
+            *fraction = value;
+        }
+    }
+
+    pub(super) fn divider(&self, drag: Divider, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let area = drag.area;
+        let lit = self.resizing.is_some_and(|d| d.pane == drag.pane);
+        let line = div().bg(if lit {
+            self.palette.ink_4
+        } else {
+            self.palette.line
+        });
+        let handle = div().absolute().flex().justify_center().items_center();
+        let handle = match drag.axis {
+            Axis::Columns => handle
+                .left(px(drag.offset - 3.))
+                .w(px(6.))
+                .top(px(area.y))
+                .h(px(area.height))
+                .cursor(CursorStyle::ResizeLeftRight)
+                .child(line.w(px(1.)).h_full()),
+            Axis::Rows => handle
+                .top(px(drag.offset - 3.))
+                .h(px(6.))
+                .left(px(area.x))
+                .w(px(area.width))
+                .cursor(CursorStyle::ResizeUpDown)
+                .child(line.h(px(1.)).w_full()),
+        };
+        handle.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |d, e: &MouseDownEvent, _, cx| {
+                if e.click_count > 1 {
+                    d.resize(drag.pane, 0.5);
+                    d.resizing = None;
+                } else {
+                    d.resizing = Some(drag);
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
     }
 
     pub(super) fn accepts_drop(&self, id: TabId) -> bool {
@@ -106,7 +119,7 @@ impl Desktop {
 
     /// Include the folder as well as the machine, particularly when several
     /// tabs point to the same host. Only the first two need a label.
-    pub(in crate::ui) fn receivers(&self, from: Side) -> String {
+    pub(in crate::ui) fn receivers(&self, from: PaneId) -> String {
         let mut tabs = self
             .app
             .folders
@@ -130,11 +143,11 @@ impl Desktop {
 
     /// A verb always names the operation, including in single-pane mode
     /// where pointing left or right would imply an invisible destination.
-    pub(in crate::ui) fn send_verb(&self, from: Side) -> Option<&'static str> {
+    pub(in crate::ui) fn send_verb(&self, from: PaneId) -> Option<&'static str> {
         let app = &self.app;
         if app.pane(from).selected.is_empty()
             || self.comparing()
-            || [from, from.opposite()].iter().any(|&s| {
+            || [from, app.folders.other(from)?].iter().any(|&s| {
                 !app.listing(s) || app.pane(s).loading || self.searching(app.folders.front(s).id)
             })
         {

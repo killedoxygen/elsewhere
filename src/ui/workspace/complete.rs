@@ -2,7 +2,7 @@
 use super::*;
 
 impl Desktop {
-    pub(in crate::ui) fn complete(&mut self, side: Side) {
+    pub(in crate::ui) fn complete(&mut self, side: PaneId) {
         if let Some(mut name) = self.suggestions.as_ref().and_then(|s| s.selected()) {
             name.push(if cfg!(windows) && self.app.pane(side).path.is_local() {
                 '\\'
@@ -24,12 +24,12 @@ impl Desktop {
             return None;
         }
         let p = self.palette;
-        let mut list = surface(p)
+        let mut list = surface(p, kit::Layer::Popover)
             .absolute()
             .left(px(self.layout.left_of(side) + 8.))
+            .mt(px(self.layout.top(side)))
             .w(px((self.layout.pane(side) - 16.).min(440.)))
-            .p(px(4.))
-            .occlude();
+            .p(px(metric::INSET));
         let icon = if self.app.pane(side).path.is_local() {
             Icon::LocalFolder
         } else {
@@ -38,6 +38,7 @@ impl Desktop {
         for (i, name) in choices.names().iter().enumerate() {
             list = list.child(
                 kit::line(p)
+                    .raised()
                     .object(icon)
                     .name(name.clone())
                     .selected(i == choices.cursor, true)

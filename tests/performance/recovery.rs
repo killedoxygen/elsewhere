@@ -1,7 +1,7 @@
 //! Exercise real worker events that arrive after history removal shifts job indices.
 use super::*;
+use crate::model::PaneId;
 use crate::model::{Answer, Batch};
-use engine::Side;
 use std::path::Path;
 
 pub(super) fn exercise(
@@ -18,13 +18,13 @@ pub(super) fn exercise(
         paths.push(path);
     }
     let settle = |app: &mut Model| -> Result<()> {
-        while app.busy() || app.pane(Side::Right).loading {
+        while app.busy() || app.pane(PaneId::SECOND).loading {
             updates.recv_blocking()?;
             app.update();
         }
         Ok(())
     };
-    app.drop_paths(paths.clone(), app.node(Side::Right).unwrap());
+    app.drop_paths(paths.clone(), app.node(PaneId::SECOND).unwrap());
     app.batch(Batch::Pause);
     app.clear_history();
     settle(app)?;
@@ -40,7 +40,7 @@ pub(super) fn exercise(
         );
         fs::write(path, "must not overwrite")?;
     }
-    app.drop_paths(paths, app.node(Side::Right).unwrap());
+    app.drop_paths(paths, app.node(PaneId::SECOND).unwrap());
     settle(app)?;
     let conflicts: Vec<_> = app
         .jobs

@@ -2,6 +2,7 @@
 //! its order, a tab, or both folders. Anything that is on or off carries a tick box.
 mod files;
 mod navigation;
+mod panes;
 mod places;
 mod workspace;
 pub(super) use navigation::Navigation;
@@ -37,7 +38,7 @@ pub(super) struct MenuList<'a, 'b> {
 impl<'a, 'b> MenuList<'a, 'b> {
     pub fn new(cx: &'a Context<'b, Desktop>, p: Palette, navigation: &Navigation) -> Self {
         Self {
-            list: col().p(px(5.)),
+            list: col(),
             cx,
             p,
             rows: 0,
@@ -133,6 +134,7 @@ impl<'a, 'b> MenuList<'a, 'b> {
         let name = line.title().clone();
         let active = self.register(name.clone(), run.clone());
         let row = line
+            .raised()
             .current(active)
             .into_row()
             .id(("command", self.commands.len()))
@@ -173,11 +175,9 @@ impl<'a, 'b> MenuList<'a, 'b> {
             .role(Role::RadioButton)
             .aria_label(text)
             .aria_toggled(if on { Toggled::True } else { Toggled::False })
-            .when(on, |r| r.bg(self.p.pill).font_weight(STRONG))
+            .when(on, |r| r.bg(self.p.raised_hover).font_weight(STRONG))
             .when(active, |r| {
-                r.border_1()
-                    .border_color(self.p.accent)
-                    .aria_active_descendant()
+                kit::ring(r, self.p.focus).aria_active_descendant()
             })
             .cursor_pointer()
             .on_click(self.cx.listener(move |d, _, w, cx| {
@@ -263,6 +263,8 @@ impl Desktop {
         let mut m = MenuList::new(cx, p, &self.navigation);
         match menu {
             Menu::Workspace(side) => self.workspace_menu(&mut m, side),
+            Menu::Panes(side) => self.pane_menu(&mut m, side),
+            Menu::Destination(tab) => self.destination_menu(&mut m, tab),
             Menu::Review(id) => self.review_menu(&mut m, id),
             Menu::Transfers => {
                 m.action(
@@ -356,7 +358,12 @@ impl Desktop {
         let m = self.menu_items(menu, cx);
         let rightward = matches!(
             menu,
-            Menu::Folder(_) | Menu::View(_) | Menu::Tabs(_) | Menu::Transfers
+            Menu::Folder(_)
+                | Menu::View(_)
+                | Menu::Tabs(_)
+                | Menu::Transfers
+                | Menu::Panes(_)
+                | Menu::Destination(_)
         );
         let x = (f32::from(pos.x) - if rightward { width - 20. } else { 12. })
             .clamp(8., (self.layout.width - width - 8.).max(8.));
@@ -369,7 +376,9 @@ impl Desktop {
         } else {
             self.layout.height - y + 5.
         };
-        let popup = surface(p)
+        // Keep the curved inset outside the scrollport, even midway through a row.
+        let popup = surface(p, kit::Layer::Popover)
+            .p(px(metric::INSET))
             .absolute()
             .left(px(x))
             .w(px(width))
@@ -379,6 +388,8 @@ impl Desktop {
                     .role(Role::Menu)
                     .aria_label(match menu {
                         Menu::Workspace(_) => "Workspace",
+                        Menu::Panes(_) => "Panes",
+                        Menu::Destination(_) => "Send to",
                         Menu::Review(_) => "Review transfer",
                         Menu::SavedEdit(_) => "Review saved edit",
                         Menu::Ancestors(_) => "Enclosing folders",
@@ -396,7 +407,9 @@ impl Desktop {
                         Menu::Order(_) => "Sort by",
                     })
                     .track_scroll(&self.navigation.scroll)
-                    .max_h(px((self.layout.height - edge - 10.).max(80.)))
+                    .max_h(px(
+                        (self.layout.height - edge - 10. - 2. * metric::INSET).max(80.)
+                    ))
                     .overflow_y_scroll(),
             )
             .on_mouse_down_out(cx.listener(|d, _, _, cx| {

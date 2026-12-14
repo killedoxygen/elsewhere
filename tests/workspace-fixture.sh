@@ -35,6 +35,8 @@ case "$*" in
     *) exit 1 ;;
 esac
 echo "$$" > "$root/$host.pid"
+# Let a test hold one server at startup while the user works in another pane.
+while [[ -e "$root/$host.hold" ]]; do sleep .05; done
 exec /usr/lib/openssh/sftp-server -d "$root/$host"
 SCRIPT
 cat > "$root/bin/editor" <<'SCRIPT'

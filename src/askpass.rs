@@ -62,7 +62,7 @@ impl Render for Prompt {
                     .child(self.question.clone()),
             )
             .when(!self.confirm, |s| {
-                s.child(field(p).child(self.input.clone()))
+                s.child(ring(field(p), p.focus).child(self.input.clone()))
             })
             .child(
                 row()

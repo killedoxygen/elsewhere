@@ -3,50 +3,62 @@ use super::*;
 use kit::cap;
 
 impl Desktop {
-    pub(super) fn address_field(&self, id: TabId, ready: bool, cx: &Context<Self>) -> Div {
+    pub(in crate::ui) fn address_field(&self, id: TabId, ready: bool, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let Some(tab) = self.app.folders.tab(id) else {
             return div();
         };
-        let side = self.app.folders.side_of(id).unwrap_or(Side::Right);
+        let side = self.app.folders.side_of(id).unwrap_or(self.shown());
+        let inline = self.inline_picker(side);
         let typing = self.editing == Some(Field::Address(id));
         let full = !tab.ask.address.trim().is_empty();
-        let edge = if tab.ask.error.is_some() {
-            p.danger
-        } else if typing {
-            p.accent
-        } else {
-            p.line_strong
+        let invalid = tab.ask.error.is_some();
+        let enter = || {
+            if inline {
+                cap("↵", p)
+            } else {
+                kit::return_key(p)
+            }
         };
-        row()
-            .flex_none()
-            .h(px(44.))
-            .rounded(px(9.))
-            .bg(p.raised)
-            .border_1()
-            .border_color(edge)
-            .pl(px(12.))
-            .pr(px(8.))
-            .gap(px(8.))
+        kit::address(p)
+            .when(inline, |field| {
+                field.h(px(metric::CONTROL)).pl(px(8.)).pr(px(6.))
+            })
+            .when(typing || invalid, |field| {
+                kit::ring(
+                    field,
+                    if invalid {
+                        p.danger
+                    } else if inline {
+                        kit::mix(p.well, p.focus, 0.6)
+                    } else {
+                        p.focus
+                    },
+                )
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |d, _, _, cx| {
                     cx.stop_propagation();
-                    d.app.folders.active = side;
+                    d.app.folders.focus(side);
                     d.view.focus_address = Focus::Take;
                     cx.notify()
                 }),
             )
-            .child(glyph(Icon::Search, p.ink_3).size(px(22.)))
+            .child(glyph(Icon::Search, p.ink_2).size(px(20.)))
             .child(
                 self.editor(
                     Field::Address(id),
                     &tab.ask.address,
-                    "Host, alias or user@host",
+                    if inline && self.layout.pane(side) < 390. {
+                        "Host or alias"
+                    } else {
+                        "Host, alias or user@host"
+                    },
                 )
-                .text_size(px(14.)),
+                .text_size(px(if inline { 13. } else { 14. })),
             )
-            .when(full, |s| {
+            .when(full && !inline, |s| {
                 s.child(control(Icon::Close, p).tap(
                     ("clear-address", id),
                     cx,
@@ -55,12 +67,12 @@ impl Desktop {
             })
             .when(ready || full, |s| {
                 s.child(
-                    cap("↵", p)
+                    enter()
                         .tap(("go", id), cx, move |d: &mut Self| d.go(id, None, false))
                         .tooltip(hint("Go there", p)),
                 )
             })
-            .when(!(ready || full), |s| s.child(cap("↵", p).opacity(0.5)))
+            .when(!(ready || full), |s| s.child(enter().opacity(0.5)))
     }
 
     /// Why the last answer did not get there: a sentence, the line the transport gave for
@@ -75,14 +87,14 @@ impl Desktop {
         let expanded = tab.ask.details;
         let invalid = engine::address::Request::parse(&address).is_err();
         let (say, qualify) = if invalid {
-            ("That is not an address.".to_owned(), raw.to_owned())
+            ("That is not an address".to_owned(), raw.to_owned())
         } else if reason.is_empty() {
             (
-                format!("Couldn’t get to {address}."),
+                format!("Couldn’t get to {address}"),
                 raw.lines().next().unwrap_or(raw).to_owned(),
             )
         } else {
-            (format!("Couldn’t get to {address}."), reason.to_owned())
+            (format!("Couldn’t get to {address}"), reason.to_owned())
         };
         let mut feedback = col()
             .mt(px(10.))

@@ -7,7 +7,7 @@ use std::time::Instant;
 
 const SHELF: SpringConfig = SpringConfig::new(1156., 68., 1.);
 const OPEN: Duration = Duration::from_millis(130);
-const LIFT: Duration = Duration::from_millis(160);
+
 const LAND: Duration = Duration::from_millis(650);
 const SAMPLE: Duration = Duration::from_millis(100);
 pub(super) const WAIT: Duration = Duration::from_millis(260);
@@ -22,10 +22,10 @@ fn next_status(age: Duration, reduced: bool) -> Option<Duration> {
 }
 
 pub(super) struct Motion {
-    now: Instant,
+    pub now: Instant,
     shelf: Response,
     veil: Response,
-    panes: [Pane; 2],
+    panes: HashMap<PaneId, Pane>,
 }
 
 /// The timestamp changes when we navigate, but stays put on a background
@@ -39,7 +39,7 @@ struct Listing {
 #[derive(Default)]
 struct Pane {
     front: Option<TabId>,
-    raised: Option<Instant>,
+
     body: Option<Listing>,
     changed: Option<Instant>,
 }
@@ -53,18 +53,15 @@ fn elapsed(now: Instant, since: Option<Instant>, duration: Duration) -> f32 {
 impl Pane {
     fn update(&mut self, now: Instant, id: TabId, body: Option<Listing>, reduced: bool) -> bool {
         let switched = self.front.replace(id).is_some_and(|old| old != id);
-        if switched {
-            self.raised = Some(now);
-        }
+
         if switched || self.body != body {
             self.changed = body.map(|_| now);
         }
         self.body = body;
         if reduced {
-            self.raised = None;
             self.changed = None;
         }
-        elapsed(now, self.raised, LIFT) < 1. || elapsed(now, self.changed, OPEN) < 1.
+        elapsed(now, self.changed, OPEN) < 1.
     }
 }
 
@@ -82,13 +79,12 @@ impl Motion {
         self.veil.value()
     }
 
-    pub fn tab_offset(&self, side: Side) -> f32 {
-        let t = elapsed(self.now, self.panes[side as usize].raised, LIFT);
-        (5. * (1. - settle(t))).round()
-    }
-
-    pub fn opacity(&self, side: Side) -> f32 {
-        let t = elapsed(self.now, self.panes[side as usize].changed, OPEN);
+    pub fn opacity(&self, side: PaneId) -> f32 {
+        let t = elapsed(
+            self.now,
+            self.panes.get(&side).and_then(|p| p.changed),
+            OPEN,
+        );
         0.74 + 0.26 * settle(t)
     }
 
@@ -108,7 +104,7 @@ impl Desktop {
         cx.set_reduce_motion(prefs.reduce_motion);
         // Direct manipulation always wins, including crossing a breakpoint.
         let snap = prefs.reduce_motion
-            || self.resizing
+            || self.resizing.is_some()
             || self.column_drag.is_some()
             || width != self.layout.width
             || height != self.layout.height;
@@ -124,7 +120,30 @@ impl Desktop {
         // The transfer list moves between the shelf and popover only once.
         // Never mount two interactive copies during the closing frames.
         self.view.shelf = shelf > 0.;
-        self.layout = Layout::new(width, height, shelf, self.view.split);
+        let folders = &self.app.folders;
+        let compare;
+        let tree = if self.comparing() {
+            let [a, b] = folders.pair();
+            compare = Tile::Split {
+                axis: Axis::Columns,
+                fraction: 0.5,
+                children: Box::new([Tile::Pane(a), Tile::Pane(b)]),
+            };
+            &compare
+        } else {
+            &folders.tree
+        };
+        if !folders.multiple() {
+            self.view.zoom = false;
+        }
+        self.layout = Layout::new(
+            width,
+            height,
+            shelf,
+            tree,
+            folders.active,
+            self.view.zoom && !self.comparing(),
+        );
     }
 
     pub(super) fn update_motion(&mut self, w: &Window, cx: &mut Context<Self>) {
@@ -139,7 +158,10 @@ impl Desktop {
             .veil
             .advance(now, f32::from(modal), CONTROL, reduced);
         let comparing = self.comparing();
-        for side in [Side::Left, Side::Right] {
+        self.motion
+            .panes
+            .retain(|pane, _| self.layout.panes.iter().any(|(p, _)| p == pane));
+        for &(side, _) in &self.layout.panes {
             if !self.visible(side) {
                 continue;
             }
@@ -162,7 +184,12 @@ impl Desktop {
                 mode: tab.folder.mode(),
                 opened: tab.opened,
             });
-            moving |= self.motion.panes[side as usize].update(now, id, body, reduced);
+            moving |= self
+                .motion
+                .panes
+                .entry(side)
+                .or_default()
+                .update(now, id, body, reduced);
             let tab = self.app.folders.front_mut(side);
             tab.arrivals
                 .retain(|(_, at)| !reduced && now.duration_since(*at) < LAND);
