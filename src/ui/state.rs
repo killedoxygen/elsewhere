@@ -32,6 +32,7 @@ pub enum Dialog {
     },
     Editor,
     Bandwidth,
+    FileLimit,
     Find(Side),
     Results(Side),
     /// Change part of several names at once.

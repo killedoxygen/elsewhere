@@ -65,6 +65,25 @@ impl Desktop {
                 v.save();
             },
         );
+        m.toggle(
+            "Keep dates on local and SFTP files",
+            "",
+            prefs.preserve_modified,
+            |d| {
+                let v = &mut d.app.preferences;
+                v.preserve_modified = !v.preserve_modified;
+                v.save();
+            },
+        );
+        let count = match prefs.max_files {
+            0 => "Automatic".to_owned(),
+            n => n.to_string(),
+        };
+        let item = m
+            .item(Icon::Stepper, "Files at once", "")
+            .child(detail(count, p.ink_3));
+        let current = prefs.max_files.to_string();
+        m.add(item, move |d| d.ask(Dialog::FileLimit, current.clone()));
         let speed = if prefs.bandwidth_kib == 0 {
             "As fast as it goes".to_owned()
         } else {

@@ -151,6 +151,11 @@ impl Transfer {
                     }
                 }
             }
+            if progress.preserve_modified.load(Relaxed)
+                && let Some(date) = source.modified
+            {
+                temp.preserve_date(pool, date).await?;
+            }
             if existing.is_some() {
                 ensure!(
                     self.to.stamp(pool).await? == existing,

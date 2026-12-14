@@ -9,6 +9,10 @@ impl Model {
             .map(|i| self.jobs[i].task.to.clone())
             .collect();
         let limit = engine::transfer::concurrency(&self.pool);
+        let limit = match self.preferences.max_files {
+            0 => limit,
+            n => limit.min(n),
+        };
         if active.len() >= limit {
             return;
         }
@@ -38,6 +42,7 @@ impl Model {
             }
             let progress = job.progress.clone();
             progress.configure(self.preferences.verify_copies, self.bandwidth.clone());
+            progress.file_options(self.file_limit.clone(), self.preferences.preserve_modified);
             let moving = std::mem::take(&mut job.moving);
             if moving {
                 progress.prepare_move();

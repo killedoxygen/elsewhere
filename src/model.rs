@@ -82,6 +82,7 @@ pub struct Model {
     checkpoint: Option<Instant>,
     history: Option<store::Writer<persistence::Snapshot>>,
     slots: Arc<Semaphore>,
+    file_limit: Arc<engine::transfer::FileLimit>,
     bandwidth: Option<Arc<Bandwidth>>,
     pub preferences: Preferences,
     /// A sentence to show for a few seconds.
@@ -138,6 +139,7 @@ impl Model {
             jobs: jobs.into(),
             checkpoint: None,
             slots: Arc::new(Semaphore::new(PARALLEL_FILES)),
+            file_limit: engine::transfer::FileLimit::new(preferences.max_files),
             bandwidth: Bandwidth::new(preferences.bandwidth_kib),
             preferences,
             notice: None,
@@ -181,6 +183,13 @@ impl Model {
             pool: self.pool.clone(),
             slots: self.slots.clone(),
         }
+    }
+
+    pub fn limit_files(&mut self, max: usize) {
+        self.preferences.max_files = max;
+        self.file_limit.set(max);
+        self.preferences.save();
+        self.start_next();
     }
 
     pub fn limit(&mut self, kib: u64) {

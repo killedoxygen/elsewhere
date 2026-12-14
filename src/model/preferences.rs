@@ -24,6 +24,8 @@ pub struct Preferences {
     pub welcomed: bool,
     pub reduce_motion: bool,
     pub verify_copies: bool,
+    pub preserve_modified: bool,
+    pub max_files: usize,
     pub bandwidth_kib: u64,
     /// Also use the system client for direct addresses. Config aliases and WSL
     /// always delegate to the program that understands their configuration.
@@ -47,6 +49,8 @@ impl Default for Preferences {
             welcomed: false,
             reduce_motion: false,
             verify_copies: false,
+            preserve_modified: false,
+            max_files: 0,
             bandwidth_kib: 0,
             system_ssh: false,
             tailnet: false,

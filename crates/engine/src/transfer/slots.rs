@@ -89,6 +89,7 @@ impl Transfer {
         progress: &Progress,
         source: Stamp,
     ) -> Result<()> {
+        let _file = progress.admit_file().await?;
         let _large = if source.size > BLOCK as u64 {
             self.reserve(&engine.pool, |s| &s.large_files).await?
         } else {

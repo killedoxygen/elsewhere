@@ -214,6 +214,13 @@ impl Desktop {
                 ));
                 "Forget".into()
             }
+            Dialog::FileLimit => {
+                body = body.child(self.sentence(
+                    "How many files at once?",
+                    "Shared across transfers in this window. Enter 0 to choose automatically.",
+                ));
+                "Set".into()
+            }
             Dialog::Bandwidth => {
                 body = body.child(self.sentence(
                     "How fast may files cross?",
@@ -370,6 +377,17 @@ impl Desktop {
             | Dialog::SiteName(..)
             | Dialog::ForgetSite(_)
             | Dialog::ImportSites(_) => return self.edit_site(dialog, value),
+            Dialog::FileLimit => {
+                let max = engine::transfer::MAX_PENDING_FILES;
+                let Ok(n) = value.trim().parse::<usize>() else {
+                    return self.app.notice("Enter a whole number.");
+                };
+                if n > max {
+                    return self.app.notice(format!("Enter a number from 0 to {max}."));
+                }
+                self.app.limit_files(n);
+                return self.dismiss();
+            }
             Dialog::Bandwidth => {
                 let Ok(kib) = value.trim().parse::<u64>() else {
                     return self.app.notice("A whole number, or 0 for no limit.");

@@ -31,6 +31,8 @@ async fn openssh_round_trip() -> Result<()> {
     let payload = vec![123u8; 3_123_456];
     std::fs::write(local.join("My files/ü 'quotes'.bin"), &payload)?;
     std::fs::write(local.join("My files/.hidden"), [])?;
+    let saved_date = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1234567890);
+    std::fs::File::open(local.join("My files/.hidden"))?.set_modified(saved_date)?;
     let remote = Arc::new(remote);
     let engine = Engine {
         pool: Pool::from([("studio".to_owned(), remote.clone())]),
@@ -46,11 +48,18 @@ async fn openssh_round_trip() -> Result<()> {
         Kind::Folder,
     );
     let p = Arc::new(Progress::default());
+    p.file_options(FileLimit::new(1), true);
     upload.run(engine.clone(), p.clone()).await?;
     assert_eq!(p.source.get().unwrap().kind, Kind::Folder);
     assert_eq!(p.bytes.load(Relaxed), payload.len() as u64);
     let mut task = Transfer::new(incoming, Node::Local(root.join("My files")), Kind::Folder);
-    task.run(engine.clone(), Arc::default()).await?;
+    let options = Arc::new(Progress::default());
+    options.file_options(FileLimit::new(2), true);
+    task.run(engine.clone(), options).await?;
+    assert_eq!(
+        std::fs::metadata(root.join("My files/.hidden"))?.modified()?,
+        saved_date
+    );
     assert_eq!(
         std::fs::read(root.join("My files/ü 'quotes'.bin"))?,
         payload
