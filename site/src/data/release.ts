@@ -2,20 +2,20 @@ import type { Platform, Release } from '@/lib/types';
 
 /** The release this page offers. Sizes are the published asset sizes in bytes. */
 export const release: Release = {
-  version: '0.0.1-dev',
+  version: '0.0.1-dev.1',
   prerelease: true,
   builds: [
-    { platform: 'macos', arch: 'arm64', format: 'zip', bytes: 4_302_232 },
-    { platform: 'windows', arch: 'x86_64', format: 'zip', bytes: 4_249_962 },
-    { platform: 'windows', arch: 'arm64', format: 'zip', bytes: 3_854_639 },
-    { platform: 'linux', arch: 'x86_64', format: 'AppImage', bytes: 6_302_200 },
-    { platform: 'linux', arch: 'x86_64', format: 'deb', bytes: 3_943_468 },
-    { platform: 'linux', arch: 'x86_64', format: 'rpm', bytes: 5_700_470 },
-    { platform: 'linux', arch: 'x86_64', format: 'tar.gz', bytes: 5_722_388 },
-    { platform: 'linux', arch: 'arm64', format: 'AppImage', bytes: 5_913_096 },
-    { platform: 'linux', arch: 'arm64', format: 'deb', bytes: 3_461_776 },
-    { platform: 'linux', arch: 'arm64', format: 'rpm', bytes: 5_311_924 },
-    { platform: 'linux', arch: 'arm64', format: 'tar.gz', bytes: 5_326_861 },
+    { platform: 'macos', arch: 'arm64', format: 'zip', bytes: 14_642_210 },
+    { platform: 'windows', arch: 'x86_64', format: 'zip', bytes: 15_973_212 },
+    { platform: 'windows', arch: 'arm64', format: 'zip', bytes: 15_186_564 },
+    { platform: 'linux', arch: 'x86_64', format: 'AppImage', bytes: 23_013_880 },
+    { platform: 'linux', arch: 'x86_64', format: 'deb', bytes: 15_895_316 },
+    { platform: 'linux', arch: 'x86_64', format: 'rpm', bytes: 24_205_097 },
+    { platform: 'linux', arch: 'x86_64', format: 'tar.gz', bytes: 24_341_360 },
+    { platform: 'linux', arch: 'arm64', format: 'AppImage', bytes: 21_895_688 },
+    { platform: 'linux', arch: 'arm64', format: 'deb', bytes: 14_066_020 },
+    { platform: 'linux', arch: 'arm64', format: 'rpm', bytes: 23_048_909 },
+    { platform: 'linux', arch: 'arm64', format: 'tar.gz', bytes: 23_109_961 },
   ],
 };
 
