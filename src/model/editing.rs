@@ -1,5 +1,5 @@
-//! Files opened in the user's own editor. A save is a guarded transfer back to where the
-//! file came from.
+//! Files opened in the user's own editor. A save stays local until the user
+//! approves a guarded upload of that exact version.
 use super::*;
 use engine::{
     editor::{self, WorkingCopy},
@@ -11,7 +11,6 @@ pub struct EditSession {
     pub copy: WorkingCopy,
     pub pending: Option<Fingerprint>,
     pub uploading: Option<u64>,
-    pub unsynced: bool,
     watcher: JoinHandle<()>,
 }
 
@@ -85,9 +84,8 @@ impl Model {
                     send.send(Event::Saved(id, hash))
                 }));
         self.notice(format!(
-            "Editing {}. Saves will upload to {}.",
-            copy.original.name(),
-            copy.original.host().unwrap_or_default()
+            "Editing {}. Choose Upload changes after you save.",
+            copy.original.name()
         ));
         self.edits.insert(
             id,
@@ -95,7 +93,6 @@ impl Model {
                 copy,
                 pending: None,
                 uploading: None,
-                unsynced: false,
                 watcher,
             },
         );
@@ -107,7 +104,10 @@ impl Model {
         let Some(session) = self.edits.get_mut(&id) else {
             return;
         };
-        session.unsynced = hash != session.copy.saved;
+        // Remember a save even if it reverts the previous upload while that
+        // upload is still crossing. Only its eventual reply says what is live.
+        session.pending =
+            (session.uploading.is_some() || hash != session.copy.saved).then_some(hash);
         if let Some(id) = session.uploading
             && let Some((i, job)) = self.jobs.find(id)
             && matches!(job.status, Status::Failed(_))
@@ -115,15 +115,21 @@ impl Model {
             self.jobs.edit(i).unwrap().status = Status::Canceled;
             session.uploading = None;
         }
-        if session.uploading.is_some()
-            || !self
-                .pool
-                .contains_key(session.copy.original.host().unwrap_or_default())
-        {
-            session.pending = Some(hash);
+    }
+
+    pub fn upload_edit(&mut self, id: u64) {
+        let Some(session) = self.edits.get_mut(&id) else {
+            return;
+        };
+        if session.uploading.is_some() {
             return;
         }
-        if hash == session.copy.saved {
+        let Some(hash) = session.pending else { return };
+        if !self
+            .pool
+            .contains_key(session.copy.original.host().unwrap_or_default())
+        {
+            self.notice("Reconnect to this host before uploading your changes.");
             return;
         }
         let mut task = Transfer::new(
@@ -151,46 +157,46 @@ impl Model {
         };
         if matches!(job.status, Status::Canceled) {
             session.uploading = None;
-            session.pending = None;
             self.notice("Save skipped. Your local copy is still available under Open edits.");
             return;
         }
         if matches!(job.status, Status::Failed(_))
-            && let Some(next) = session.pending.take()
+            && job.task.guard.as_ref().and_then(|g| g.source) != session.pending
         {
             session.uploading = None;
             self.jobs.remove(index);
-            self.saved(id, next);
             return;
         }
         if matches!(job.status, Status::Done)
             && let Some(hash) = job.task.guard.as_ref().and_then(|g| g.source)
         {
             session.copy.saved = hash;
-            session.unsynced = false;
+            session.pending = session.pending.filter(|next| *next != hash);
             session.copy.original = job.task.to.clone();
             session.uploading = None;
-            if let Some(next) = session.pending.take() {
-                self.saved(id, next);
+        }
+    }
+
+    // Stop watching first. A save made after the last watcher tick cannot
+    // be silently deleted. Keep a recoverable working copy on this computer.
+    pub fn discard_edit(&mut self, id: u64) {
+        if self
+            .edits
+            .get(&id)
+            .is_some_and(|s| s.uploading.is_none() && s.pending.is_some())
+            && let Some(edit) = self.edits.remove(&id)
+        {
+            self.jobs
+                .retain(|job| job.edit != Some(id) || matches!(job.status, Status::Done));
+            if let Some(file) = edit.close() {
+                self.notice(format!(
+                    "Upload discarded. Local copy kept at {}",
+                    file.display()
+                ));
             }
         }
     }
-    pub(super) fn flush_edits(&mut self) {
-        let ready: Vec<_> = self
-            .edits
-            .iter_mut()
-            .filter(|(_, e)| {
-                e.uploading.is_none()
-                    && self
-                        .pool
-                        .contains_key(e.copy.original.host().unwrap_or_default())
-            })
-            .filter_map(|(&id, e)| Some((id, e.pending.take()?)))
-            .collect();
-        for (id, hash) in ready {
-            self.saved(id, hash);
-        }
-    }
+
     pub fn stop_edit(&mut self, id: u64) {
         if self.jobs.iter().any(|j| j.edit == Some(id) && j.pending()) {
             self.notice("Finish the upload before closing this edit.");

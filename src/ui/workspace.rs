@@ -1,4 +1,6 @@
 //! Two folders standing side by side and filling the window, each under its rail of tabs.
+mod complete;
+mod find;
 mod folder;
 mod landing;
 mod rail;
@@ -54,6 +56,7 @@ impl Desktop {
                     Some(challenge) => area.child(self.meeting(id, challenge, cx)),
                     None => area.child(self.reaching(id, cx)),
                 },
+                Stage::Open if self.searching(id) => area.child(self.search_results(side, cx)),
                 Stage::Open => area
                     .child(view::headings(self, id, cx))
                     .child(div().flex_1().min_h_0().child(view::folder(self, id, cx)))

@@ -243,9 +243,22 @@ impl Host for Desktop {
             mark.dim = true;
         }
         if mark.note.is_none() {
-            let editing = self
-                .node_of(key, row)
-                .filter(|_| !self.app.edits.is_empty());
+            if entry.details.readable == Some(false) || entry.details.target_exists == Some(false) {
+                mark.note = Some(
+                    if entry.details.readable == Some(false) {
+                        "No permission"
+                    } else {
+                        "Broken link"
+                    }
+                    .into(),
+                );
+                mark.alarm = true;
+                mark.dim = true;
+                return mark;
+            }
+            let editing = (!self.app.edits.is_empty())
+                .then(|| self.node_of(key, row))
+                .flatten();
             if let Some(session) = editing.and_then(|node| {
                 self.app
                     .edits
@@ -253,8 +266,9 @@ impl Host for Desktop {
                     .find(|session| session.copy.original == node)
             }) {
                 mark.note = Some(
-                    if session.unsynced {
-                        "saved in your editor, not sent yet"
+                    if session.pending.is_some() && session.uploading.is_none() {
+                        mark.answers = vec!["Discard".into(), "Upload changes".into()];
+                        "Saved in your editor"
                     } else {
                         "open in your editor"
                     }
@@ -442,6 +456,18 @@ impl Host for Desktop {
                 };
                 if let Some(id) = id {
                     self.reply(key, id, choice);
+                } else if let Target::Row(row) = target
+                    && let Some(file) = self.node_of(key, row)
+                    && let Some(id) =
+                        self.app.edits.iter().find_map(|(&id, session)| {
+                            (session.copy.original == file).then_some(id)
+                        })
+                {
+                    match choice {
+                        0 => self.app.discard_edit(id),
+                        1 => self.app.upload_edit(id),
+                        _ => (),
+                    }
                 }
             }
             Intent::Ghost(NAMING) => (),

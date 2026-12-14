@@ -197,7 +197,6 @@ impl Desktop {
     /// Work out, once a frame, what is heading into the folders in front.
     pub(in crate::ui) fn land(&mut self) {
         self.landing.clear();
-        let jobs = &self.app.jobs;
         let fronts: Vec<(TabId, Node)> = [Side::Left, Side::Right]
             .into_iter()
             .filter_map(|side| {
@@ -208,12 +207,6 @@ impl Desktop {
         if fronts.is_empty() {
             return;
         }
-        let asking = jobs
-            .group(crate::model::Group::Review)
-            .iter()
-            .chain(jobs.group(crate::model::Group::Failed).iter());
-        let active = jobs.group(crate::model::Group::Active).iter();
-        let mut waiting = HashMap::<TabId, usize>::new();
         // A row with its answers on it says as much as its folder's width leaves room for.
         let layout = self.layout;
         let folders = &self.app.folders;
@@ -222,26 +215,13 @@ impl Desktop {
                 .side_of(id)
                 .map_or(Room::Words, |side| Room::of(layout.pane(side)))
         };
-        for index in asking.chain(active) {
-            let job = &jobs[index];
-            let to = &job.task.to;
-            let parent = to.parent();
-            for (id, folder) in &fronts {
-                let relative = if &parent == folder {
-                    Some(to.name().to_owned())
-                } else if to.within(folder) {
-                    relative(folder, to)
-                } else {
-                    None
+        for (id, folder) in &fronts {
+            let incoming = self.app.jobs.incoming(folder, WAITING_SHOWN);
+            for &index in incoming.iter() {
+                let job = &self.app.jobs[index];
+                let Some(relative) = relative(folder, &job.task.to) else {
+                    continue;
                 };
-                let Some(relative) = relative else { continue };
-                if matches!(job.status, Status::Waiting) {
-                    let seen = waiting.entry(*id).or_default();
-                    *seen += 1;
-                    if *seen > WAITING_SHOWN {
-                        continue;
-                    }
-                }
                 self.landing
                     .entry(*id)
                     .or_default()

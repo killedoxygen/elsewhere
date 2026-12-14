@@ -40,8 +40,11 @@ fn pane() {
             permissions: None,
         })
         .collect();
-    time("Order parent column, 25k", 4, || {
-        black_box(pane.ordered(black_box(&entries)));
+    let parent = Location::Remote("/photos".into());
+    pane.supply(parent.clone(), Ok(entries.clone()));
+    assert_eq!(pane.branch_order(&parent).unwrap().len(), entries.len());
+    time("Read ordered parent column, 25k", 5000, || {
+        black_box(pane.branch_order(black_box(&parent)));
     });
     pane.loaded(Nav::Go, path, entries);
     time("Select 25k and total bytes", 40, || {

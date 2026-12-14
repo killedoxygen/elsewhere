@@ -34,7 +34,6 @@ pub enum Dialog {
     Bandwidth,
     FileLimit,
     Find(Side),
-    Results(Side),
     /// Change part of several names at once.
     Rename(Arc<Selection>),
     Sites,

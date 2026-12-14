@@ -38,38 +38,52 @@ impl Desktop {
                     _ => "asking in Transfers",
                 }
             } else if edit.pending.is_some() {
-                "waiting for its host"
-            } else if edit.unsynced {
-                "changed only on this computer"
+                "saved in your editor"
             } else {
                 "as you last saved it"
             };
             let icon = explorer::view::object_for(file.name(), explorer::Kind::File, true);
-            let about = row()
-                .flex_none()
-                .gap(px(2.))
-                .child(
-                    control(Icon::Open, p)
-                        .size(px(24.))
-                        .action(("open", id), cx, Action::EditFile(file.clone()))
-                        .tooltip(hint("Open it again", p)),
-                )
-                .child(
-                    control(Icon::Folder, p)
-                        .size(px(24.))
-                        .action(
-                            ("reveal", id),
-                            cx,
-                            Action::ShowInSystem(edit.copy.directory.path().to_owned()),
-                        )
-                        .tooltip(hint("Show your copy", p)),
-                )
-                .child(
-                    control(Icon::Close, p)
-                        .size(px(24.))
-                        .action(("stop", id), cx, Action::StopEdit(id))
-                        .tooltip(hint("Stop sending its saves back", p)),
-                );
+            let about = if edit.pending.is_some() && edit.uploading.is_none() {
+                row()
+                    .gap(px(4.))
+                    .flex_none()
+                    .child(kit::answer("Discard", false, true, p).tap(
+                        ("discard", id),
+                        cx,
+                        move |d: &mut Self| d.app.discard_edit(id),
+                    ))
+                    .child(kit::answer("Upload changes", true, false, p).tap(
+                        ("upload", id),
+                        cx,
+                        move |d: &mut Self| d.app.upload_edit(id),
+                    ))
+            } else {
+                row()
+                    .flex_none()
+                    .gap(px(2.))
+                    .child(
+                        control(Icon::Open, p)
+                            .size(px(24.))
+                            .action(("open", id), cx, Action::EditFile(file.clone()))
+                            .tooltip(hint("Open it again", p)),
+                    )
+                    .child(
+                        control(Icon::Folder, p)
+                            .size(px(24.))
+                            .action(
+                                ("reveal", id),
+                                cx,
+                                Action::ShowInSystem(edit.copy.directory.path().to_owned()),
+                            )
+                            .tooltip(hint("Show your copy", p)),
+                    )
+                    .child(
+                        control(Icon::Close, p)
+                            .size(px(24.))
+                            .action(("stop", id), cx, Action::StopEdit(id))
+                            .tooltip(hint("Stop watching this file", p)),
+                    )
+            };
             rows = rows.child(
                 kit::line(p)
                     .still()
@@ -87,7 +101,7 @@ impl Desktop {
         };
         col()
             .gap(px(10.))
-            .child(self.sentence(say, "Each save is sent back to where the file came from."))
+            .child(self.sentence(say, "Choose which saved changes to upload."))
             .child(rows)
             .child(row().justify_end().child(primary("Done", p).tap(
                 "done-edits",

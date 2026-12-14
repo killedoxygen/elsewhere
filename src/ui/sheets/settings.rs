@@ -86,7 +86,7 @@ impl Desktop {
         };
         let item = m
             .item(Icon::Stepper, "Files at once", "")
-            .child(detail(count, p.ink_3));
+            .trail(detail(count, p.ink_3).flex_none());
         let current = prefs.max_files.to_string();
         m.add(item, move |d| d.ask(Dialog::FileLimit, current.clone()));
         let speed = if prefs.bandwidth_kib == 0 {

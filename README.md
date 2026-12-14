@@ -83,7 +83,7 @@ Drag between folders, onto a folder's row, or drop desktop files onto any folder
 
 A file in flight shows on its own row in the folder it is headed for: filling in, waiting its turn, or asking what to do. The list of transfers groups everything by where it is going.
 
-Remote edits use a local working copy. Keep Elsewhere running while you edit. Saves upload automatically, and the file asks on its row if it changed there in the meantime. **Settings → Files open in your editor** shows your working copies.
+Remote edits use a local working copy. Keep Elsewhere running while you edit. After saving, choose **Upload changes** on the file’s row. If the remote file has changed, Elsewhere asks before replacing it. **Discard** stops watching and keeps your unsent working copy on this computer. **Settings → Files open in your editor** shows your working copies.
 
 A file that is already there asks on its own row: **Skip**, **Replace** or **Keep both**. When several ask at once, the list of transfers offers one answer for all of them. New conflicts still ask for a decision.
 

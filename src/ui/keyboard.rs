@@ -3,7 +3,7 @@
 use super::*;
 use crate::model::Batch;
 use explorer::{
-    Kind, Location,
+    Kind,
     folder::{Mode, Nav},
 };
 
@@ -91,6 +91,12 @@ impl Desktop {
             }
         } else if let Some(Field::Path(side)) = self.editing {
             match key {
+                "tab" => self.complete(side),
+                "up" | "down" => {
+                    if let Some(s) = &mut self.suggestions {
+                        s.step(if key == "down" { 1 } else { -1 })
+                    }
+                }
                 "enter" if !e.is_held => self.go_to_typed(side),
                 "escape" => self.view.path = None,
                 _ => return,
@@ -143,6 +149,8 @@ impl Desktop {
             self.apply(Action::CloseCompare);
         } else if self.comparing() {
             self.compare_key(key, command);
+        } else if self.searching(front) {
+            self.match_key(active, key, command);
         } else if stage == Stage::Open {
             if !self.file_key(e, command, w, cx) {
                 return;
@@ -171,13 +179,20 @@ impl Desktop {
         if typed.is_empty() {
             return;
         }
-        let pane = self.app.pane(side);
-        let to = match &pane.path {
-            Location::Local(_) if std::path::Path::new(&typed).is_absolute() => {
-                Location::Local(typed.into())
-            }
-            here => here.resolve(&typed, &pane.home),
-        };
+        if let Some(address) = self.app.typed_address(side, &typed) {
+            return match address {
+                Ok(request) => self.app.open_in(side, request),
+                Err(e) => self.app.notice(e.to_string()),
+            };
+        }
+        let selected = self
+            .suggestions
+            .as_ref()
+            .filter(|s| s.prefix != typed)
+            .and_then(|s| s.selected());
+        let to = self
+            .app
+            .typed_path(side, selected.as_deref().unwrap_or(&typed));
         self.apply(Action::Navigate(side, to));
     }
 

@@ -1,6 +1,5 @@
 //! What is asked over everything else. A prompt says the thing, then qualifies it in a
 //! quieter tone, and its button repeats the verb.
-mod find;
 mod info;
 mod keys;
 mod preview;
@@ -41,7 +40,6 @@ impl Desktop {
     pub(super) fn sheet(&self, dialog: Dialog, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let (width, body): (f32, Div) = match dialog {
-            Dialog::Results(side) => (502., self.search_results(side, cx)),
             Dialog::Sites => (486., self.sites(None, cx)),
             Dialog::ImportSites(list) => (486., self.sites(Some(&list), cx)),
             Dialog::Server(form) => (

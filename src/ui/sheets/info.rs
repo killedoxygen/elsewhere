@@ -107,8 +107,8 @@ impl Desktop {
                     .iter()
                     .all(|e| matches!(e.kind, Kind::File | Kind::Folder)),
         };
-        self.info = Some(info);
         self.ask(Dialog::Info(items), "");
+        self.info = Some(info);
     }
 
     pub(super) fn info(&self, items: &Arc<Selection>, cx: &Context<Self>) -> Div {

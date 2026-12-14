@@ -455,6 +455,5 @@ impl Model {
             self.refresh_tab(id);
         }
         self.start_next();
-        self.flush_edits();
     }
 }

@@ -112,6 +112,9 @@ pub struct Desktop {
     /// When something was last moved to the trash, while putting it back is on offer.
     binned: Option<std::time::Instant>,
     comparison: UniformListScrollHandle,
+    suggestions: Option<crate::model::Suggestions>,
+    matches: UniformListScrollHandle,
+    match_index: usize,
     choices: ScrollHandle,
     /// Kept from the last frame so the rail can measure what it writes.
     text: Option<std::rc::Rc<WindowTextSystem>>,
@@ -149,7 +152,10 @@ impl Desktop {
                     this.view.filter_text = text.clone();
                     this.apply(Action::Filter(side, text));
                 }
-                Some(Field::Path(_)) => this.view.path_text = text,
+                Some(Field::Path(side)) => {
+                    this.suggestions = this.app.suggest(side, &text);
+                    this.view.path_text = text;
+                }
                 Some(Field::Name(_)) => this.view.name_text = text,
                 Some(Field::Prompt) => this.view.prompt = text,
                 Some(Field::Second) => this.view.second = text,
@@ -222,6 +228,9 @@ impl Desktop {
             binned: None,
             comparison: Default::default(),
             choices: Default::default(),
+            suggestions: None,
+            matches: Default::default(),
+            match_index: 0,
             text: None,
             chrome: Chrome::default(),
             resizing: false,
@@ -235,7 +244,7 @@ impl Desktop {
     }
 
     fn dismiss(&mut self) {
-        self.app.search = None;
+        self.info = None;
         if matches!(
             self.view.dialog,
             Some(Dialog::Preview(..) | Dialog::Versions(..))
@@ -355,6 +364,9 @@ impl Desktop {
         }
         let field = self.field();
         let changed = field != self.editing;
+        if changed {
+            self.suggestions = None;
+        }
         self.editing = field;
         let v = &mut self.view;
         let empty = String::new();
@@ -525,6 +537,12 @@ impl Render for Desktop {
             self.view.split,
         );
         self.view.shelf = self.layout.shelf > 0.;
+        if self.app.search.as_ref().is_some_and(|s| {
+            self.app.folders.tab(s.tab).and_then(|t| t.node()).as_ref() != Some(&s.root)
+                || self.comparing()
+        }) {
+            self.app.search = None;
+        }
         // A transfer started asking somewhere that may be out of view.
         if std::mem::take(&mut self.app.asking) && !self.answer_in_view() {
             self.view.transfers = true;
@@ -583,7 +601,10 @@ impl Render for Desktop {
                     this.chrome.released()
                 }),
             );
-        root = root.bg(p.back).child(self.workspace(cx));
+        root = root
+            .bg(p.back)
+            .child(self.workspace(cx))
+            .children(self.completions(cx));
         if self.chrome.resizable_edges() {
             root = root.children(kit::window::edges(cx));
         }
