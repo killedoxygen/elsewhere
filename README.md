@@ -89,13 +89,17 @@ A file that is already there asks on its own row: **Skip**, **Replace** or **Kee
 
 In **Compare**, expand a folder and tick each file on the side you want to send from. Press Enter to review replacements. You can include both directions in the same transfer. Comparison respects each folder’s hidden file setting and never deletes files.
 
-Regular folder copies include hidden files and skip links and special files. Deleting on this computer moves to the Trash and offers to undo; deleting elsewhere asks first and is permanent, folders included.
+Folder copies include hidden files and skip links and special files. When a move needs a copy, Elsewhere checks the published files against the originals before removing anything. Skipped items, conflicts and interrupted copies leave the originals in place. Cleanup removes only the files it checked and then empty folders. If a server refuses a removal during cleanup, check both locations.
 
-Select several entries and press F2 to replace part of each name, with every new name shown before anything changes. **Info and permissions** shows who may do what as tick boxes, with the octal number beside them, for Unix and SFTP entries. Batch operations check the selection before making changes and report where they stop if a later edit fails.
+Local deletion uses the Trash by default. Remote deletion asks first and is permanent. Elsewhere refuses recursive WebDAV deletion because it cannot limit the server’s deletion to the reviewed items.
+
+Select several entries and press F2 to replace part of each name, with every new name shown before anything changes. For Unix and SFTP folders, choose **Include everything inside** in **Info and permissions** to count how many items would change. This applies the same permissions to files and folders, including hidden ones. Links and special files are skipped.
 
 **Settings → Check each file after it arrives** compares the source with the closed staging file before publication. This costs an extra read of both files. Open a completed transfer to see elapsed time, retries, verification count and the SHA-256 digest for a verified single file. The speed setting under **Sending** limits copy payload across new jobs in the window. Zero is unlimited.
 
-**Remember where I have been** stores recent folder paths and transfer history on this device. Turn it off in **Settings** to clear that history and disable recovery across launches. Saved folder pairs are kept separately.
+**Files at once** limits concurrent file copies in the window, including files inside folders. Enter 0 for automatic scheduling. **Keep dates on local and SFTP files** preserves modification times when the source provides them. SFTP stores whole seconds.
+
+**Remember where I have been** stores recent folders and transfer history on this device. Enable **Reopen tabs on launch** to restore both sides and reconnect on the next launch. Explicit startup paths and additional windows open independently. Turning history off clears saved tabs and disables recovery across launches. Saved folder pairs are kept separately.
 
 ## Long-distance transfers
 
