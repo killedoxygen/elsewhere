@@ -22,15 +22,16 @@ The command line only uses built-in connections. SSH requires an existing host k
 
 ```sh
 elsewhere copy ./archive.zip sftp://sam@studio/~/archive.zip --keychain --resume --verify --json
-elsewhere copy ./data ./backup/data --limit-kib 2048
+elsewhere copy ./data ./backup/data --limit-kib 2048 --max-files 4 --preserve-times
 elsewhere chmod 640 ./report.csv ./summary.csv --dry-run
+elsewhere chmod 750 ./reports --recursive --dry-run
 ```
 
-`copy` takes the exact destination path. Its parent must exist. It refuses to overwrite a file unless you pass `--replace`. Use `sync` to merge folders. `chmod` applies to the listed files and directories only. It refuses links and special files.
+`copy` takes the exact destination path. Its parent must exist. It refuses to overwrite a file unless you pass `--replace`. Use `sync` to merge folders. `chmod` applies to the named items by default. With `--recursive`, it reports the count before changing files and folders, including hidden ones. Links and special files inside those folders are skipped. Use `--dry-run` to inspect counts without applying changes.
 
 Use `--resume` from the first invocation for a regular file. Repeat the command after interruption. Elsewhere records the source metadata, SSH identities, staging ID and any replacement approval under `elsewhere/automation` in the OS configuration directory. It locks that destination across participating processes, checks the previous contents before replacing them, and compares a saved prefix before reusing it. Interrupted parallel writes can leave gaps. If a prefix or identity check fails, review the destination and start a fresh copy without `--resume`. A successful resumed copy clears the checkpoint. Copying without this option does not create or consume a checkpoint.
 
-`--verify` reads the staged file and source back before publication. A successful single-file read-back produces a SHA-256 digest. `--limit-kib` caps the flow of copied data in KiB per second. Protocol buffers, comparison reads and verification traffic can change the instantaneous network rate.
+`--verify` reads the staged file and source back before publication. A successful single-file read-back produces a SHA-256 digest. `--limit-kib` caps the flow of copied data in KiB per second. `--max-files` limits concurrent files across a run and `--preserve-times` keeps modification dates on local and SFTP files. Protocol buffers, comparison reads and verification traffic can change the instantaneous network rate.
 
 ## Preview and save a one-way rule
 

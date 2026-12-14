@@ -7,7 +7,10 @@ use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand};
 use engine::{
     search,
-    transfer::{Bandwidth, Engine, Guard, Node, Policy, Progress, Transfer, permission_mode},
+    transfer::{
+        Bandwidth, Engine, FileLimit, Guard, Node, Policy, Progress, Transfer, permission_mode,
+        permissions,
+    },
 };
 use explorer::Kind;
 use serde_json::{Value, json};
@@ -73,6 +76,9 @@ enum Command {
     /// Set three octal permission digits on selected Unix or SFTP paths.
     Chmod {
         mode: String,
+        /// Count and include descendants (also hidden files), skipping links.
+        #[arg(long)]
+        recursive: bool,
         #[arg(required = true)]
         paths: Vec<String>,
     },
@@ -90,6 +96,12 @@ struct Options {
     /// Read back staged copies before publication and report SHA-256.
     #[arg(long, global = true)]
     verify: bool,
+    /// Preserve modification dates on local and SFTP destinations.
+    #[arg(long, global = true)]
+    preserve_times: bool,
+    /// Limit concurrent files, including descendants. Zero is automatic.
+    #[arg(long, global = true, default_value_t = 0)]
+    max_files: usize,
     /// Limit aggregate copy payload in KiB/s. Zero is unlimited.
     #[arg(long, global = true, default_value_t = 0)]
     limit_kib: u64,
@@ -170,13 +182,27 @@ impl Cli {
                 )
                 .await?;
             }
-            Command::Chmod { paths, mode } => {
+            Command::Chmod {
+                paths,
+                mode,
+                recursive,
+            } => {
                 let octal = permission_mode(&mode)?;
                 let mut selected = vec![];
                 for path in paths {
                     let node = session.path(&path).await?;
                     node.check_permissions(&session.engine.pool).await?;
                     selected.push(node);
+                }
+                if recursive {
+                    let root = selected[0].label();
+                    let plan = permissions::Plan::prepare(selected, &session.engine.pool, || false)
+                        .await?;
+                    options.event("plan",&root,json!({"items":plan.count(),"changes":plan.changes(octal),"skipped":plan.skipped,"mode":mode}));
+                    if !options.dry_run {
+                        plan.apply(&session.engine.pool, octal).await?;
+                    }
+                    return Ok(());
                 }
                 for node in selected {
                     if !options.dry_run {
@@ -212,9 +238,7 @@ impl Cli {
                     resume && !options.dry_run,
                 )
                 .await?;
-                options
-                    .execute_job(&session.engine, job, session.budget.clone())
-                    .await?;
+                options.execute_job(&session, job).await?;
                 if let Some(checkpoint) = checkpoint {
                     checkpoint.finish()?;
                 }
@@ -253,12 +277,7 @@ impl Options {
             println!("{prefix}{action}  {path}{details}");
         }
     }
-    async fn execute_job(
-        &self,
-        engine: &Engine,
-        job: Transfer,
-        budget: Option<Arc<Bandwidth>>,
-    ) -> Result<()> {
+    async fn execute_job(&self, session: &Session, job: Transfer) -> Result<()> {
         let source = job.from.label();
         let target = job.to.label();
         let action = if job.policy == Policy::Replace {
@@ -271,9 +290,10 @@ impl Options {
             return Ok(());
         }
         let progress = Arc::new(Progress::default());
-        progress.configure(self.verify, budget);
+        progress.configure(self.verify, session.budget.clone());
+        progress.file_options(session.files.clone(), self.preserve_times);
         let start = Instant::now();
-        job.run(engine.clone(), progress.clone())
+        job.run(session.engine.clone(), progress.clone())
             .await
             .with_context(|| format!("Could not copy {source} to {target}"))?;
         self.event(action,&target,json!({"source":source,"bytes":progress.bytes.load(Relaxed),

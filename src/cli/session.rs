@@ -63,11 +63,13 @@ pub struct Session {
     pub options: Options,
     pub engine: Engine,
     pub budget: Option<Arc<Bandwidth>>,
+    pub files: Arc<FileLimit>,
 }
 impl Session {
     pub fn new(options: Options) -> Self {
         Self {
             budget: Bandwidth::new(options.limit_kib),
+            files: FileLimit::new(options.max_files),
             options,
             engine: Engine {
                 pool: Default::default(),

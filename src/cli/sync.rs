@@ -191,10 +191,7 @@ async fn execute_plan(ctx: &Session, jobs: Vec<Transfer>) -> Result<()> {
             && pending.len() < limit
             && let Some(job) = jobs.next()
         {
-            pending.push(
-                ctx.options
-                    .execute_job(&ctx.engine, job, ctx.budget.clone()),
-            );
+            pending.push(ctx.options.execute_job(ctx, job));
         }
         let Some(result) = pending.next().await else {
             return outcome;

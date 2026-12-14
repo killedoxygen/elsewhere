@@ -50,7 +50,9 @@ with tempfile.TemporaryDirectory() as work:
     command("sync", source, dest, fail=True)
     command("copy", file, output, fail=True)
     assert output.read_bytes() == b"first"
-    command("copy", file, output, "--replace", "--verify")
+    os.utime(file, (1234567890, 1234567890))
+    command("copy", file, output, "--replace", "--verify", "--preserve-times", "--max-files", "1")
+    assert output.stat().st_mtime == file.stat().st_mtime
     assert output.read_bytes() == b"other"
     # On a default macOS volume these spellings refer to the same entry.
     # A copy without replacement must leave the existing bytes intact.
@@ -66,6 +68,11 @@ with tempfile.TemporaryDirectory() as work:
         assert all(p.stat().st_mode & 0o777 == 0o640 for p in (file, output))
         (source / "cycle").symlink_to(source)
         command("chmod", "777", source / "cycle", fail=True)
+        review = command("chmod", "700", source, "--recursive", "--dry-run")[0]
+        assert review["skipped"] == 1 and review["changes"] >= 1
+        assert file.stat().st_mode & 0o777 == 0o640
+        command("chmod", "700", source, "--recursive")
+        assert file.stat().st_mode & 0o777 == 0o700
         link = root / "link"
         link.symlink_to(existing)
         command("copy", file, link, "--replace", fail=True)
