@@ -27,6 +27,7 @@ mod empty;
 mod grid;
 mod headings;
 mod keys;
+mod lines;
 mod list;
 mod object;
 mod row;
@@ -37,6 +38,7 @@ pub use headings::headings;
 pub use headings::summary;
 pub use keys::key;
 pub use object::object_for;
+pub use row::listed;
 
 use crate::{
     Entry, Folder, Location,
@@ -70,10 +72,11 @@ impl Default for Details {
 }
 
 impl Details {
-    pub(crate) const SIZE: f32 = 64.;
-    pub(crate) const MODIFIED: f32 = 108.;
-    pub(crate) const KIND: f32 = 104.;
-    pub(crate) const PERMISSIONS: f32 = 84.;
+    /// How wide each column is, for anything else that sets the same things under them.
+    pub const SIZE: f32 = 64.;
+    pub const MODIFIED: f32 = 108.;
+    pub const KIND: f32 = 104.;
+    pub const PERMISSIONS: f32 = 84.;
     /// A list narrower than this keeps the name and the size and lets the rest go.
     const ROOMY: f32 = 440.;
 
@@ -141,12 +144,12 @@ pub struct Mark {
     /// The row fills in to this share as something arrives into it. The number tells one
     /// arrival from another, so each eases from where it was.
     pub fill: Option<(u64, f32)>,
-    /// Words in place of the size and the date, such as "62%  Uploading".
-    pub status: Option<SharedString>,
-    /// The status is about something moving, and is drawn in the accent.
-    pub moving: bool,
-    /// Words in place of the date alone, such as "Just now".
+    /// Words where the size would be, such as "62%".
+    pub amount: Option<SharedString>,
+    /// Words where the date would be, such as "Uploading", "Waiting" or "Just now".
     pub when: Option<SharedString>,
+    /// Those words are about something moving, and are drawn in the accent.
+    pub moving: bool,
     /// Buttons at the end of the row. The last is the one to press.
     pub answers: Vec<SharedString>,
     /// Drawn fainter: cut, waiting its turn, or not allowed.
@@ -165,6 +168,8 @@ pub struct Ghost {
     pub id: u64,
     pub entry: Entry,
     pub mark: Mark,
+    /// The folder it belongs in, when that is one opened in place below this one.
+    pub under: Option<Location>,
 }
 
 /// The row an intent is about.
@@ -286,6 +291,11 @@ pub trait Host: Sized + 'static {
     fn ghosts(&self, _key: Key) -> Vec<Ghost> {
         Vec::new()
     }
+    /// Everything waiting for an answer, listed or not. A list asks on the row itself;
+    /// layouts with no room for buttons draw these as rows above their own shape.
+    fn asking(&self, _key: Key) -> Vec<Ghost> {
+        Vec::new()
+    }
     /// A small picture to draw in place of an entry's object, where the layout has room.
     fn picture(
         &self,
@@ -347,18 +357,41 @@ pub fn folder<H: Host>(host: &mut H, key: Key, cx: &Context<H>) -> AnyElement {
         let empty = host.empty(key).unwrap_or_else(|| Empty::of(folder));
         return empty::draw(empty, key, &look, cx).into_any_element();
     }
+    let listed = matches!(folder.mode(), Mode::List | Mode::Tree);
     let body = match folder.mode() {
         Mode::List | Mode::Tree => list::draw(host, key, ghosts, cx).into_any_element(),
-        Mode::Icons => grid::draw(host, key, &look, cx).into_any_element(),
-        Mode::Columns => columns::draw(host, key, &look, cx).into_any_element(),
+        Mode::Icons => grid::draw(host, key, &look, ghosts, cx).into_any_element(),
+        Mode::Columns => columns::draw(host, key, &look, ghosts, cx).into_any_element(),
+    };
+    // Tiles and columns have no room for buttons, so what is asking is asked above them.
+    let asking: Vec<AnyElement> = if listed {
+        Vec::new()
+    } else {
+        host.asking(key)
+            .iter()
+            .map(|ghost| row::asking(ghost, key, &look, cx))
+            .collect()
     };
     let p = look.palette;
     div()
         .id(("explorer", key))
         .size_full()
+        .flex()
+        .flex_col()
         .overflow_hidden()
         .opacity(look.opacity)
-        .child(body)
+        .when(!asking.is_empty(), |area| {
+            area.child(
+                div()
+                    .flex_none()
+                    .pt(px(4.))
+                    .pb(px(4.))
+                    .border_b_1()
+                    .border_color(p.line)
+                    .children(asking),
+            )
+        })
+        .child(div().flex_1().min_h_0().child(body))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |host, _, w, cx| {

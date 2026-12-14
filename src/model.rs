@@ -64,6 +64,8 @@ pub struct Model {
     pub pool: Pool,
     /// Where each open session starts.
     homes: BTreeMap<String, Location>,
+    /// The folder last shown on each host, so a tab that returns to one starts there.
+    visited: BTreeMap<String, Location>,
     attempts: BTreeMap<String, Attempt>,
     sign_in: std::collections::VecDeque<(u64, engine::remote::native::Challenge)>,
     retries: BTreeMap<String, Retry>,
@@ -120,6 +122,7 @@ impl Model {
             host_revision: 0,
             pool: Pool::new(),
             homes: BTreeMap::new(),
+            visited: BTreeMap::new(),
             attempts: BTreeMap::new(),
             sign_in: Default::default(),
             retries: BTreeMap::new(),

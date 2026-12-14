@@ -173,7 +173,21 @@ pub fn buttons<V: Framed>(maximized: bool, p: Palette, cx: &Context<V>) -> Div {
         .border(px(1.5))
         .border_color(p.ink_2)
         .into_any_element();
-    let cross = glyph(Icon::Close, p.ink_2).into_any_element();
+    // On the fill it gains under the pointer, the cross is drawn in that fill's own ink.
+    let cross = |ink: Rgba, over: bool| {
+        div()
+            .absolute()
+            .inset_0()
+            .opacity(if over { 0. } else { 1. })
+            .group_hover("close", move |s| s.opacity(if over { 1. } else { 0. }))
+            .child(glyph(Icon::Close, ink))
+    };
+    let cross = div()
+        .relative()
+        .size(px(24.))
+        .child(cross(p.ink_2, false))
+        .child(cross(p.on_there, true))
+        .into_any_element();
     let minimise = face("minimise", dash)
         .hover(move |s| s.bg(p.behind))
         .tooltip(hint("Minimise", p));
@@ -181,6 +195,7 @@ pub fn buttons<V: Framed>(maximized: bool, p: Palette, cx: &Context<V>) -> Div {
         .hover(move |s| s.bg(p.behind))
         .tooltip(hint(if maximized { "Restore" } else { "Maximise" }, p));
     let close = face("close", cross)
+        .group("close")
         .hover(move |s| s.bg(p.there))
         .tooltip(hint("Close", p));
     #[cfg(target_os = "windows")]

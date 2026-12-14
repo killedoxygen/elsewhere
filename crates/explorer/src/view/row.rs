@@ -1,16 +1,9 @@
-//! One row of a list or a tree. Every state a row can be in keeps the one row height, and
-//! says what is true of the file in words beside its name.
-use super::{Details, Dragged, Host, Intent, Key, Look, Mark, Target, object_for};
+//! One listed thing, drawn as a line. Every state it can be in keeps the one row height
+//! and says what is true of the file in words beside its name.
+use super::{Details, Dragged, Ghost, Host, Intent, Key, Look, Mark, Target, object_for};
 use crate::{Entry, Kind};
 use gpui::{prelude::*, *};
-use kit::{
-    Icon, STRONG, button, detail, format, glyph, hint, label, metric, object, primary,
-    progress_fill, row,
-};
-
-/// One level of a tree is this far in from the one above.
-const INDENT: f32 = 18.;
-const CHEVRON: f32 = 16.;
+use kit::{Align, Line, answer, format, hint, line, opener, row};
 
 /// Everything a row is drawn from.
 pub(super) struct Shown<'a> {
@@ -31,15 +24,162 @@ pub(super) struct Shown<'a> {
     pub dragging: SharedString,
 }
 
-/// The object for an entry, in the stock of the place it is in.
-pub(super) fn icon(entry: &Entry, local: bool) -> Icon {
-    if entry.kind == Kind::Folder && local {
-        Icon::LocalFolder
+/// What a drag of this row is called while it follows the pointer.
+pub(super) fn dragging(entry: &Entry, selected: bool, chosen: usize) -> SharedString {
+    if selected && chosen > 1 {
+        format!("{chosen} items").into()
     } else {
-        object_for(&entry.name, entry.kind)
+        entry.name.clone().into()
     }
 }
 
+/// The part every layout shares: the object, the name or the field it is typed in, the
+/// note, and what the line is drawn on.
+pub(super) fn face(entry: &Entry, mark: &Mark, selected: bool, look: &Look) -> Line {
+    let note = mark
+        .note
+        .clone()
+        .or_else(|| entry.target.as_ref().map(|to| format!("to {to}").into()));
+    line(look.palette)
+        .object(object_for(&entry.name, entry.kind, look.local))
+        .name(entry.name.clone())
+        .field(mark.field.clone())
+        .note(note)
+        .alarm(mark.alarm)
+        .quiet(entry.hidden)
+        .faint(mark.dim || look.stale)
+        .selected(selected, look.active)
+        .held(!mark.answers.is_empty() || mark.fill.is_some())
+        .lit(mark.flash)
+        .fill(mark.fill, look.reduce_motion)
+}
+
+/// An entry as a line of a list, with the columns its folder shows at this width. Lists
+/// outside a folder that show the same things, such as a comparison of two, draw them
+/// through this so both are set in the same slots under the same headings.
+pub fn listed(entry: &Entry, mark: &Mark, selected: bool, look: &Look) -> Line {
+    cells(
+        face(entry, mark, selected, look),
+        entry,
+        mark,
+        look.details.fitting(look.width),
+        look,
+    )
+}
+
+/// The buttons a row is asking with. The last is the one to press.
+pub(super) fn answers<H: Host>(
+    mut line: Line,
+    mark: &Mark,
+    key: Key,
+    target: Target,
+    look: &Look,
+    cx: &Context<H>,
+) -> Line {
+    let p = look.palette;
+    let last = mark.answers.len().saturating_sub(1);
+    for (choice, title) in mark.answers.iter().enumerate() {
+        line = line.trail(
+            answer(title.clone(), choice == last, choice == 0 && last > 0, p)
+                .id(("answer", choice))
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |host, _, w, cx| {
+                    cx.stop_propagation();
+                    host.act(key, Intent::Answer { target, choice }, w, cx);
+                    cx.notify()
+                })),
+        );
+    }
+    line
+}
+
+/// The columns after the name, each in its fixed width so headings line up with them.
+/// A transfer speaks through the same columns: how far along where the size would be,
+/// what it is doing where the date would be.
+fn cells(mut line: Line, entry: &Entry, mark: &Mark, details: Details, look: &Look) -> Line {
+    let p = look.palette;
+    let live = if mark.moving { p.accent } else { p.ink_3 };
+    if details.kind {
+        line = line.cell(entry.kind_label(), Details::KIND, Align::Start);
+    }
+    // Without a date column, what it is doing is said where the size would be.
+    let amount = mark
+        .amount
+        .clone()
+        .or_else(|| mark.when.clone().filter(|_| !details.modified));
+    if details.size {
+        line = match amount {
+            Some(amount) => line.cell_in(amount, Details::SIZE, Align::End, live),
+            None if entry.kind == Kind::File => {
+                line.cell(format::bytes(entry.size), Details::SIZE, Align::End)
+            }
+            None => line.cell("", Details::SIZE, Align::End),
+        };
+    }
+    if details.modified {
+        line = match &mark.when {
+            Some(when) => {
+                let ink = if mark.moving {
+                    p.accent
+                } else if mark.dim {
+                    p.ink_3
+                } else {
+                    p.ink
+                };
+                line.cell_in(when.clone(), Details::MODIFIED, Align::Start, ink)
+            }
+            None => line.cell(
+                format::date(entry.modified),
+                Details::MODIFIED,
+                Align::Start,
+            ),
+        };
+    }
+    if details.permissions {
+        line = line.cell(
+            entry.permission_text().unwrap_or_default(),
+            Details::PERMISSIONS,
+            Align::Start,
+        );
+    }
+    line
+}
+
+/// The chevron that opens a folder in place, for the slot before the icon.
+fn chevron<H: Host>(
+    key: Key,
+    row_index: usize,
+    open: bool,
+    look: &Look,
+    cx: &Context<H>,
+) -> Stateful<Div> {
+    row()
+        .size_full()
+        .justify_center()
+        .child(opener(open, look.palette.ink_3))
+        .id(("unfold", row_index))
+        .cursor_pointer()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |host, _, w, cx| {
+                cx.stop_propagation();
+                host.act(key, Intent::Focus, w, cx);
+                host.act(
+                    key,
+                    Intent::Unfold {
+                        row: row_index,
+                        open: !open,
+                    },
+                    w,
+                    cx,
+                );
+                cx.notify()
+            }),
+        )
+}
+
+/// A row of a list or a tree.
 pub(super) fn draw<H: Host>(
     shown: Shown<'_>,
     key: Key,
@@ -47,7 +187,6 @@ pub(super) fn draw<H: Host>(
     details: Details,
     cx: &Context<H>,
 ) -> AnyElement {
-    let p = look.palette;
     let Shown {
         entry,
         target,
@@ -61,175 +200,106 @@ pub(super) fn draw<H: Host>(
         generation,
         dragging,
     } = shown;
-    let faint = mark.dim || look.stale;
-    let mut line = row()
-        .relative()
-        .w_full()
-        .h_full()
-        .pl(px(4.))
-        .pr(px(8.))
-        .gap(px(8.))
-        .rounded(px(6.));
-    if selected {
-        line = line
-            .bg(if look.active {
-                p.selected
-            } else {
-                p.selected_idle
-            })
-            .when(above, |r| r.rounded_t_none())
-            .when(below, |r| r.rounded_b_none());
-    } else if mark.flash > 0. {
-        let lit = Rgba {
-            a: mark.flash.clamp(0., 1.),
-            ..p.selected
-        };
-        line = line.bg(p.surface.blend(lit));
-    } else if !mark.answers.is_empty() || mark.fill.is_some() {
-        line = line.bg(p.selected_idle);
-    } else {
-        line = line.hover(move |style| style.bg(p.hover));
-    }
-    if let Some((id, share)) = mark.fill {
-        line = line.child(progress_fill(id, share, p.selected, look.reduce_motion));
-    }
-    if depth > 0 {
-        line = line.child(div().w(px(depth as f32 * INDENT)).flex_none());
-    }
+    let mut line = face(entry, &mark, selected, look)
+        .indent(depth)
+        .joined(above, below);
     if tree {
         // Every row of a tree keeps the chevron's room, so names line up down the list.
-        let gutter = row()
-            .w(px(CHEVRON))
-            .h_full()
-            .flex_none()
-            .justify_center()
-            .mr(px(-4.));
         line = match (unfolded, target) {
-            (Some(open), Target::Row(row)) => {
-                let chevron = if open {
-                    Icon::SortDown
-                } else {
-                    Icon::ChevronRight
-                };
-                line.child(
-                    gutter
-                        .child(glyph(chevron, p.ink_3).size(px(22.)))
-                        .id(("unfold", row))
-                        .cursor_pointer()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |host, _, w, cx| {
-                                cx.stop_propagation();
-                                host.act(key, Intent::Focus, w, cx);
-                                host.act(key, Intent::Unfold { row, open: !open }, w, cx);
-                                cx.notify()
-                            }),
-                        ),
-                )
-            }
-            _ => line.child(gutter),
+            (Some(open), Target::Row(row)) => line.lead(chevron(key, row, open, look, cx)),
+            _ => line.lead_kept(),
         };
     }
-    let quiet = entry.hidden || faint;
-    line = line.child(object(icon(entry, look.local)).when(quiet, |i| i.opacity(0.5)));
-    let mut name = row().flex_1().gap(px(6.)).overflow_hidden();
-    name = match &mark.field {
-        Some(field) => name.child(
-            row()
-                .flex_1()
-                .h(px(22.))
-                .px(px(5.))
-                .rounded(px(5.))
-                .border_1()
-                .border_color(p.accent)
-                .bg(p.surface)
-                .child(field.clone()),
-        ),
-        None => name.child(
-            label(entry.name.clone())
-                .flex_shrink_0()
-                .max_w_full()
-                .when(quiet, |l| l.text_color(p.ink_3)),
-        ),
-    };
-    if let Some(note) = &mark.note {
-        name =
-            name.child(label(note.clone()).text_color(if mark.alarm { p.accent } else { p.ink_3 }));
-    } else if let Some(leads) = &entry.target {
-        name = name.child(label(format!("to {leads}")).text_color(p.ink_3));
-    }
-    line = line.child(name);
-    if !mark.answers.is_empty() {
-        let last = mark.answers.len() - 1;
-        let mut answers = row().flex_none().gap(px(4.));
-        for (choice, title) in mark.answers.iter().enumerate() {
-            let face = if choice == last {
-                primary(title.clone(), p)
-            } else if choice == 0 && last > 0 {
-                button(title.clone(), p).text_color(p.ink_2)
-            } else {
-                button(title.clone(), p).font_weight(STRONG)
-            };
-            answers = answers.child(
-                face.h(px(22.))
-                    .px(px(8.))
-                    .id(("answer", choice))
-                    .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |host, _, w, cx| {
-                        cx.stop_propagation();
-                        host.act(key, Intent::Answer { target, choice }, w, cx);
-                        cx.notify()
-                    })),
-            );
-        }
-        line = line.child(answers);
-    } else if let Some(status) = &mark.status {
-        line = line.child(
-            detail(status.clone(), if mark.moving { p.accent } else { p.ink_3 })
-                .flex_none()
-                .text_right(),
-        );
+    line = if mark.answers.is_empty() {
+        cells(line, entry, &mark, details, look)
     } else {
-        line = columns(line, entry, &mark, details, look);
-    }
-    let id = match target {
-        Target::Row(row) => ElementId::from(("row", row)),
-        Target::Ghost(id) => ElementId::from(("ghost", id)),
+        answers(line, &mark, key, target, look, cx)
     };
-    let mut line = line.id(id).when(entry.name.chars().count() > 24, |r| {
-        r.tooltip(hint(entry.name.clone(), p))
+    let shape = react(
+        line.into_div(),
+        entry,
+        key,
+        target,
+        selected,
+        generation,
+        dragging,
+        look,
+        cx,
+    )
+    // A name too long to show whole can still be read whole.
+    .when(entry.name.chars().count() > 24, |shape| {
+        shape.tooltip(hint(entry.name.clone(), look.palette))
     });
+    kit::slot(shape).into_any_element()
+}
+
+/// A row for something that is waiting for an answer, for layouts whose own shape has
+/// no room for buttons. It is drawn above them, as a row of a list would be.
+pub(super) fn asking<H: Host>(ghost: &Ghost, key: Key, look: &Look, cx: &Context<H>) -> AnyElement {
+    let target = Target::Ghost(ghost.id);
+    let line = answers(
+        face(&ghost.entry, &ghost.mark, false, look),
+        &ghost.mark,
+        key,
+        target,
+        look,
+        cx,
+    );
+    let id = ghost.id;
+    kit::slot(
+        line.into_div()
+            .id(("asking", id))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |host, _, w, cx| {
+                cx.stop_propagation();
+                host.act(key, Intent::Ghost(id), w, cx);
+                cx.notify()
+            })),
+    )
+    .into_any_element()
+}
+
+/// Make a drawn thing answer as what it stands for: a listed row, or something that is
+/// not listed yet.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn react<H: Host>(
+    shape: Div,
+    entry: &Entry,
+    key: Key,
+    target: Target,
+    selected: bool,
+    generation: u64,
+    dragging: SharedString,
+    look: &Look,
+    cx: &Context<H>,
+) -> Stateful<Div> {
     match target {
-        Target::Ghost(id) => {
-            line = line
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |host, _, w, cx| {
-                    cx.stop_propagation();
-                    host.act(key, Intent::Ghost(id), w, cx);
-                    cx.notify()
-                }));
-        }
-        Target::Row(row) => {
-            let folder = entry.kind == Kind::Folder;
-            line = interact(
-                line, key, row, selected, generation, dragging, folder, look, cx,
-            );
-        }
+        Target::Ghost(id) => shape
+            .id(("ghost", id))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |host, _, w, cx| {
+                cx.stop_propagation();
+                host.act(key, Intent::Ghost(id), w, cx);
+                cx.notify()
+            })),
+        Target::Row(row) => interact(
+            shape.id(("row", row)),
+            key,
+            row,
+            selected,
+            generation,
+            dragging,
+            entry.kind == Kind::Folder,
+            look,
+            cx,
+        ),
     }
-    div()
-        .w_full()
-        .h(px(metric::ROW))
-        .px(px(metric::INSET))
-        .when(faint, |r| r.opacity(0.5))
-        .child(line)
-        .into_any_element()
 }
 
 /// What every listed thing answers to, whatever shape it is drawn in: a press selects, a
 /// second opens, the other button asks for the menu, and it can be picked up.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn interact<H: Host>(
+fn interact<H: Host>(
     line: Stateful<Div>,
     key: Key,
     row: usize,
@@ -310,7 +380,7 @@ pub(super) fn interact<H: Host>(
     }
 }
 
-/// A folder row takes what is dropped on it.
+/// A folder takes what is dropped on it.
 fn receive<H: Host>(
     line: Stateful<Div>,
     key: Key,
@@ -348,34 +418,4 @@ fn receive<H: Host>(
             );
             cx.notify()
         }))
-}
-
-/// The columns after the name, each in its fixed width so headings line up with them.
-fn columns(line: Div, entry: &Entry, mark: &Mark, details: Details, look: &Look) -> Div {
-    let p = look.palette;
-    let cell = |text: String, width: f32| detail(text, p.ink_3).w(px(width)).flex_none();
-    line.when(details.kind, |r| {
-        r.child(cell(entry.kind_label(), Details::KIND))
-    })
-    .when(details.size, |r| {
-        let size = if entry.kind == Kind::File {
-            format::bytes(entry.size)
-        } else {
-            String::new()
-        };
-        r.child(cell(size, Details::SIZE).text_right())
-    })
-    .when(details.modified, |r| {
-        let when = match &mark.when {
-            Some(when) => when.to_string(),
-            None => format::date(entry.modified),
-        };
-        r.child(cell(when, Details::MODIFIED).when(mark.when.is_some(), |c| c.text_color(p.ink)))
-    })
-    .when(details.permissions, |r| {
-        r.child(cell(
-            entry.permission_text().unwrap_or_default(),
-            Details::PERMISSIONS,
-        ))
-    })
 }

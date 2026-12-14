@@ -1,7 +1,7 @@
 //! One transfer in full: where from, where to, how it is getting on, and what can be done
 //! about it. Also the files that are open in the user's own editor.
 use super::*;
-use kit::{format, object};
+use kit::format;
 use std::sync::atomic::Ordering::Relaxed;
 use words::jobs;
 
@@ -44,39 +44,40 @@ impl Desktop {
             } else {
                 "as you last saved it"
             };
+            let icon = explorer::view::object_for(file.name(), explorer::Kind::File, true);
+            let about = row()
+                .flex_none()
+                .gap(px(2.))
+                .child(
+                    control(Icon::Open, p)
+                        .size(px(24.))
+                        .action(("open", id), cx, Action::EditFile(file.clone()))
+                        .tooltip(hint("Open it again", p)),
+                )
+                .child(
+                    control(Icon::Folder, p)
+                        .size(px(24.))
+                        .action(
+                            ("reveal", id),
+                            cx,
+                            Action::ShowInSystem(edit.copy.directory.path().to_owned()),
+                        )
+                        .tooltip(hint("Show your copy", p)),
+                )
+                .child(
+                    control(Icon::Close, p)
+                        .size(px(24.))
+                        .action(("stop", id), cx, Action::StopEdit(id))
+                        .tooltip(hint("Stop sending its saves back", p)),
+                );
             rows = rows.child(
-                row()
-                    .gap(px(6.))
-                    .h(px(metric::ROW))
-                    .flex_none()
-                    .child(object(explorer::view::object_for(
-                        file.name(),
-                        explorer::Kind::File,
-                    )))
-                    .child(label(file.name().to_owned()).flex_shrink_0().max_w_full())
-                    .child(label(state).flex_1().text_color(p.ink_3))
-                    .child(
-                        control(Icon::Open, p)
-                            .size(px(24.))
-                            .action(("open", id), cx, Action::EditFile(file.clone()))
-                            .tooltip(hint("Open it again", p)),
-                    )
-                    .child(
-                        control(Icon::Folder, p)
-                            .size(px(24.))
-                            .action(
-                                ("reveal", id),
-                                cx,
-                                Action::ShowInSystem(edit.copy.directory.path().to_owned()),
-                            )
-                            .tooltip(hint("Show your copy", p)),
-                    )
-                    .child(
-                        control(Icon::Close, p)
-                            .size(px(24.))
-                            .action(("stop", id), cx, Action::StopEdit(id))
-                            .tooltip(hint("Stop sending its saves back", p)),
-                    ),
+                kit::line(p)
+                    .still()
+                    .object(icon)
+                    .name(file.name().to_owned())
+                    .note(Some(state.into()))
+                    .trail(about)
+                    .into_row(),
             );
         }
         let say = match self.app.edits.len() {
@@ -148,17 +149,21 @@ impl Desktop {
                     _ => "Special file".into(),
                 };
                 versions = versions.child(
-                    row()
-                        .gap(px(8.))
-                        .h(px(metric::ROW))
-                        .child(object(explorer::view::object_for(name, stamp.kind)))
-                        .child(label(what).flex_1())
-                        .child(detail(size, p.ink_3))
-                        .child(
-                            detail(format::date(stamp.modified), p.ink_3)
-                                .w(px(108.))
-                                .text_right(),
-                        ),
+                    kit::line(p)
+                        .still()
+                        .object(explorer::view::object_for(
+                            name,
+                            stamp.kind,
+                            job.task.to.host().is_none(),
+                        ))
+                        .name(what)
+                        .note(Some(size.into()))
+                        .cell(
+                            format::date(stamp.modified),
+                            explorer::view::Details::MODIFIED,
+                            kit::Align::Start,
+                        )
+                        .into_row(),
                 );
             }
             body = body.child(versions);

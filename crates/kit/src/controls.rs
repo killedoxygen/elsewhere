@@ -88,6 +88,23 @@ pub fn cap(text: impl Into<SharedString>, p: Palette) -> Div {
         .child(text.into())
 }
 
+/// The keys of a shortcut, as they are printed on this computer's keyboard: "Ctrl ⇧ N".
+pub fn caps(keys: &str, p: Palette) -> Div {
+    row()
+        .flex_none()
+        .gap(px(4.))
+        .children(keys.split_whitespace().map(|key| {
+            cap(
+                if cfg!(target_os = "macos") && key == "Ctrl" {
+                    "⌘"
+                } else {
+                    key
+                },
+                p,
+            )
+        }))
+}
+
 /// The box a text field sits in.
 pub fn field(p: Palette) -> Div {
     row()

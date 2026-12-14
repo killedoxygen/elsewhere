@@ -6,7 +6,7 @@ use crate::{
     folder::{Column, Mode},
 };
 use gpui::{prelude::*, *};
-use kit::{Icon, STRONG, caption, format, glyph, metric, row};
+use kit::{Icon, Palette, STRONG, caption, format, glyph, metric, row};
 
 /// What the folder says about itself when the host has nothing more telling.
 pub fn summary(folder: &Folder) -> String {
@@ -26,6 +26,34 @@ pub fn summary(folder: &Folder) -> String {
         return format!("{} of {}", folder.visible.len(), folder.total());
     }
     format::count(folder.visible.len(), "item", "items")
+}
+
+/// The words beside Name, set against the columns. They are said in clauses, and a
+/// clause that does not fit whole is left out rather than cut short: "3 would arrive,
+/// 1 is already here" becomes "3 would arrive" in a narrow folder.
+fn said(words: &str, strong: bool, p: Palette) -> Div {
+    const LINE: f32 = 16.;
+    let mut clauses = row()
+        .flex_1()
+        .min_w_0()
+        .h(px(LINE))
+        .line_height(px(LINE))
+        .flex_wrap()
+        .content_start()
+        .justify_end()
+        .overflow_hidden()
+        .text_size(px(11.5))
+        .text_color(if strong { p.ink } else { p.ink_3 })
+        .when(strong, |c| c.font_weight(STRONG));
+    for (i, clause) in words.split(", ").enumerate() {
+        let clause: SharedString = if i == 0 {
+            clause.to_owned().into()
+        } else {
+            format!(", {clause}").into()
+        };
+        clauses = clauses.child(div().flex_none().max_w_full().truncate().child(clause));
+    }
+    clauses
 }
 
 pub fn headings<H: Host>(host: &H, key: Key, cx: &Context<H>) -> Div {
@@ -97,13 +125,7 @@ pub fn headings<H: Host>(host: &H, key: Key, cx: &Context<H>) -> Div {
         .pr(px(14.))
         .gap(px(8.))
         .child(heading(Column::Name, "Name"))
-        .child(
-            row()
-                .flex_1()
-                .justify_end()
-                .overflow_hidden()
-                .child(caption(words, p).when(strong, |c| c.text_color(p.ink).font_weight(STRONG))),
-        )
+        .child(said(&words, strong, p))
         .when(details.kind, |r| {
             r.child(aside(Column::Kind, "Kind", Details::KIND, false))
         })

@@ -8,6 +8,7 @@ mod menus;
 mod sheets;
 mod state;
 mod transfers;
+mod wake;
 mod words;
 mod workspace;
 
@@ -21,7 +22,7 @@ use kit::{
     window::{Chrome, Framed, system_dark},
     word,
 };
-use state::{Dialog, Field, Focus, Menu, Naming, View};
+use state::{Dialog, Field, Focus, Menu, Named, Naming, View};
 use std::{collections::HashMap, time::Duration};
 
 #[derive(Default, Clone, Copy)]
@@ -117,7 +118,7 @@ pub struct Desktop {
     /// The window has no title bar from the system, so the rail stands in for it.
     chrome: Chrome,
     resizing: bool,
-    progress_timer: Option<Task<()>>,
+    wake: wake::Wake,
 }
 
 impl Desktop {
@@ -224,7 +225,7 @@ impl Desktop {
             text: None,
             chrome: Chrome::default(),
             resizing: false,
-            progress_timer: None,
+            wake: wake::Wake::default(),
         }
     }
 
@@ -332,10 +333,10 @@ impl Desktop {
             None => {
                 let active = self.app.folders.active;
                 let front = self.app.folders.front(active).id;
-                if let Some((tab, _)) = &self.view.naming
-                    && self.app.folders.is_front(*tab)
+                if let Some(naming) = &self.view.naming
+                    && self.app.folders.is_front(naming.tab)
                 {
-                    Some(Field::Name(*tab))
+                    Some(Field::Name(naming.tab))
                 } else if let Some(side) = self.view.path.filter(|&s| self.visible(s)) {
                     Some(Field::Path(side))
                 } else if let Some(side) = self.view.filter.filter(|&s| self.visible(s)) {
@@ -415,16 +416,8 @@ impl Desktop {
     }
 
     fn update_motion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if (self.app.busy() || self.app.connecting()) && self.progress_timer.is_none() {
-            self.progress_timer = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let _ = this.update(cx, |this, cx| {
-                    this.progress_timer = None;
-                    cx.notify()
-                });
-            }));
+        if self.app.busy() || self.app.connecting() {
+            self.wake.within(Duration::from_millis(100), cx);
         }
         let mut moving = false;
         for tab in self.app.folders.iter_mut() {
@@ -435,13 +428,7 @@ impl Desktop {
         // A name being typed to jump to shows for as long as it would still grow.
         let typing = self.states.values().any(|state| state.typing().is_some());
         if typing {
-            cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(950))
-                    .await;
-                let _ = this.update(cx, |_, cx| cx.notify());
-            })
-            .detach();
+            self.wake.within(Duration::from_millis(950), cx);
         }
         if moving && !self.app.preferences.reduce_motion {
             window.request_animation_frame()
@@ -453,18 +440,17 @@ impl Desktop {
     /// What was just moved to the trash, with the way to put it back for a few seconds.
     fn binned_toast(&mut self, cx: &Context<Self>) -> Option<Div> {
         let p = self.palette;
-        let fresh = self
+        // Putting it back is on offer for this long.
+        const OFFER: Duration = Duration::from_secs(8);
+        let left = self
             .binned
-            .is_some_and(|at| at.elapsed() < Duration::from_secs(8));
-        if !fresh || self.app.binned.is_empty() {
+            .and_then(|at| OFFER.checked_sub(at.elapsed()))
+            .filter(|_| !self.app.binned.is_empty());
+        let Some(left) = left else {
             self.binned = None;
             return None;
-        }
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(8)).await;
-            let _ = this.update(cx, |_, cx| cx.notify());
-        })
-        .detach();
+        };
+        self.wake.within(left, cx);
         let count = self.app.binned.len();
         let words = match count {
             1 => "1 item moved to Trash".to_owned(),

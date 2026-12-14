@@ -170,6 +170,21 @@ impl Storage {
             Provider::S3(s) => s.mkdir(&path).await,
         }
     }
+    /// Make an empty file. It fails if something of that name is already there.
+    pub async fn create(&self, path: &str) -> Result<()> {
+        let mut nothing: Reader = Box::new(tokio::io::empty());
+        let mut owned = false;
+        self.fill(
+            path,
+            &mut nothing,
+            None,
+            0,
+            &Progress::default(),
+            &mut owned,
+        )
+        .await
+        .map(drop)
+    }
     pub async fn remove(&self, path: &str, folder: bool) -> Result<()> {
         let path = canonical(path)?;
         ensure!(path != "/", "Cannot remove the server root");

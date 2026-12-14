@@ -34,6 +34,9 @@ pub(in crate::ui) struct Landing {
     pub rows: HashMap<String, Arrival>,
     /// The ones not listed yet, which get rows of their own.
     pub ghosts: Vec<Ghost>,
+    /// The ones waiting for an answer, listed or not, for layouts that ask above their
+    /// own shape.
+    pub asking: Vec<Ghost>,
 }
 
 /// Waiting files past this many are counted in the heading, not drawn.
@@ -118,16 +121,16 @@ fn arrival(index: usize, job: &Job, room: Room) -> Arrival {
         Status::Running => {
             let pace = words::jobs::pace(job);
             mark.fill = Some((job.task.id, pace.fraction.unwrap_or(0.)));
-            mark.status =
-                Some(format!("{}   {}", pace.amount, pace.phase.unwrap_or(verb(job))).into());
+            mark.amount = Some(pace.amount.into());
+            mark.when = Some(pace.phase.unwrap_or(verb(job)).into());
             mark.moving = true;
         }
         Status::Waiting => {
-            mark.status = Some(words::jobs::waiting(job).into());
+            mark.when = Some(words::jobs::waiting(job).into());
             mark.dim = true;
         }
         Status::Paused => {
-            mark.status = Some("Paused".into());
+            mark.when = Some("Paused".into());
             mark.dim = true;
         }
         Status::Conflict(conflict) => {
@@ -255,12 +258,14 @@ impl Desktop {
                 continue;
             };
             for (name, arrival) in &landing.rows {
-                if name.contains('/') || tab.folder.find(name).is_some() {
+                let listed = !name.contains('/') && tab.folder.find(name).is_some();
+                let asking = !arrival.replies.is_empty();
+                if name.contains('/') || (listed && !asking) {
                     continue;
                 }
                 let job = &self.app.jobs[arrival.job];
                 let source = job.progress.source.get();
-                landing.ghosts.push(Ghost {
+                let ghost = Ghost {
                     id: arrival.id,
                     entry: Entry {
                         name: name.clone(),
@@ -272,7 +277,14 @@ impl Desktop {
                         permissions: None,
                     },
                     mark: arrival.mark.clone(),
-                });
+                    under: None,
+                };
+                if asking {
+                    landing.asking.push(ghost.clone());
+                }
+                if !listed {
+                    landing.ghosts.push(ghost);
+                }
             }
         }
     }

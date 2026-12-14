@@ -79,24 +79,74 @@ impl Desktop {
         self.apply(Action::Filter(side, String::new()));
     }
 
-    /// Stop naming a row, and make the change if a name was given.
+    /// Start typing the name of something new in the folder in front on one side. In a
+    /// tree it goes into the opened folder the focus is on, or the one the focus is in.
+    pub(in crate::ui) fn name_new(&mut self, side: Side, what: Named) {
+        let tab = self.app.folders.front(side);
+        let pane = &tab.folder;
+        let within = pane
+            .focus
+            .filter(|&row| row < pane.rows())
+            .and_then(|row| match pane.unfolded(row) {
+                Some(true) => Some(row),
+                _ => pane.parent_row(row),
+            })
+            .map(|row| pane.relative(row).into_owned())
+            .unwrap_or_default();
+        self.view.name(Naming {
+            tab: tab.id,
+            what,
+            within,
+            was: String::new(),
+        });
+    }
+
+    /// Start typing a new name for a row, where the row is.
+    pub(in crate::ui) fn rename(&mut self, side: Side, row: usize) {
+        let tab = self.app.folders.front(side);
+        let pane = &tab.folder;
+        if row >= pane.rows() {
+            return;
+        }
+        let within = pane
+            .parent_row(row)
+            .map(|parent| pane.relative(parent).into_owned())
+            .unwrap_or_default();
+        self.view.name(Naming {
+            tab: tab.id,
+            what: Named::Existing,
+            within,
+            was: pane.at(row).name.clone(),
+        });
+    }
+
+    /// Stop naming, and make the change if a name was given.
     pub(in crate::ui) fn finish_naming(&mut self, keep: bool) {
-        let Some((tab, naming)) = self.view.naming.take() else {
+        let Some(naming) = self.view.naming.take() else {
             return;
         };
         let name = self.view.name_text.trim().to_owned();
         if !keep || name.is_empty() {
             return;
         }
-        let Some(folder) = self.app.folders.tab(tab).and_then(|tab| tab.node()) else {
+        let Some(root) = self.app.folders.tab(naming.tab).and_then(|tab| tab.node()) else {
             return;
         };
+        let folder = if naming.within.is_empty() {
+            Ok(root)
+        } else {
+            root.descend(&naming.within)
+        };
+        let folder = match folder {
+            Ok(folder) => folder,
+            Err(e) => return self.app.notice(e.to_string()),
+        };
         use engine::files::Edit;
-        let edit = match naming {
-            Naming::Rename(old) if old == name => return,
-            Naming::Rename(old) => Edit::Rename(old, name),
-            Naming::NewFolder => Edit::NewFolder(name),
-            Naming::NewFile => Edit::NewFile(name),
+        let edit = match naming.what {
+            Named::Existing if naming.was == name => return,
+            Named::Existing => Edit::Rename(naming.was, name),
+            Named::Folder => Edit::NewFolder(name),
+            Named::File => Edit::NewFile(name),
         };
         self.apply(Action::Edit(folder, edit));
     }
@@ -168,9 +218,10 @@ impl Host for Desktop {
             .and_then(|landing| landing.rows.get(relative.as_ref()))
             .map(|arrival| arrival.mark.clone())
             .unwrap_or_default();
-        if let Some((naming, Naming::Rename(name))) = &self.view.naming
-            && *naming == key
-            && name == relative.as_ref()
+        if let Some(naming) = &self.view.naming
+            && naming.tab == key
+            && naming.what == Named::Existing
+            && naming.path() == relative.as_ref()
         {
             mark.field = Some(self.input.clone().into());
             return mark;
@@ -251,23 +302,30 @@ impl Host for Desktop {
         }
     }
 
+    fn asking(&self, key: Key) -> Vec<Ghost> {
+        self.landing
+            .get(&key)
+            .map(|landing| landing.asking.clone())
+            .unwrap_or_default()
+    }
+
     fn ghosts(&self, key: Key) -> Vec<Ghost> {
         let mut ghosts = self
             .landing
             .get(&key)
             .map(|landing| landing.ghosts.clone())
             .unwrap_or_default();
-        if let Some((naming, what)) = &self.view.naming
-            && *naming == key
-            && !matches!(what, Naming::Rename(_))
+        if let Some(naming) = &self.view.naming
+            && naming.tab == key
+            && naming.what != Named::Existing
+            && let Some(tab) = self.app.folders.tab(key)
         {
-            let name = self.view.name_text.clone();
             ghosts.push(Ghost {
                 id: NAMING,
                 entry: Entry {
                     hidden: false,
-                    name,
-                    kind: if *what == Naming::NewFolder {
+                    name: self.view.name_text.clone(),
+                    kind: if naming.what == Named::Folder {
                         Kind::Folder
                     } else {
                         Kind::File
@@ -281,6 +339,9 @@ impl Host for Desktop {
                     field: Some(self.input.clone().into()),
                     ..Default::default()
                 },
+                under: (!naming.within.is_empty())
+                    .then(|| tab.folder.path.descend(&naming.within).ok())
+                    .flatten(),
             });
         }
         ghosts

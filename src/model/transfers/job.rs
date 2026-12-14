@@ -191,6 +191,7 @@ impl Model {
     }
     pub fn clear_history(&mut self) {
         self.book.recent.clear();
+        self.visited.clear();
         self.jobs.retain(Job::retained);
         self.save_activity(true);
     }

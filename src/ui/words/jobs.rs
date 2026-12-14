@@ -68,7 +68,7 @@ pub fn icon(job: &Job) -> Icon {
         .source
         .get()
         .map_or(job.task.kind, |meta| meta.kind);
-    explorer::view::object_for(job.task.to.name(), kind)
+    explorer::view::object_for(job.task.to.name(), kind, job.task.to.host().is_none())
 }
 
 /// How far along everything heading into a folder is, when anything is.

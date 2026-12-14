@@ -2,9 +2,11 @@
 use crate::Kind;
 use kit::Icon;
 
-/// The object that stands for a file of this name and kind.
-pub fn object_for(name: &str, kind: Kind) -> Icon {
+/// The object that stands for a file of this name and kind. `local` is whether it is on
+/// this computer, whose folders are drawn in paper.
+pub fn object_for(name: &str, kind: Kind, local: bool) -> Icon {
     match kind {
+        Kind::Folder if local => return Icon::LocalFolder,
         Kind::Folder => return Icon::FolderObject,
         Kind::Link => return Icon::LinkObject,
         Kind::File => (),

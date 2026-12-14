@@ -43,38 +43,40 @@ impl Desktop {
                 ),
             },
         ));
+        // Sending the other way as well is an option, and carries a tick box. The line
+        // above it keeps the box's room so the two read as one list.
+        let optional = table.totals(source.opposite()).count > 0;
         for s in [source, source.opposite()] {
             let t = table.totals(s);
             if t.count == 0 {
                 continue;
             }
-            let option = s != source;
-            let line = row()
-                .gap(px(8.))
-                .h(px(metric::ROW))
-                .when(option, |r| r.child(tick(both, false, p)))
-                .child(
-                    label(format!(
-                        "{} {}",
-                        verb(s),
-                        format::count(t.count, "item", "items")
-                    ))
-                    .flex_1(),
-                )
-                .child(detail(format::bytes(t.bytes()), p.ink_3));
-            body = if option {
-                body.child(line.tap("include-other", cx, move |d: &mut Self| {
-                    d.view.dialog = Some(Dialog::Review {
-                        source,
-                        both: !both,
-                    })
-                }))
+            let line = kit::line(p)
+                .name(format!(
+                    "{} {}",
+                    verb(s),
+                    format::count(t.count, "item", "items")
+                ))
+                .trail(detail(format::bytes(t.bytes()), p.ink_3).flex_none());
+            body = if s != source {
+                body.child(line.check(tick(both, false, p)).into_row().tap(
+                    "include-other",
+                    cx,
+                    move |d: &mut Self| {
+                        d.view.dialog = Some(Dialog::Review {
+                            source,
+                            both: !both,
+                        })
+                    },
+                ))
+            } else if optional {
+                body.child(line.still().check_kept().into_row())
             } else {
-                body.child(line)
+                body.child(line.still().into_row())
             };
         }
         if count > 0 {
-            let height = (count as f32 * 26.)
+            let height = (count as f32 * metric::ROW)
                 .min(214.)
                 .min(self.layout.height - 262.);
             body = body.child(
@@ -95,18 +97,18 @@ impl Desktop {
                                 };
                                 let index = table.totals(s).replacements.get(k)?;
                                 Some(
-                                    row()
-                                        .gap(px(8.))
-                                        .h(px(26.))
-                                        .child(glyph(
+                                    kit::line(p)
+                                        .still()
+                                        .glyph(
                                             if s == Side::Left {
                                                 Icon::ArrowRight
                                             } else {
                                                 Icon::ArrowLeft
                                             },
                                             p.ink_3,
-                                        ))
-                                        .child(label(plan.rows[index].relative.clone())),
+                                        )
+                                        .name(plan.rows[index].relative.clone())
+                                        .into_row(),
                                 )
                             })
                             .collect()

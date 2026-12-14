@@ -164,6 +164,13 @@ impl Model {
                     pane.scroll_to = Some(i);
                 }
                 tab.ask.error = None;
+                tab.retreat = None;
+                if let Some(host) = tab.host()
+                    && !self.book.private
+                {
+                    self.visited
+                        .insert(host.to_owned(), tab.folder.path.clone());
+                }
                 if changed {
                     tab.arrived_at();
                 }
@@ -182,6 +189,11 @@ impl Model {
                     self.follow(id);
                 }
                 self.remember();
+            }
+            // The folder was only remembered, and is no longer there: start from home.
+            Err(_) if tab.retreat.is_some() => {
+                let home = tab.retreat.take().expect("checked above");
+                self.list(id, Nav::Go, home, false);
             }
             Err(e) => {
                 let message = format!("{e:#}");

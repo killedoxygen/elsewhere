@@ -79,6 +79,8 @@ pub struct Folder {
     pub scroll_to: Option<usize>,
     tree: Tree,
     branches: HashMap<Location, Branch>,
+    /// Each read branch in this folder's order, worked out when either changes.
+    orders: HashMap<Location, Arc<Vec<usize>>>,
     /// The branches on show were read before the folder was last read.
     stale: bool,
 }
@@ -121,6 +123,7 @@ impl Folder {
             scroll_to: None,
             tree: Tree::default(),
             branches: HashMap::new(),
+            orders: HashMap::new(),
             stale: false,
         }
     }
@@ -167,6 +170,7 @@ impl Folder {
             // A parent read for one folder is still the parent of its neighbour.
             let near = self.ancestors(ANCESTORS);
             self.branches.retain(|at, _| near.contains(at));
+            self.orders.retain(|at, _| near.contains(at));
         }
         self.index = listing.index;
         self.entries = listing.entries;
@@ -559,8 +563,51 @@ impl Folder {
         }
     }
 
-    /// Positions of some other folder's entries, in this folder's order.
-    pub fn ordered(&self, entries: &[Entry]) -> Vec<usize> {
+    /// A read branch's entries as positions in this folder's order. Kept between frames:
+    /// a parent listing can be long, and a column scrolls through it.
+    pub fn branch_order(&self, at: &Location) -> Option<Arc<Vec<usize>>> {
+        self.orders.get(at).cloned()
+    }
+
+    /// Whether one entry is shown before another among the entries of one folder.
+    pub fn shown_before(&self, a: &Entry, b: &Entry) -> bool {
+        let folder = |e: &Entry| e.kind == Kind::Folder;
+        if self.folders_first && folder(a) != folder(b) {
+            return folder(a);
+        }
+        let wanted = if self.descending {
+            std::cmp::Ordering::Greater
+        } else {
+            std::cmp::Ordering::Less
+        };
+        order::compare(a, b, self.column, self.folders_first) == wanted
+    }
+
+    /// Where something not listed yet would be shown inside a folder opened in the tree:
+    /// the row it would take, and how deep that is. `None` when that folder is not open.
+    pub fn row_under(&self, container: &Location, incoming: &Entry) -> Option<(usize, usize)> {
+        if !self.nested() {
+            return None;
+        }
+        let parent = (0..self.rows())
+            .find(|&row| self.unfolded(row) == Some(true) && &self.location(row) == container)?;
+        let depth = self.depth(parent) + 1;
+        let mut after = parent + 1;
+        for row in parent + 1..self.rows() {
+            if self.depth(row) < depth {
+                break;
+            }
+            after = row + 1;
+            if self.depth(row) == depth && self.shown_before(incoming, self.at(row)) {
+                return Some((row, depth));
+            }
+        }
+        Some((after, depth))
+    }
+
+    /// Positions of some other folder's entries, in this folder's order. Worked out
+    /// once per change and kept: see [`Folder::branch_order`].
+    fn ordered(&self, entries: &[Entry]) -> Vec<usize> {
         order::ordered(
             entries,
             self.column,
@@ -572,6 +619,15 @@ impl Folder {
 
     /// Lay the tree's rows out again after anything that changes them.
     fn reflow(&mut self) {
+        // Whatever changed the rows may have changed the order branches are shown in.
+        self.orders = self
+            .branches
+            .iter()
+            .filter_map(|(at, branch)| match branch {
+                Branch::Ready(entries) => Some((at.clone(), Arc::new(self.ordered(entries)))),
+                _ => None,
+            })
+            .collect();
         self.tree.rows.clear();
         self.tree.bytes.clear();
         self.tree.lists.clear();
@@ -634,7 +690,8 @@ impl Folder {
         };
         let list = lists.len() as u32;
         lists.push((at.clone(), entries.clone()));
-        for index in self.ordered(entries) {
+        let order = self.orders.get(&at).cloned().unwrap_or_default();
+        for &index in order.iter() {
             let row = rows.len() as u32;
             rows.push(Twig {
                 depth,
@@ -715,15 +772,17 @@ impl Folder {
             Err(why) => Branch::Failed(why),
         };
         self.branches.insert(at, branch);
-        if self.nested() {
-            let kept = self.chosen();
-            let focus = self.focus;
-            self.clear_selection();
-            self.reflow();
-            self.choose(kept);
-            if self.focus.is_none() {
-                self.focus = focus.filter(|&row| row < self.rows());
-            }
+        if !self.nested() {
+            // Only the order of the new branch is needed: no rows move.
+            return self.reflow();
+        }
+        let kept = self.chosen();
+        let focus = self.focus;
+        self.clear_selection();
+        self.reflow();
+        self.choose(kept);
+        if self.focus.is_none() {
+            self.focus = focus.filter(|&row| row < self.rows());
         }
     }
 

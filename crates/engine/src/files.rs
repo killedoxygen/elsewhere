@@ -214,6 +214,9 @@ pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<(
                         .await?;
                 match result {
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(exists()),
+                    Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+                        bail!("That is on another disk. Copy it there, then remove it here.")
+                    }
                     other => Ok(other?),
                 }
             };
@@ -286,7 +289,8 @@ pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<(
                     Edit::Rename(old, new) => {
                         provider.rename(&path(&old), &path(&new), false).await
                     }
-                    _ => bail!("This kind of place cannot make an empty file."),
+                    Edit::NewFile(name) => provider.create(&free(path(&name)).await?).await,
+                    _ => unreachable!("handled above"),
                 };
             }
             let fs = remote.sftp()?;
@@ -302,6 +306,24 @@ pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<(
         }
     }
     Ok(())
+}
+
+/// Whether two folders of this computer are on one volume, where moving between them
+/// is a rename. When it cannot be told they are taken to be, and the move says why not.
+pub fn same_volume(a: &std::path::Path, b: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (std::fs::metadata(a), std::fs::metadata(b)) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev(),
+            _ => true,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        // A drive letter or a share: the first component of an absolute path.
+        a.components().next() == b.components().next()
+    }
 }
 
 /// Put back what was last moved to the trash from these paths. Not every system can.

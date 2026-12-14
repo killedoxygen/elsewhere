@@ -123,12 +123,13 @@ impl Book {
         }
     }
 
+    /// Keep the place a host was last left at. One per host: walking through its folders
+    /// moves that one place along instead of pushing the other hosts out of the list.
     pub fn remember(&mut self, where_to: Pair) {
         if self.private {
             return;
         }
-        self.recent
-            .retain(|p| p.host != where_to.host || p.remote != where_to.remote);
+        self.recent.retain(|p| p.host != where_to.host);
         self.recent.insert(0, where_to);
         self.recent.truncate(12);
     }
@@ -161,5 +162,33 @@ mod tests {
         book.remember(pair.clone());
         book.pin(pair);
         assert_eq!(book.recent.len(), 1);
+    }
+
+    #[test]
+    fn walking_through_a_host_keeps_one_recent_place_for_it() {
+        let at = |host: &str, remote: &str| Pair {
+            name: String::new(),
+            local: "local".into(),
+            host: host.into(),
+            remote: remote.into(),
+        };
+        let mut book = Book::default();
+        book.remember(at("archive", "/2026"));
+        for folder in ["/sites", "/sites/atlas", "/sites/atlas/public"] {
+            book.remember(at("studio", folder));
+        }
+        // The host walked through last is first, where it was left; the other is kept.
+        let places: Vec<_> = book
+            .recent
+            .iter()
+            .map(|pair| (pair.host.as_str(), pair.remote.as_str()))
+            .collect();
+        assert_eq!(
+            places,
+            [("studio", "/sites/atlas/public"), ("archive", "/2026")]
+        );
+        book.private = true;
+        book.remember(at("staging", "/"));
+        assert_eq!(book.recent.len(), 2);
     }
 }

@@ -4,28 +4,15 @@ use super::*;
 use crate::model::Place;
 use engine::address::Request;
 use explorer::Location;
-use metric::{ROW, SECTION};
+use kit::heading;
 
-fn entry(icon: Icon, name: impl Into<SharedString>, selected: bool, p: Palette) -> Div {
-    row()
-        .h(px(ROW))
-        .flex_none()
-        .pl(px(6.))
-        .pr(px(8.))
-        .gap(px(6.))
-        .rounded(px(7.))
-        .when(selected, |s| s.bg(p.pill).font_weight(STRONG))
-        .when(!selected, |s| s.hover(move |r| r.bg(p.hover_side)))
-        .child(glyph(icon, p.ink_2).size(px(21.)))
-        .child(label(name).flex_1())
-}
-
-fn group(title: &'static str, p: Palette) -> Div {
-    row()
-        .h(px(SECTION))
-        .flex_none()
-        .px(px(8.))
-        .child(caption(title, p))
+/// Something on the shelf: a place, a host, a pair. The one you are in is filled.
+fn entry(icon: Icon, name: impl Into<SharedString>, current: bool, p: Palette) -> kit::Line {
+    kit::line(p)
+        .aside()
+        .glyph(icon, p.ink_2)
+        .name(name)
+        .current(current)
 }
 
 impl Desktop {
@@ -71,14 +58,18 @@ impl Desktop {
         let crossing = self.app.jobs.badge();
         let mut queue = entry(Icon::Transfers, "Transfers", false, p);
         if crossing > 0 {
-            queue = queue.child(word(crossing.to_string()).text_color(p.accent));
+            queue = queue.trail(word(crossing.to_string()).text_color(p.accent));
         }
-        side.child(queue.tap("all-transfers", cx, |d: &mut Self| d.view.transfers = true))
-            .child(entry(Icon::Sliders, "Settings", false, p).tap(
-                "settings",
-                cx,
-                |d: &mut Self| d.ask(Dialog::Settings, ""),
-            ))
+        side.child(
+            queue
+                .into_row()
+                .tap("all-transfers", cx, |d: &mut Self| d.view.transfers = true),
+        )
+        .child(entry(Icon::Sliders, "Settings", false, p).into_row().tap(
+            "settings",
+            cx,
+            |d: &mut Self| d.ask(Dialog::Settings, ""),
+        ))
     }
 
     /// Go somewhere on this computer from the shelf: in the tab already showing it, or in
@@ -140,30 +131,30 @@ impl Desktop {
             .id("places")
             .overflow_y_scroll()
             .flex_1()
-            .child(group("Here", p));
+            .child(heading("Here", p));
         for (i, place) in self.view.places.iter().enumerate() {
             let dest = place.location.clone();
             list = list.child(
-                entry(place.icon, place.name.clone(), in_front(&dest), p).tap(
-                    ("place", i),
-                    cx,
-                    move |d: &mut Self| d.go_here(dest.clone()),
-                ),
+                entry(place.icon, place.name.clone(), in_front(&dest), p)
+                    .into_row()
+                    .tap(("place", i), cx, move |d: &mut Self| {
+                        d.go_here(dest.clone())
+                    }),
             );
         }
         // A folder in front that is none of the usual places is listed as itself.
         for (i, tab) in fronts.iter().enumerate() {
             let at = &tab.folder.path;
             if tab.is_here() && !self.view.places.iter().any(|place| &place.location == at) {
-                list = list.child(entry(Icon::Laptop, at.leaf(), true, p).action(
-                    ("here", i),
-                    cx,
-                    Action::Bring(tab.id),
-                ));
+                list = list.child(
+                    entry(Icon::Laptop, at.leaf().to_owned(), true, p)
+                        .into_row()
+                        .action(("here", i), cx, Action::Bring(tab.id)),
+                );
             }
         }
 
-        list = list.child(group("Elsewhere", p).mt(px(10.)));
+        list = list.child(heading("Elsewhere", p).mt(px(10.)));
         // Hosts with a session first, then the ones with a tab that lost theirs, then
         // a few that were open recently.
         let mut hosts: Vec<String> = app.pool.keys().cloned().collect();
@@ -197,13 +188,14 @@ impl Desktop {
                 front,
                 p,
             )
-            .when(!reachable, |e| e.text_color(p.ink_3));
+            .quiet(!reachable);
             if let Some(share) = arriving {
-                item = item.child(word(format!("{}%", (share * 100.) as u32)).text_color(p.accent));
+                item = item.trail(word(format!("{}%", (share * 100.) as u32)).text_color(p.accent));
             }
             let to = host.clone();
             list = list.child(
-                item.tap(("host", i), cx, move |d: &mut Self| d.go_there(to.clone()))
+                item.into_row()
+                    .tap(("host", i), cx, move |d: &mut Self| d.go_there(to.clone()))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |d, e: &MouseDownEvent, _, cx| {
@@ -219,7 +211,7 @@ impl Desktop {
 
         if !app.book.pairs.is_empty() {
             let current = app.pair();
-            list = list.child(group("Pairs", p).mt(px(10.)));
+            list = list.child(heading("Pairs", p).mt(px(10.)));
             for (i, pair) in app.book.pairs.iter().enumerate() {
                 list = list.child(
                     entry(
@@ -228,6 +220,7 @@ impl Desktop {
                         current.as_ref().is_some_and(|c| c.same(pair)),
                         p,
                     )
+                    .into_row()
                     .action(("saved", i), cx, Action::OpenPair(pair.clone(), true))
                     .on_mouse_down(
                         MouseButton::Right,

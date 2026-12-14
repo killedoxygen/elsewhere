@@ -266,11 +266,11 @@ impl Desktop {
                 Action::Refresh(s)
             }
             "n" if command && m.shift => {
-                self.view.name(id, Naming::NewFolder);
+                self.name_new(s, Named::Folder);
                 return true;
             }
             "n" if command => {
-                self.view.name(id, Naming::NewFile);
+                self.name_new(s, Named::File);
                 return true;
             }
             "a" if command => Action::SelectAll(s),
@@ -305,9 +305,8 @@ impl Desktop {
                 return true;
             }
             "f2" => {
-                if let Some(row) = one.filter(|&row| pane.depth(row) == 0) {
-                    let name = pane.at(row).name.clone();
-                    self.view.name(id, Naming::Rename(name));
+                if let Some(row) = one {
+                    self.rename(s, row);
                 }
                 return true;
             }

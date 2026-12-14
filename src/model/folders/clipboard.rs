@@ -192,11 +192,26 @@ impl Model {
                 if !moving {
                     return self.send_to(items, &[folder]);
                 }
-                // Within one place a move is a rename. Across places it is a copy that
-                // removes what it copied once it has arrived.
-                let (near, far): (Vec<_>, Vec<_>) = items
-                    .into_iter()
-                    .partition(|(node, _)| node.host() == folder.host());
+                // Within one place a move is a rename. Across places, or across disks of
+                // this computer, it is a copy that removes what it copied once it has
+                // arrived.
+                let mut volumes = std::collections::HashMap::<Node, bool>::new();
+                let mut renames = |node: &Node| {
+                    if node.host() != folder.host() {
+                        return false;
+                    }
+                    let from = node.parent();
+                    *volumes
+                        .entry(from.clone())
+                        .or_insert_with(|| match (&from, &folder) {
+                            (Node::Local(from), Node::Local(to)) => {
+                                engine::files::same_volume(from, to)
+                            }
+                            _ => true,
+                        })
+                };
+                let (near, far): (Vec<_>, Vec<_>) =
+                    items.into_iter().partition(|(node, _)| renames(node));
                 for (node, _) in near {
                     if node.parent() != folder {
                         self.edit(folder.clone(), engine::files::Edit::Take(node.location()));

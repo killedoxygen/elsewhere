@@ -2,12 +2,16 @@
 //! width and a fixed place, so nothing is squeezed or cut: when room runs out, the path on
 //! the front tab loses whole parts from its left, and then the tabs furthest from the front
 //! go into a menu.
+mod plan;
+
 use super::*;
 use crate::model::{Place, Tab};
+use explorer::Location;
 use kit::{
     PLAIN, measure, mix,
     window::{BUTTONS, LIGHTS},
 };
+use plan::{Measured, Plan, Slot, plan};
 use std::{
     collections::HashMap,
     sync::{Arc, LazyLock, Mutex},
@@ -114,6 +118,50 @@ struct Behind {
     width: f32,
 }
 
+/// What the front tab says, measured before it is placed.
+struct Front {
+    icon: Icon,
+    /// The host's name, and the width it takes with the space before it.
+    host: Option<(SharedString, f32)>,
+    steps: Vec<Step>,
+}
+
+/// One part of the front tab's path.
+struct Step {
+    name: SharedString,
+    location: Location,
+    width: f32,
+    /// The folder itself, on a tab that names no host.
+    strong: bool,
+}
+
+/// Something on the rail beside the tabs, with the width it takes.
+struct Piece {
+    width: f32,
+    element: AnyElement,
+    /// It can be put away when there is no room: what it does has another way in.
+    spare: bool,
+}
+
+impl Piece {
+    fn new(width: f32, element: impl IntoElement) -> Self {
+        Self {
+            width,
+            element: element.into_any_element(),
+            spare: false,
+        }
+    }
+
+    fn spare(mut self) -> Self {
+        self.spare = true;
+        self
+    }
+
+    fn space(width: f32) -> Self {
+        Self::new(width, div().w(px(width)).flex_none())
+    }
+}
+
 impl Desktop {
     /// The width `text` takes on the rail, in the font it is drawn in.
     fn wide(&self, text: &str, weight: FontWeight) -> f32 {
@@ -165,7 +213,9 @@ impl Desktop {
                 .group(crate::model::Group::Review)
                 .iter()
                 .any(|index| self.app.jobs[index].task.to.parent() == node)
-        });
+        })
+            // A host that wants a password before it lets the folder in is asking too.
+            || self.app.login(tab.id).is_some();
         let name = self.tab_name(tab, side);
         let mut width = 12. + self.wide(&name, PLAIN) + 12.;
         if tick.is_some() {
@@ -188,83 +238,132 @@ impl Desktop {
         }
     }
 
-    pub(super) fn rail(&self, side: Side, cx: &Context<Self>) -> Div {
+    /// What stands on a rail before its tabs: the lights on macOS, the button that brings
+    /// the shelf back, or room for the arrow at the seam.
+    fn rail_start(&self, first: bool, cx: &Context<Self>) -> Vec<Piece> {
         let p = self.palette;
         let l = self.layout;
-        let app = &self.app;
-        let front = app.folders.front(side);
-        let id = front.id;
-        let stage = app.stage(id);
-        let here = front.is_here();
-        let listing = matches!(stage, Stage::Open | Stage::Lost);
-        let width = l.pane(side);
-        // The rail that starts at the window's edge, and the one that ends at it.
-        let first = l.compact || side == Side::Left;
-        let last = l.compact || side == Side::Right;
-        let tone = Tone::of(here, p);
-        let pane = &front.folder;
-
-        let mut bar = row()
-            .relative()
-            .w(px(width))
-            .h(px(RAIL))
-            .flex_none()
-            .items_end();
-        let mut taken = 0.;
-        if first && l.shelf == 0. {
-            if cfg!(target_os = "macos") {
-                bar = bar.child(div().w(px(LIGHTS)).flex_none());
-                taken += LIGHTS;
+        let mac = cfg!(target_os = "macos");
+        let mut pieces = Vec::new();
+        if !first {
+            pieces.push(Piece::space(SEAM));
+        } else if l.shelf == 0. {
+            if mac {
+                pieces.push(Piece::space(LIGHTS));
             }
             if l.width >= metric::SIDEBAR_FROM {
-                let lead = if cfg!(target_os = "macos") { 0. } else { 8. };
-                bar = bar.child(
+                let lead = if mac { 0. } else { 8. };
+                pieces.push(Piece::new(
+                    lead + metric::CONTROL + 6.,
                     control(Icon::Sidebar, p)
                         .ml(px(lead))
                         .mr(px(6.))
                         .mb(px(LIFT))
                         .tap("show-shelf", cx, |d: &mut Self| d.set_shelf(true))
                         .tooltip(hint("Show the shelf", p)),
-                );
-                taken += lead + metric::CONTROL + 6.;
-            } else if !cfg!(target_os = "macos") {
-                bar = bar.child(div().w(px(8.)).flex_none());
-                taken += 8.;
+                ));
+            } else if !mac {
+                pieces.push(Piece::space(8.));
             }
-        } else if !first {
-            bar = bar.pl(px(SEAM));
-            taken += SEAM;
         }
+        pieces
+    }
 
-        // What follows the tabs, measured before them so the path knows its room.
-        let jobs = app.jobs.badge();
-        let count = (jobs > 0).then(|| {
-            if jobs > 99 {
-                "99+".to_owned()
-            } else {
-                jobs.to_string()
-            }
-        });
-        let queue = last && l.shelf == 0.;
+    /// What stands on a rail after its tabs. Each piece says how wide it is, so the room
+    /// left for the tabs is known before they are placed.
+    fn rail_end(&self, side: Side, listing: bool, editing: bool, cx: &Context<Self>) -> Vec<Piece> {
+        let p = self.palette;
+        let l = self.layout;
+        let last = l.compact || side == Side::Right;
+        let mut pieces = vec![
+            Piece::new(
+                4. + metric::CONTROL,
+                control(Icon::Plus, p)
+                    .ml(px(-4.))
+                    .mb(px(LIFT))
+                    .action(("another", side as usize), cx, Action::NewTab(side))
+                    .tooltip(hint(self.keys("Another folder behind this one", "T"), p)),
+            )
+            .spare(),
+            // The window is dragged by whatever room is left over.
+            Piece::new(0., kit::window::grip(("grip", side as usize), cx)),
+        ];
+        if listing && !editing {
+            pieces.push(
+                Piece::new(
+                    metric::CONTROL,
+                    self.menu_button(
+                        control(Icon::More, p),
+                        ("folder", side as usize),
+                        Menu::Folder(side),
+                        cx,
+                    )
+                    .mb(px(LIFT))
+                    .tooltip(hint("This folder", p)),
+                )
+                .spare(),
+            );
+        }
+        if l.compact {
+            pieces.push(Piece::new(
+                6. + metric::CONTROL,
+                self.arrow(cx).ml(px(6.)).mb(px(LIFT)),
+            ));
+        }
+        if last && l.shelf == 0. {
+            let jobs = self.app.jobs.badge();
+            let count = (jobs > 0).then(|| {
+                if jobs > 99 {
+                    "99+".to_owned()
+                } else {
+                    jobs.to_string()
+                }
+            });
+            pieces.push(Piece::new(
+                2. + metric::CONTROL + count.as_ref().map_or(0., |c| self.wide(c, PLAIN) + 4.),
+                row()
+                    .h(px(metric::CONTROL))
+                    .min_w(px(metric::CONTROL))
+                    .flex_none()
+                    .justify_center()
+                    .ml(px(2.))
+                    .mb(px(LIFT))
+                    .gap(px(4.))
+                    .rounded(px(7.))
+                    .hover(move |s| s.bg(p.pill))
+                    .child(glyph(Icon::Transfers, p.ink_2))
+                    .when_some(count, |r, c| r.child(word(c).text_color(p.accent)))
+                    .tap("queue", cx, |d: &mut Self| {
+                        d.view.transfers = !d.view.transfers
+                    })
+                    .tooltip(hint(self.keys("Transfers", "J"), p)),
+            ));
+        }
+        if last && self.chrome.buttons {
+            pieces.push(Piece::new(
+                BUTTONS,
+                kit::window::buttons(self.chrome.maximized, p, cx).mb(px(LIFT)),
+            ));
+        }
+        pieces.push(Piece::space(if last { 8. } else { SEAM }));
+        pieces
+    }
+
+    pub(super) fn rail(&self, side: Side, cx: &Context<Self>) -> Div {
+        let p = self.palette;
+        let l = self.layout;
+        let app = &self.app;
+        let front = app.folders.front(side);
+        let id = front.id;
+        let listing = matches!(app.stage(id), Stage::Open | Stage::Lost);
         let editing = listing
             && !self.comparing()
             && (self.view.filter == Some(side) || self.view.path == Some(side));
-        let mut tail = if last { 8. } else { SEAM };
-        tail += 4. + metric::CONTROL;
-        tail += if listing && !editing {
-            metric::CONTROL
-        } else {
-            0.
-        };
-        if queue {
-            tail += 2. + metric::CONTROL + count.as_ref().map_or(0., |c| self.wide(c, PLAIN) + 4.);
-        }
-        tail += if last && self.chrome.buttons {
-            BUTTONS
-        } else {
-            0.
-        };
-        tail += if l.compact { 6. + metric::CONTROL } else { 0. };
+        let width = l.pane(side);
+        let tone = Tone::of(front.is_here(), p);
+        let start = self.rail_start(l.compact || side == Side::Left, cx);
+        let mut end = self.rail_end(side, listing, editing, cx);
+        let beside: f32 = start.iter().chain(&end).map(|piece| piece.width).sum();
 
         // The tabs behind the front one, in the order they stand. A window showing one
         // side at a time puts the other side's folder among them.
@@ -288,125 +387,45 @@ impl Desktop {
             }
         }
 
-        // The front tab: glyph, then the host if it is elsewhere, then the path.
-        let host: Option<SharedString> = match &front.place {
-            Place::Here => None,
-            Place::Host(host) => Some(words::paths::host_label(&app.book, host).into()),
-            Place::Asking => Some(self.tab_name(front, side).into()),
-        };
-        let live = front
-            .host()
-            .is_some_and(|host| app.book.production_site(host).is_some());
-        let icon = if here {
-            Icon::Laptop
-        } else if live {
-            Icon::Warning
-        } else {
-            Icon::Host
-        };
-        let head = 10. + GLYPH + host.as_ref().map_or(0., |h| GAP + self.wide(h, STRONG));
-        let fixed = width - taken - tail - head - 6. - SHOULDER - 8. - 2.;
-        let spread = |tabs: &[Behind], after: &[Behind]| -> f32 {
-            tabs.iter().chain(after).map(|b| b.width + 2.).sum::<f32>()
-                + if after.is_empty() { 0. } else { 4. - TUCK - 2. }
-        };
+        let face = self.front(front, side, listing);
+        let plan = plan(&Measured {
+            room: width - beside,
+            head: 10. + GLYPH,
+            host: face.host.as_ref().map_or(0., |(_, width)| *width),
+            spare: end
+                .iter()
+                .filter(|piece| piece.spare)
+                .map(|piece| piece.width)
+                .collect(),
+            before: before.iter().map(|tab| tab.width).collect(),
+            after: after.iter().map(|tab| tab.width).collect(),
+            steps: face.steps.iter().map(|step| step.width).collect(),
+            slash: self.wide("/", PLAIN) + 12.,
+            dots: self.wide("…", PLAIN) + self.wide("/", PLAIN) + 12.,
+            editing,
+        });
+        before.drain(..plan.dropped.0);
+        after.truncate(after.len() - plan.dropped.1);
+        // The controls with no room are put away, the first of them first.
+        let mut put_away = plan.spared;
+        end.retain(|piece| {
+            let goes = piece.spare && put_away > 0;
+            put_away -= usize::from(goes);
+            !goes
+        });
 
-        let steps = if listing {
-            words::crumbs::trail(&pane.path, &pane.home)
-        } else {
-            Vec::new()
-        };
-        let total = steps.len();
-        let slash = self.wide("/", PLAIN) + 12.;
-        let name_of = |i: usize| {
-            if i == 0 && steps[i].location == pane.home {
-                "~"
-            } else {
-                steps[i].name.as_str()
-            }
-        };
-        let last_weight = if host.is_some() { PLAIN } else { STRONG };
-        let step_width =
-            |i: usize| self.wide(name_of(i), if i + 1 == total { last_weight } else { PLAIN });
-        // The last part of the path always shows. Tabs that leave no room for even that
-        // go into a menu, the ones furthest from the front first.
-        let least = if editing {
-            FIELD.0 - head
-        } else if total > 0 {
-            GAP + step_width(total - 1)
-        } else {
-            0.
-        };
-        let mut hidden: Vec<Behind> = Vec::new();
-        let more = metric::CONTROL + 2.;
-        loop {
-            let overflow = if hidden.is_empty() { 0. } else { more };
-            if fixed - spread(&before, &after) - overflow >= least
-                || (before.is_empty() && after.is_empty())
-            {
-                break;
-            }
-            // Drop from whichever end is further from the front.
-            if before.len() > after.len() {
-                hidden.push(before.remove(0));
-            } else if let Some(tab) = after.pop() {
-                hidden.push(tab);
-            } else {
-                hidden.push(before.remove(0));
-            }
+        let mut group = div().relative().flex_none().h(px(RAIL)).w(px(plan.width));
+        for (tab, slot) in before.into_iter().zip(&plan.before) {
+            group = group.child(self.back_tab(tab, *slot, cx));
         }
-        let overflow = if hidden.is_empty() { 0. } else { more };
-        let room = fixed - spread(&before, &after) - overflow;
-
-        // The most trailing parts that fit, with an ellipsis standing for what was left out.
-        let mut shown = total;
-        let mut path_width = 0.;
-        let dots = self.wide("…", PLAIN) + slash;
-        while shown > 0 {
-            let parts: f32 =
-                (total - shown..total).map(step_width).sum::<f32>() + slash * (shown as f32 - 1.);
-            path_width = parts + if shown < total { dots } else { 0. };
-            if GAP + path_width <= room || shown == 1 {
-                if GAP + path_width > room {
-                    path_width = parts;
-                }
-                break;
-            }
-            shown -= 1;
+        for (tab, slot) in after.into_iter().zip(&plan.after) {
+            group = group.child(self.back_tab(tab, *slot, cx));
         }
-        let elided = shown < total
-            && path_width
-                > (total - shown..total).map(step_width).sum::<f32>() + slash * (shown as f32 - 1.);
-        let front_width = if editing {
-            (head + room).clamp(FIELD.0, FIELD.1)
-        } else {
-            head + if total > 0 { GAP + path_width } else { 0. } + 6.
-        };
-
-        // Lay the group out by hand: tabs behind first, then the front tab, then its shoulder.
-        let mut group = div().relative().flex_none().h(px(RAIL));
-        let mut x = 0.;
-        for tab in before {
-            let w = tab.width;
-            group = group.child(self.back_tab(tab, x, false, cx));
-            x += w + 2.;
-        }
-        let front_x = x;
-        x += front_width + SHOULDER;
-        let mut tucked = true;
-        for tab in after {
-            let w = tab.width + if tucked { 4. } else { 0. };
-            let at = if tucked { x - TUCK } else { x + 2. };
-            group = group.child(self.back_tab(tab, at, tucked, cx));
-            x = at + w;
-            tucked = false;
-        }
-
-        let mut tab = row()
+        let tab = row()
             .absolute()
-            .left(px(front_x))
+            .left(px(plan.front_x))
             .bottom_0()
-            .w(px(front_width))
+            .w(px(plan.front_width))
             .h(px(FRONT))
             .pl(px(10.))
             .pr(px(6.))
@@ -415,95 +434,30 @@ impl Desktop {
             .rounded_tl(px(9.))
             .bg(tone.fill)
             .text_color(tone.ink);
-        if editing {
-            tab = self.tab_field(tab, side, tone, cx);
+        let tab = if editing {
+            self.tab_field(tab, side, tone, cx)
         } else {
-            let mut handle = row().flex_none().gap(px(GAP)).child(glyph(icon, tone.ink));
-            if let Some(host) = &host {
-                handle = handle.child(word(host.clone()).font_weight(STRONG));
-            }
-            tab = tab.child(
-                self.menu_button(handle, ("tab", id), Menu::Tab(id), cx)
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |d, e: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            d.open_menu(Menu::Past(side), e.position);
-                            cx.notify()
-                        }),
-                    )
-                    .tooltip(hint(
-                        match front.host() {
-                            Some(host) => host.to_owned(),
-                            None if here => "This computer".into(),
-                            None => "Nowhere yet".into(),
-                        },
-                        p,
-                    )),
-            );
-            if total > 0 {
-                let quiet = mix(tone.ink, tone.fill, 0.2);
-                let faint = mix(tone.ink, tone.fill, 0.54);
-                let mut path = row().flex_none();
-                if elided {
-                    let above = steps[total - shown - 1].location.clone();
-                    path = path
-                        .child(word("…").text_color(quiet).action(
-                            ("above", side as usize),
-                            cx,
-                            Action::Navigate(side, above),
-                        ))
-                        .child(word("/").mx(px(6.)).text_color(faint));
-                }
-                for (i, step) in steps.iter().enumerate().skip(total - shown) {
-                    let end = i + 1 == total;
-                    if i > total - shown {
-                        path = path.child(word("/").mx(px(6.)).text_color(faint));
-                    }
-                    let to = step.location.clone();
-                    path = path.child(
-                        word(name_of(i).to_owned())
-                            .text_color(if end { tone.ink } else { quiet })
-                            .when(end && host.is_none(), |w| w.font_weight(STRONG))
-                            .hover(move |s| s.text_color(tone.ink))
-                            .tap(
-                                ("crumb", side as usize * 64 + i),
-                                cx,
-                                move |d: &mut Self| {
-                                    if end {
-                                        // The tab is the address bar: its last part turns it into a field.
-                                        d.open_path(side);
-                                    } else {
-                                        d.apply(Action::Navigate(side, to.clone()))
-                                    }
-                                },
-                            )
-                            .on_mouse_down(
-                                MouseButton::Right,
-                                cx.listener(move |d, e: &MouseDownEvent, _, cx| {
-                                    cx.stop_propagation();
-                                    d.open_beside(side, i, e.position);
-                                    cx.notify()
-                                }),
-                            )
-                            .tooltip(hint(step.location.label(), p)),
-                    );
-                }
-                tab = tab.child(path);
-            }
-        }
+            self.tab_path(tab, front, side, &face, &plan, tone, cx)
+        };
         group = group.child(tab).child(
             img(shoulder(tone.fill))
                 .object_fit(ObjectFit::Fill)
                 .absolute()
-                .left(px(front_x + front_width - 0.5))
+                .left(px(plan.front_x + plan.front_width - 0.5))
                 .bottom_0()
                 .w(px(SHOULDER))
                 .h(px(FRONT)),
         );
-        bar = bar.child(group.w(px(x + 8.)));
 
-        if !hidden.is_empty() {
+        let mut bar = row()
+            .relative()
+            .w(px(width))
+            .h(px(RAIL))
+            .flex_none()
+            .items_end()
+            .children(start.into_iter().map(|piece| piece.element))
+            .child(group);
+        if plan.hidden() > 0 {
             bar = bar.child(
                 self.menu_button(
                     control(Icon::ChevronDown, p),
@@ -514,58 +468,13 @@ impl Desktop {
                 .mb(px(LIFT))
                 .mr(px(2.))
                 .tooltip(hint(
-                    kit::format::count(hidden.len(), "more folder", "more folders"),
+                    kit::format::count(plan.hidden(), "more folder", "more folders"),
                     p,
                 )),
             );
         }
-        bar = bar.child(
-            control(Icon::Plus, p)
-                .ml(px(-4.))
-                .mb(px(LIFT))
-                .action(("another", side as usize), cx, Action::NewTab(side))
-                .tooltip(hint(self.keys("Another folder behind this one", "T"), p)),
-        );
-        bar = bar.child(kit::window::grip(("grip", side as usize), cx));
-        if listing && !editing {
-            bar = bar.child(
-                self.menu_button(
-                    control(Icon::More, p),
-                    ("folder", side as usize),
-                    Menu::Folder(side),
-                    cx,
-                )
-                .mb(px(LIFT))
-                .tooltip(hint("This folder", p)),
-            );
-        }
-        if l.compact {
-            bar = bar.child(self.arrow(cx).ml(px(6.)).mb(px(LIFT)));
-        }
-        if queue {
-            bar = bar.child(
-                row()
-                    .h(px(metric::CONTROL))
-                    .min_w(px(metric::CONTROL))
-                    .flex_none()
-                    .justify_center()
-                    .ml(px(2.))
-                    .mb(px(LIFT))
-                    .gap(px(4.))
-                    .rounded(px(7.))
-                    .hover(move |s| s.bg(p.pill))
-                    .child(glyph(Icon::Transfers, p.ink_2))
-                    .when_some(count, |r, c| r.child(word(c).text_color(p.accent)))
-                    .tap("queue", cx, |d: &mut Self| {
-                        d.view.transfers = !d.view.transfers
-                    })
-                    .tooltip(hint(self.keys("Transfers", "J"), p)),
-            );
-        }
-        if last && self.chrome.buttons {
-            bar = bar.child(kit::window::buttons(self.chrome.maximized, p, cx).mb(px(LIFT)));
-        }
-        bar.child(div().w(px(if last { 8. } else { SEAM })).flex_none())
+        bar.children(end.into_iter().map(|piece| piece.element))
+            // The back sheet of the folder in front, under everything on the rail.
             .child(
                 div()
                     .absolute()
@@ -575,6 +484,162 @@ impl Desktop {
                     .h(px(RIM))
                     .bg(tone.fill),
             )
+    }
+
+    /// What the front tab says, measured: its glyph, the host if it is elsewhere, and
+    /// each part of its path.
+    fn front(&self, tab: &Tab, side: Side, listing: bool) -> Front {
+        let app = &self.app;
+        let host: Option<SharedString> = match &tab.place {
+            Place::Here => None,
+            Place::Host(host) => Some(words::paths::host_label(&app.book, host).into()),
+            Place::Asking => Some(self.tab_name(tab, side).into()),
+        };
+        let host = host.map(|name| {
+            let width = GAP + self.wide(&name, STRONG);
+            (name, width)
+        });
+        let live = tab
+            .host()
+            .is_some_and(|host| app.book.production_site(host).is_some());
+        let icon = if tab.is_here() {
+            Icon::Laptop
+        } else if live {
+            Icon::Warning
+        } else {
+            Icon::Host
+        };
+        let pane = &tab.folder;
+        let trail = if listing {
+            words::crumbs::trail(&pane.path, &pane.home)
+        } else {
+            Vec::new()
+        };
+        let total = trail.len();
+        let steps = trail
+            .into_iter()
+            .enumerate()
+            .map(|(i, step)| {
+                let name: SharedString = if i == 0 && step.location == pane.home {
+                    "~".into()
+                } else {
+                    step.name.into()
+                };
+                // The folder itself is written stronger, unless a host already is.
+                let strong = i + 1 == total && host.is_none();
+                Step {
+                    width: self.wide(&name, if strong { STRONG } else { PLAIN }),
+                    name,
+                    location: step.location,
+                    strong,
+                }
+            })
+            .collect();
+        Front { icon, host, steps }
+    }
+
+    /// The front tab as the address of its folder: the glyph and host open its menu, and
+    /// every part of the path goes there.
+    #[allow(clippy::too_many_arguments)]
+    fn tab_path(
+        &self,
+        tab: Div,
+        front: &Tab,
+        side: Side,
+        face: &Front,
+        plan: &Plan,
+        tone: Tone,
+        cx: &Context<Self>,
+    ) -> Div {
+        let p = self.palette;
+        let id = front.id;
+        let mut handle = row()
+            .flex_none()
+            .gap(px(GAP))
+            .child(glyph(face.icon, tone.ink));
+        if let Some((host, _)) = face.host.as_ref().filter(|_| plan.host) {
+            handle = handle.child(word(host.clone()).font_weight(STRONG));
+        }
+        let tab = tab.child(
+            self.menu_button(handle, ("tab", id), Menu::Tab(id), cx)
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |d, e: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        d.open_menu(Menu::Past(side), e.position);
+                        cx.notify()
+                    }),
+                )
+                .tooltip(hint(
+                    match front.host() {
+                        Some(host) => host.to_owned(),
+                        None if front.is_here() => "This computer".into(),
+                        None => "Nowhere yet".into(),
+                    },
+                    p,
+                )),
+        );
+        let total = face.steps.len();
+        if total == 0 {
+            return tab;
+        }
+        let quiet = mix(tone.ink, tone.fill, 0.2);
+        let faint = mix(tone.ink, tone.fill, 0.54);
+        let slash = || word("/").mx(px(6.)).text_color(faint);
+        let from = total - plan.shown;
+        let mut path = row().flex_none();
+        if plan.elided {
+            let above = face.steps[from - 1].location.clone();
+            path = path
+                .child(word("…").text_color(quiet).action(
+                    ("above", side as usize),
+                    cx,
+                    Action::Navigate(side, above),
+                ))
+                .child(slash());
+        }
+        for (i, step) in face.steps.iter().enumerate().skip(from) {
+            let end = i + 1 == total;
+            if i > from {
+                path = path.child(slash());
+            }
+            let to = step.location.clone();
+            // With everything else gone, a name too long for the rail is shortened.
+            let name = if end && plan.squeeze > 0. {
+                label(step.name.clone())
+                    .flex_none()
+                    .w(px((step.width - plan.squeeze).max(0.)))
+            } else {
+                word(step.name.clone())
+            };
+            path = path.child(
+                name.text_color(if end { tone.ink } else { quiet })
+                    .when(step.strong, |w| w.font_weight(STRONG))
+                    .hover(move |s| s.text_color(tone.ink))
+                    .tap(
+                        ("crumb", side as usize * 64 + i),
+                        cx,
+                        move |d: &mut Self| {
+                            if end {
+                                // The tab is the address bar: its last part turns it into a field.
+                                d.open_path(side);
+                            } else {
+                                d.apply(Action::Navigate(side, to.clone()))
+                            }
+                        },
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |d, e: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            d.open_beside(side, i, e.position);
+                            cx.notify()
+                        }),
+                    )
+                    .tooltip(hint(step.location.label(), p)),
+            );
+        }
+        tab.child(path)
     }
 
     /// A tab that turned into a field: the folder stays as a token and the rest is typed.
@@ -628,17 +693,17 @@ impl Desktop {
     }
 
     /// One tab standing behind the front one.
-    fn back_tab(&self, tab: Behind, x: f32, tucked: bool, cx: &Context<Self>) -> Stateful<Div> {
+    fn back_tab(&self, tab: Behind, slot: Slot, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.palette;
         let t = Tone::of(tab.here, p);
         let id = tab.id;
         let mut face = row()
             .absolute()
-            .left(px(x))
+            .left(px(slot.x))
             .bottom(px(RIM))
-            .w(px(tab.width + if tucked { 4. } else { 0. }))
+            .w(px(slot.width))
             .h(px(BACK))
-            .pl(px(if tucked { 16. } else { 12. }))
+            .pl(px(if slot.tucked { 16. } else { 12. }))
             .pr(px(12.))
             .pb(px(7.))
             .gap(px(GAP))

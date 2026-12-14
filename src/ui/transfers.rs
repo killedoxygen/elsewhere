@@ -5,7 +5,7 @@ use super::*;
 use crate::model::Group;
 use crate::model::{Batch, Job};
 use engine::transfer::Node;
-use kit::{cap, format, object, progress_fill};
+use kit::{answer, caps, format, heading};
 use std::{ops::Range, sync::atomic::Ordering::Relaxed};
 use words::jobs;
 
@@ -101,7 +101,9 @@ impl Desktop {
                 .filter(|job| matches!(job.status, Status::Conflict(_)))
                 .map(|job| job.task.id)
                 .collect();
-            if asking.len() > 1 {
+            // The shelf is too narrow for three answers on one line: there each is
+            // answered where it is asked.
+            if asking.len() > 1 && !self.view.shelf {
                 lines.push(Line::Asking(asking));
             }
             for index in indices {
@@ -184,25 +186,18 @@ impl Desktop {
             } else {
                 (Icon::ArrowRight, "Carry on", Batch::Resume)
             };
-            let command = if cfg!(target_os = "macos") {
-                "⌘"
+            // The shelf has no room for the keys beside the words: the tooltip says them.
+            let line = self.transfer_face().glyph(icon, p.ink_2).name(words);
+            let line = if self.view.shelf {
+                line
             } else {
-                "Ctrl"
+                line.trail(caps("Ctrl .", p))
             };
             body = body.child(
-                row()
-                    .h(px(metric::ROW))
-                    .flex_none()
+                line.into_row()
                     .mt(px(4.))
-                    .px(px(6.))
-                    .gap(px(6.))
-                    .rounded(px(7.))
-                    .hover(move |s| s.bg(p.hover))
-                    .child(glyph(icon, p.ink_2))
-                    .child(label(words).flex_1())
-                    .child(cap(command, p))
-                    .child(cap(".", p))
                     .action("pause-or-carry-on", cx, Action::Batch(batch))
+                    .tooltip(hint(self.keys(words, "."), p))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(|d, e: &MouseDownEvent, _, cx| {
@@ -215,22 +210,19 @@ impl Desktop {
         body
     }
 
+    /// A line of this list, on the ground it is shown on: the shelf, or over the window.
+    fn transfer_face(&self) -> kit::Line {
+        let line = kit::line(self.palette);
+        if self.view.shelf { line.aside() } else { line }
+    }
+
     fn transfer_line(&self, line: Line, cx: &Context<Self>) -> AnyElement {
         let p = self.palette;
-        let heading = |title: String| {
-            row()
-                .h(px(metric::ROW))
-                .w_full()
-                .px(px(8.))
-                .gap(px(8.))
-                .child(caption(title, p))
-                .child(div().flex_1())
-        };
         match line {
-            Line::Going(to, note) => heading(to)
+            Line::Going(to, note) => heading(to, p)
                 .child(caption(note, p).flex_none())
                 .into_any_element(),
-            Line::Arrived => heading("Arrived".into())
+            Line::Arrived => heading("Arrived", p)
                 .child(caption("Clear", p).text_color(p.ink_2).flex_none().action(
                     "clear-arrived",
                     cx,
@@ -248,49 +240,38 @@ impl Desktop {
                     let folder = first.task.to.parent();
                     jobs.iter().all(|job| job.task.to.parent() == folder)
                 });
-                let mut line = row()
-                    .h(px(metric::ROW))
-                    .w_full()
-                    .pl(px(8.))
-                    .pr(px(2.))
-                    .gap(px(4.))
-                    .child(label(format!("{} are asking", ids.len())).flex_1());
-                for (answer, title) in [
+                let mut line = self
+                    .transfer_face()
+                    .still()
+                    .icon_kept()
+                    .name(format!("{} are asking", ids.len()));
+                for (reply, title) in [
                     (Answer::Skip, "Skip"),
                     (Answer::Replace, "Replace"),
                     (Answer::KeepBoth, "Keep both"),
                 ] {
-                    if !together || !jobs.iter().all(|job| answer.applies(job, true)) {
-                        continue;
+                    if together && jobs.iter().all(|job| reply.applies(job, true)) {
+                        line = line.trail(
+                            answer(title, reply == Answer::KeepBoth, reply == Answer::Skip, p)
+                                .action(title, cx, Action::Answer(ids.clone(), reply)),
+                        );
                     }
-                    let face = if answer == Answer::KeepBoth {
-                        primary(title, p)
-                    } else {
-                        button(title, p).font_weight(STRONG)
-                    };
-                    line = line.child(face.h(px(22.)).px(px(8.)).action(
-                        title,
-                        cx,
-                        Action::Answer(ids.clone(), answer),
-                    ));
                 }
-                line.into_any_element()
+                line.into_row().into_any_element()
             }
             Line::Why(index) => {
+                let blank = || div().h(px(metric::ROW)).into_any_element();
                 let Some(job) = self.app.jobs.get(index) else {
-                    return div().h(px(metric::ROW)).into_any_element();
+                    return blank();
                 };
                 let Status::Failed(error) = &job.status else {
-                    return div().h(px(metric::ROW)).into_any_element();
+                    return blank();
                 };
                 let id = job.task.id;
-                let reason = jobs::short_reason(error);
-                row()
-                    .h(px(metric::ROW))
-                    .w_full()
-                    .pl(px(36.))
-                    .pr(px(8.))
-                    .child(detail(format!("It {reason}."), p.ink_3))
+                self.transfer_face()
+                    .icon_kept()
+                    .note(Some(format!("It {}.", jobs::short_reason(error)).into()))
+                    .into_row()
                     .tap(("why", id), cx, move |d: &mut Self| d.details(id))
                     .tooltip(hint(error.clone(), p))
                     .into_any_element()
@@ -321,78 +302,54 @@ impl Desktop {
         self.apply(Action::Visit(index));
     }
 
-    fn transfer_row(&self, index: usize, cx: &Context<Self>) -> Div {
+    /// One transfer: what it is, and at the line's end how it is getting on or the one
+    /// thing to do about it.
+    fn transfer_row(&self, index: usize, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.palette;
         let Some(job) = self.app.jobs.get(index) else {
-            return div().h(px(metric::ROW));
+            return div().h(px(metric::ROW)).id(("no-job", index));
         };
         let id = job.task.id;
-        let name = job.task.to.name().to_owned();
-        let mut line = row()
-            .relative()
-            .flex_1()
-            .h_full()
-            .pl(px(6.))
-            .pr(px(8.))
-            .gap(px(6.))
-            .rounded(px(7.))
-            .overflow_hidden();
-        let mut area = row().h(px(metric::ROW)).w_full().gap(px(4.));
-        match &job.status {
+        let line = self
+            .transfer_face()
+            .object(jobs::icon(job))
+            .name(job.task.to.name().to_owned());
+        // One thing to press about a transfer that cannot go on by itself.
+        let press = |title: &'static str| answer(title, false, false, p).bg(p.pill);
+        let mut done = false;
+        let line = match &job.status {
             Status::Running => {
                 let pace = jobs::pace(job);
-                if let Some(share) = pace.fraction {
-                    line = line.child(progress_fill(
-                        id,
-                        share,
-                        p.selected,
+                line.held(true)
+                    .fill(
+                        pace.fraction.map(|share| (id, share)),
                         self.app.preferences.reduce_motion,
-                    ));
-                }
-                line = line
-                    .bg(p.selected_idle)
-                    .child(object(jobs::icon(job)))
-                    .child(label(name).flex_1())
-                    .child(
+                    )
+                    .trail(
                         detail(pace.phase.map_or(pace.amount, String::from), p.accent).flex_none(),
-                    );
-                area.child(line.tap(("job", id), cx, move |d: &mut Self| d.details(id)))
+                    )
             }
             Status::Conflict(_) => {
-                line = line
-                    .child(object(jobs::icon(job)))
-                    .child(label(name).flex_1());
-                area = area.child(line.tap(("job", id), cx, move |d: &mut Self| d.details(id)));
-                area.child(
-                    button("Answer", p)
-                        .bg(p.pill)
-                        .font_weight(STRONG)
-                        .h(px(22.))
-                        .tap(("answer", id), cx, move |d: &mut Self| d.go_answer(id)),
+                line.trail(
+                    press("Answer").tap(("answer", id), cx, move |d: &mut Self| d.go_answer(id)),
                 )
             }
             Status::Failed(_) => {
                 let start_over = job.restart_required;
-                line = line
-                    .child(object(jobs::icon(job)))
-                    .child(label(name).flex_1());
-                area = area.child(line.tap(("job", id), cx, move |d: &mut Self| d.details(id)));
-                area.child(
-                    button(if start_over { "Look" } else { "Try again" }, p)
-                        .bg(p.pill)
-                        .font_weight(STRONG)
-                        .h(px(22.))
-                        .tap(("again", id), cx, move |d: &mut Self| {
-                            if start_over {
-                                d.details(id)
-                            } else if let Some((index, _)) = d.app.jobs.find(id) {
-                                d.apply(Action::Retry(index, false))
-                            }
-                        }),
-                )
+                line.trail(press(if start_over { "Look" } else { "Try again" }).tap(
+                    ("again", id),
+                    cx,
+                    move |d: &mut Self| {
+                        if start_over {
+                            d.details(id)
+                        } else if let Some((index, _)) = d.app.jobs.find(id) {
+                            d.apply(Action::Retry(index, false))
+                        }
+                    },
+                ))
             }
             status => {
-                let done = matches!(status, Status::Done);
+                done = matches!(status, Status::Done);
                 let words = match status {
                     Status::Waiting => jobs::waiting(job),
                     Status::Paused => "Paused".into(),
@@ -409,15 +366,12 @@ impl Desktop {
                         format!("{place}, {}", format::bytes(job.transferred))
                     }
                 };
-                line = line
-                    .hover(move |s| s.bg(p.hover))
-                    .child(object(jobs::icon(job)).when(!done, |i| i.opacity(0.6)))
-                    .child(label(name).flex_1().when(!done, |l| l.text_color(p.ink_2)))
-                    .child(caption(words, p).flex_none());
-                area.child(line.tap(("job", id), cx, move |d: &mut Self| {
-                    if done { d.go_answer(id) } else { d.details(id) }
-                }))
+                line.quiet(!done).trail(caption(words, p).flex_none())
             }
-        }
+        };
+        // What has arrived is shown where it is; anything else opens what is known of it.
+        line.into_row().tap(("job", id), cx, move |d: &mut Self| {
+            if done { d.go_answer(id) } else { d.details(id) }
+        })
     }
 }

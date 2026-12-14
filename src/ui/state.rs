@@ -49,13 +49,36 @@ pub enum Dialog {
     Quit,
 }
 
-/// A name being typed where the name is shown: in the row itself.
+/// What a name being typed is the name of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Named {
+    /// Something that exists and is getting a new name.
+    Existing,
+    Folder,
+    File,
+}
+
+/// A name being typed where the name is shown: on the item itself.
 #[derive(Clone, PartialEq, Eq)]
-pub enum Naming {
-    /// An entry that exists, by the name it has now.
-    Rename(String),
-    NewFolder,
-    NewFile,
+pub struct Naming {
+    pub tab: TabId,
+    pub what: Named,
+    /// The folder the item is in, as a path under the tab's folder. Empty for the
+    /// folder itself; in a tree it can be one opened below it.
+    pub within: String,
+    /// The name it has now, when it exists.
+    pub was: String,
+}
+
+impl Naming {
+    /// The item's path under the tab's folder, as it is now.
+    pub fn path(&self) -> String {
+        if self.within.is_empty() {
+            self.was.clone()
+        } else {
+            format!("{}/{}", self.within, self.was)
+        }
+    }
 }
 
 /// The one text field that has the keyboard.
@@ -117,7 +140,7 @@ pub struct View {
     pub path: Option<Side>,
     pub path_text: String,
     /// A row whose name is being typed, in the folder in front of this tab.
-    pub naming: Option<(TabId, Naming)>,
+    pub naming: Option<Naming>,
     pub name_text: String,
     /// Hand the field in a tab or a row the keyboard on the next frame.
     pub focus_field: Focus,
@@ -166,13 +189,13 @@ impl View {
         self.focus_field = Focus::TakeAndSelect;
     }
 
-    pub fn name(&mut self, tab: TabId, naming: Naming) {
-        self.name_text = match &naming {
-            Naming::Rename(name) => name.clone(),
-            Naming::NewFolder => "untitled folder".into(),
-            Naming::NewFile => "untitled".into(),
+    pub fn name(&mut self, naming: Naming) {
+        self.name_text = match naming.what {
+            Named::Existing => naming.was.clone(),
+            Named::Folder => "untitled folder".into(),
+            Named::File => "untitled".into(),
         };
-        self.naming = Some((tab, naming));
+        self.naming = Some(naming);
         self.focus_field = Focus::TakeAndSelect;
     }
 }

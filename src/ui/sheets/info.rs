@@ -37,10 +37,13 @@ impl Desktop {
         else {
             return;
         };
-        let entries: Vec<&explorer::Entry> = items
-            .names
-            .iter()
-            .filter_map(|name| tab.folder.entries.iter().find(|entry| &entry.name == name))
+        // The names are paths under the folder: in a tree an item can be rows deep.
+        let wanted: std::collections::HashSet<&str> =
+            items.names.iter().map(String::as_str).collect();
+        let pane = &tab.folder;
+        let entries: Vec<&explorer::Entry> = (0..pane.rows())
+            .filter(|&row| wanted.contains(pane.relative(row).as_ref()))
+            .map(|row| pane.at(row))
             .collect();
         let Some(first) = entries.first() else { return };
         let bytes: u64 = entries
@@ -76,12 +79,8 @@ impl Desktop {
         let info = Info {
             name,
             facts,
-            icon: if first.kind == Kind::Folder && here {
-                Icon::LocalFolder
-            } else {
-                explorer::view::object_for(&first.name, first.kind)
-            },
-            place: words::paths::sentence(app, &items.root),
+            icon: explorer::view::object_for(&first.name, first.kind, here),
+            place: words::paths::sentence(app, &items.listed_in()),
             modified: if entries.len() == 1 {
                 format::date(first.modified)
             } else {

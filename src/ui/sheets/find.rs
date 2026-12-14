@@ -70,11 +70,7 @@ impl Desktop {
                         .unwrap_or(at),
                 };
                 let here = self.app.folders.front(side).is_here();
-                let icon = if *kind == Kind::Folder && here {
-                    Icon::LocalFolder
-                } else {
-                    explorer::view::object_for(&name, *kind)
-                };
+                let icon = explorer::view::object_for(&name, *kind, here);
                 let host = root.host().map(str::to_owned);
                 rows = rows.child(
                     row()

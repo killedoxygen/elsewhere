@@ -3,8 +3,11 @@
 use super::*;
 use crate::model::{Comparison, Line};
 use engine::compare::{Change, Difference};
-use explorer::{Entry, Kind};
-use kit::{format, object};
+use explorer::{
+    Kind,
+    view::{Host, Look, Mark},
+};
+use kit::format;
 use std::ops::Range;
 
 /// What a difference means for the file on one side, in the fewest words.
@@ -213,30 +216,10 @@ impl Desktop {
         }
     }
 
-    /// Size and date, in the widths the headings above them use.
-    fn compare_details(&self, body: Div, side: Side, e: &Entry) -> Div {
-        let p = self.palette;
-        let size = if e.kind == Kind::File {
-            format::bytes(e.size)
-        } else {
-            String::new()
-        };
-        body.child(detail(size, p.ink_3).w(px(64.)).flex_none().text_right())
-            .when(self.layout.pane(side) >= metric::MODIFIED_FROM, |r| {
-                r.child(
-                    detail(format::date(e.modified), p.ink_3)
-                        .w(px(108.))
-                        .flex_none(),
-                )
-            })
-    }
-
+    /// One side of one line: the file as its folder would list it, with a tick box before
+    /// it and, for a folder with differences inside, the chevron that shows them.
     fn compare_cell(&self, i: usize, s: Side, cx: &Context<Self>) -> Div {
-        let mut cell = row()
-            .h_full()
-            .w(px(self.layout.pane(s)))
-            .px(px(metric::INSET))
-            .flex_none();
+        let cell = div().h_full().w(px(self.layout.pane(s))).flex_none();
         let Comparison::Ready(plan, table) = &self.app.comparison else {
             return cell;
         };
@@ -244,25 +227,33 @@ impl Desktop {
             return cell;
         };
         let p = self.palette;
+        let look = |side: Side| Look {
+            width: self.layout.pane(s),
+            ..Host::look(self, self.app.folders.front(side).id)
+        };
         let entry = |side| match line {
             Line::Root(i) => plan.roots[i].entry(side),
             Line::Child(i) => plan.rows[i].entry(side),
         };
+        let nested = usize::from(matches!(line, Line::Child(_)));
         let Some(e) = entry(s) else {
             // Where the window shows one side, a file that is only across says so.
-            if self.layout.compact
-                && let Some(other) = entry(s.opposite())
-            {
-                cell = cell.child(
-                    row()
-                        .pl(px(28.))
-                        .gap(px(8.))
-                        .child(label(other.name.clone()).text_color(p.ink_3))
-                        .child(detail("only across the seam", p.ink_3))
-                        .action(("other", i), cx, Action::Focus(s.opposite())),
-                );
-            }
-            return cell;
+            let Some(other) = entry(s.opposite()).filter(|_| self.layout.compact) else {
+                return cell;
+            };
+            let mark = Mark {
+                note: Some("only across the seam".into()),
+                dim: true,
+                ..Default::default()
+            };
+            return cell.child(kit::slot(
+                explorer::view::listed(other, &mark, false, &look(s.opposite()))
+                    .check_kept()
+                    .indent(nested)
+                    .lead_kept()
+                    .into_div()
+                    .action(("other", i), cx, Action::Focus(s.opposite())),
+            ));
         };
         let direct = line.direct(plan).map(|id| &plan.rows[id]);
         let group = line.group(plan);
@@ -279,73 +270,41 @@ impl Desktop {
             _ => String::new(),
         };
         let key = i * 2 + s as usize;
-        let here = self.app.folders.front(s).is_here();
-        let icon = if e.kind == Kind::Folder && here {
-            Icon::LocalFolder
-        } else {
-            explorer::view::object_for(&e.name, e.kind)
+        let mark = Mark {
+            note: Some(description.into()),
+            dim: same,
+            ..Default::default()
         };
-        let mut body = row()
-            .group("comparison-cell")
-            .h_full()
-            .w_full()
-            .rounded(px(6.))
-            .pl(px(if matches!(line, Line::Child(_)) {
-                22.
-            } else {
-                4.
-            }))
-            .pr(px(8.))
-            .gap(px(8.))
-            .when(same, |r| r.opacity(0.44))
-            .when(!same, |r| r.hover(move |h| h.bg(p.hover)))
-            .when(focus, |r| r.bg(p.hover));
-        let check = div()
-            .flex_none()
-            .size(px(16.))
-            .when(coverage.total > 0, |r| {
-                r.child(
-                    tick(selected, selected && coverage.selected < coverage.total, p)
-                        .when(receiving && !focus, |c| {
-                            c.opacity(0.)
-                                .group_hover("comparison-cell", |h| h.opacity(1.))
-                        })
-                        .tap(("tick", key), cx, move |d: &mut Self| {
-                            d.toggle_comparison(s, i, false)
-                        }),
-                )
-            });
-        body = body.child(check);
-        if let Some(root) = group {
-            body = body.child(
-                glyph(
-                    if table.expanded.contains(&root) {
-                        Icon::SortDown
-                    } else {
-                        Icon::ChevronRight
-                    },
-                    p.ink_3,
-                )
-                .size(px(16.)),
+        let mut shown = explorer::view::listed(e, &mark, false, &look(s))
+            .indent(nested)
+            .marked(focus);
+        shown = if coverage.total > 0 {
+            shown.check(
+                tick(selected, selected && coverage.selected < coverage.total, p)
+                    // What would be replaced offers its tick only when it is looked at.
+                    .when(receiving && !focus, |c| {
+                        c.opacity(0.)
+                            .group_hover("comparison-cell", |h| h.opacity(1.))
+                    })
+                    .tap(("tick", key), cx, move |d: &mut Self| {
+                        d.toggle_comparison(s, i, false)
+                    }),
             )
-        }
-        body = body.child(object(icon)).child(
-            row()
-                .flex_1()
-                .gap(px(6.))
-                .overflow_hidden()
-                .child(label(e.name.clone()).flex_shrink_0().max_w_full())
-                .when(!description.is_empty(), |r| {
-                    r.child(label(description).text_color(p.ink_3))
-                }),
-        );
-        body = self.compare_details(body, s, e);
-        if coverage.total == 0 && group.is_none() {
-            cell.child(body)
         } else {
-            cell.child(body.tap(("cell", key), cx, move |d: &mut Self| {
-                d.toggle_comparison(s, i, true)
-            }))
+            shown.check_kept()
+        };
+        shown = match group {
+            Some(root) => shown.lead(kit::opener(table.expanded.contains(&root), p.ink_3)),
+            None => shown.lead_kept(),
+        };
+        if coverage.total == 0 && group.is_none() {
+            cell.child(kit::slot(shown.still().into_div()))
+        } else {
+            cell.child(kit::slot(shown.into_div().group("comparison-cell").tap(
+                ("cell", key),
+                cx,
+                move |d: &mut Self| d.toggle_comparison(s, i, true),
+            )))
         }
     }
 

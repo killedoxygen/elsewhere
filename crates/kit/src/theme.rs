@@ -138,6 +138,4 @@ pub mod metric {
     pub const COMPACT_BELOW: f32 = 640.;
     /// Neither pane may be dragged narrower than this.
     pub const PANE_MIN: f32 = 300.;
-    /// The Modified column is dropped from panes narrower than this.
-    pub const MODIFIED_FROM: f32 = 440.;
 }

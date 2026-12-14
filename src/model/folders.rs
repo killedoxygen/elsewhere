@@ -67,6 +67,9 @@ pub struct Tab {
     pub ticked: bool,
     /// The path to show once the host answers.
     pub(super) wanted: Option<String>,
+    /// Where to go instead if the first folder cannot be read. Set when that folder was
+    /// only remembered, not asked for.
+    pub(super) retreat: Option<Location>,
     /// Join this local folder to the first listing as a linked pair.
     pub(super) link: Option<PathBuf>,
     /// Something landed here since the folder was last read.
@@ -86,6 +89,7 @@ impl Tab {
             ask: Ask::default(),
             ticked: false,
             wanted: None,
+            retreat: None,
             link: None,
             changed: false,
             arrivals: VecDeque::new(),

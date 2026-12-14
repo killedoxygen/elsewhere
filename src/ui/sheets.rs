@@ -2,6 +2,7 @@
 //! quieter tone, and its button repeats the verb.
 mod find;
 mod info;
+mod keys;
 mod preview;
 mod review;
 mod settings;

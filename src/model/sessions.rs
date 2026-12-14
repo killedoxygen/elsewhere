@@ -271,7 +271,25 @@ impl Model {
         let Some(home) = self.homes.get(host).cloned() else {
             return;
         };
-        let dest = path.map_or_else(|| home.clone(), |p| home.resolve(p, &home));
+        // With nowhere asked for, a host opens where it was last left.
+        let remembered = || {
+            self.visited.get(host).cloned().or_else(|| {
+                let last = self.book.recent.iter().find(|pair| pair.host == host)?;
+                Some(home.resolve(&last.remote, &home))
+            })
+        };
+        let dest = match path {
+            Some(path) => home.resolve(path, &home),
+            None => match remembered().filter(|at| at != &home) {
+                Some(at) => {
+                    if let Some(tab) = self.folders.tab_mut(id) {
+                        tab.retreat = Some(home.clone());
+                    }
+                    at
+                }
+                None => home,
+            },
+        };
         self.list(id, Nav::Go, dest, false);
     }
 

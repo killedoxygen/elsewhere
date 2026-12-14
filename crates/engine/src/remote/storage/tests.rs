@@ -27,6 +27,7 @@ async fn protocol_round_trip() -> Result<()> {
         )
         .await?;
         let root = Node::Remote(a.session.clone(), "/".into());
+        let a_session = a.session.clone();
         let engine = Engine {
             pool: [(a.session, Arc::new(client))].into(),
             slots: Arc::new(Semaphore::new(4)),
@@ -82,6 +83,22 @@ async fn protocol_round_trip() -> Result<()> {
         progress.configure(true, None);
         job.run(engine.clone(), progress).await?;
         assert_eq!(dest.file(&engine.pool).await?.size, 0);
+        // An empty file made in place, as New file does, and never over another.
+        let made = folder.child("empty.txt")?;
+        crate::files::edit(
+            &folder.location(),
+            engine.pool.get(a_session.as_str()).map(Arc::as_ref),
+            crate::files::Edit::NewFile("empty.txt".into()),
+        )
+        .await?;
+        assert_eq!(made.file(&engine.pool).await?.size, 0);
+        assert!(
+            client_for(&engine)?
+                .create("/data set/empty.txt")
+                .await
+                .is_err()
+        );
+        made.remove_file(&engine.pool).await?;
         let remote = engine.pool.values().next().unwrap();
         let delete = crate::files::edit(
             &root.location(),

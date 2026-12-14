@@ -30,26 +30,16 @@ impl Desktop {
         for site in sites {
             let id = site.id;
             let address = site.address.clone();
-            let mut item = row()
-                .gap(px(6.))
-                .h(px(metric::ROW))
-                .flex_none()
-                .px(px(4.))
-                .rounded(px(6.))
-                .child(glyph(Icon::Host, p.ink_2))
-                .child(
-                    label(site.name.clone())
-                        .w(px(132.))
-                        .flex_none()
-                        .font_weight(STRONG),
-                )
-                .child(label(address.clone()).flex_1().text_color(p.ink_3));
+            let mut item = kit::line(p)
+                .glyph(Icon::Host, p.ink_2)
+                .name(site.name.clone())
+                .strong(true)
+                .note(Some(address.clone().into()));
             if preview.is_none() {
                 let live = site.production;
                 let open = site.address.clone();
                 item = item
-                    .hover(move |s| s.bg(p.hover))
-                    .child(
+                    .trail(
                         row()
                             .gap(px(6.))
                             .flex_none()
@@ -67,36 +57,44 @@ impl Desktop {
                                 p,
                             )),
                     )
-                    .child(control(Icon::Rename, p).size(px(24.)).tap(
-                        ("edit-site", id),
+                    .trail(
+                        row()
+                            .flex_none()
+                            .gap(px(2.))
+                            .child(control(Icon::Rename, p).size(px(24.)).tap(
+                                ("edit-site", id),
+                                cx,
+                                move |d: &mut Self| {
+                                    d.ask(Dialog::SiteAddress(Some(id)), address.clone())
+                                },
+                            ))
+                            .child(control(Icon::Trash, p).size(px(24.)).tap(
+                                ("forget-site", id),
+                                cx,
+                                move |d: &mut Self| d.ask(Dialog::ForgetSite(id), ""),
+                            )),
+                    )
+                    .trail(kit::answer("Open", false, false, p).bg(p.pill).tap(
+                        ("open-site", id),
                         cx,
-                        move |d: &mut Self| d.ask(Dialog::SiteAddress(Some(id)), address.clone()),
-                    ))
-                    .child(control(Icon::Trash, p).size(px(24.)).tap(
-                        ("forget-site", id),
-                        cx,
-                        move |d: &mut Self| d.ask(Dialog::ForgetSite(id), ""),
-                    ))
-                    .child(
-                        button("Open", p)
-                            .bg(p.pill)
-                            .font_weight(STRONG)
-                            .h(px(22.))
-                            .tap(("open-site", id), cx, move |d: &mut Self| {
-                                d.dismiss();
-                                match engine::address::Request::parse(&open) {
-                                    Ok(request) => {
-                                        let side = [Side::Right, Side::Left]
-                                            .into_iter()
-                                            .find(|&s| !d.app.folders.front(s).is_here())
-                                            .unwrap_or(Side::Right);
-                                        d.apply(Action::OpenIn(side, request))
-                                    }
-                                    Err(e) => d.app.notice(e.to_string()),
+                        move |d: &mut Self| {
+                            d.dismiss();
+                            match engine::address::Request::parse(&open) {
+                                Ok(request) => {
+                                    let side = [Side::Right, Side::Left]
+                                        .into_iter()
+                                        .find(|&s| !d.app.folders.front(s).is_here())
+                                        .unwrap_or(Side::Right);
+                                    d.apply(Action::OpenIn(side, request))
                                 }
-                            }),
-                    );
+                                Err(e) => d.app.notice(e.to_string()),
+                            }
+                        },
+                    ));
+            } else {
+                item = item.still();
             }
+            let item = item.into_row();
             rows = rows.child(item);
         }
         let mut body = col().gap(px(12.)).child(self.sentence(say, qualify));

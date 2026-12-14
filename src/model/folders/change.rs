@@ -41,6 +41,18 @@ impl Selection {
         }
     }
 
+    /// The folder every item is listed in when they share one, and the root otherwise.
+    pub fn listed_in(&self) -> Node {
+        let mut folders = self.names.iter().map(|path| split(path).0);
+        match folders.next() {
+            Some(first) if !first.is_empty() && folders.all(|folder| folder == first) => self
+                .root
+                .descend(first)
+                .unwrap_or_else(|_| self.root.clone()),
+            _ => self.root.clone(),
+        }
+    }
+
     /// What each path would become, for the ones whose own name would change. Only the
     /// name is rewritten, never the folders above it.
     pub fn renamed(&self, find: &str, with: &str) -> Vec<(String, String)> {
