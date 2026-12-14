@@ -1,6 +1,6 @@
 [package]
 name = "elsewhere"
-version = "0.0.1-dev"
+version = "0.0.1-dev.1"
 edition = "2024"
 rust-version = "1.100"
 description = "Native two-pane file manager with built-in SFTP"
