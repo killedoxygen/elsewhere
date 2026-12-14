@@ -7,6 +7,7 @@ mod options;
 pub use options::Bandwidth;
 mod parallel;
 mod parents;
+pub mod permissions;
 #[cfg(test)]
 mod recovery_tests;
 mod slots;

@@ -5,7 +5,9 @@ mod browse;
 mod change;
 mod clipboard;
 mod find;
+mod permissions;
 mod pictures;
+pub use permissions::Review;
 mod preview;
 
 pub use change::{BatchEdit, Selection};

@@ -379,7 +379,15 @@ impl Desktop {
             }
             Dialog::Info(items) => {
                 if let Some(mode) = self.info.as_ref().and_then(Info::changed) {
-                    self.app.edit_many(items, BatchEdit::Permissions(mode));
+                    if let Some(review) = self.info.as_mut().and_then(|i| i.review.as_ref()) {
+                        if !matches!(review.plan.get(),Some(Ok(plan)) if plan.changes(mode)>0) {
+                            return;
+                        }
+                        let review = self.info.take().unwrap().review.unwrap();
+                        self.app.change_permissions(&items, review, mode);
+                    } else {
+                        self.app.edit_many(items, BatchEdit::Permissions(mode));
+                    }
                 }
                 return self.dismiss();
             }

@@ -11,6 +11,9 @@ pub(in crate::ui) struct Info {
     pub place: String,
     pub modified: String,
     pub leads: Option<String>,
+    details: explorer::Details,
+    folders: bool,
+    pub review: Option<crate::model::Review>,
     /// The permission bits as they were, when every item agrees on them.
     original: Option<u32>,
     /// The bits as ticked now.
@@ -22,7 +25,8 @@ pub(in crate::ui) struct Info {
 impl Info {
     /// The bits to set, when the ticks no longer say what the files have.
     pub fn changed(&self) -> Option<u32> {
-        (self.changeable && self.original != Some(self.bits)).then_some(self.bits)
+        (self.changeable && (self.original != Some(self.bits) || self.review.is_some()))
+            .then_some(self.bits)
     }
 }
 
@@ -87,6 +91,13 @@ impl Desktop {
                 String::new()
             },
             leads: first.target.clone().filter(|_| entries.len() == 1),
+            details: if entries.len() == 1 {
+                first.details
+            } else {
+                Default::default()
+            },
+            folders: entries.iter().any(|e| e.kind == Kind::Folder),
+            review: None,
             original: agreed,
             bits: agreed.or(modes.first().copied()).unwrap_or(0o644),
             changeable: !modes.is_empty()
@@ -100,7 +111,7 @@ impl Desktop {
         self.ask(Dialog::Info(items), "");
     }
 
-    pub(super) fn info(&self, _items: &Selection, cx: &Context<Self>) -> Div {
+    pub(super) fn info(&self, items: &Arc<Selection>, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let Some(info) = &self.info else {
             return div();
@@ -113,21 +124,35 @@ impl Desktop {
                 .child(detail(title, p.ink_3).w(px(74.)).flex_none().pt(px(2.)))
                 .child(div().flex_1().min_w_0().child(value))
         };
-        let mut body = col().gap(px(12.)).child(
-            row()
-                .gap(px(12.))
-                .child(object(info.icon).size(px(40.)))
-                .child(
-                    col()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().font_weight(STRONG).child(info.name.clone()))
-                        .child(detail(info.facts.clone(), p.ink_3)),
-                ),
-        );
+        let mut body = col()
+            .id("file-facts")
+            .max_h(px((self.layout.height - 70.).max(60.)))
+            .overflow_y_scroll()
+            .gap(px(12.))
+            .child(
+                row()
+                    .gap(px(12.))
+                    .child(object(info.icon).size(px(40.)))
+                    .child(
+                        col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().font_weight(STRONG).child(info.name.clone()))
+                            .child(detail(info.facts.clone(), p.ink_3)),
+                    ),
+            );
         let mut facts = col().child(fact("Where", info.place.clone()));
         if !info.modified.is_empty() {
             facts = facts.child(fact("Modified", info.modified.clone()));
+        }
+        if let Some(created) = info.details.created {
+            facts = facts.child(fact("Created", format::date(Some(created))));
+        }
+        if let Some(owner) = info.details.owner {
+            facts = facts.child(fact("Owner ID", owner.to_string()));
+        }
+        if let Some(group) = info.details.group {
+            facts = facts.child(fact("Group ID", group.to_string()));
         }
         if let Some(leads) = &info.leads {
             facts = facts.child(fact("Leads to", leads.clone()));
@@ -168,25 +193,76 @@ impl Desktop {
                         .child(detail(format!("{bits:03o}"), p.ink_2)),
                 )
                 .child(grid);
+            if info.folders {
+                let items = items.clone();
+                body = body.child(
+                    row()
+                        .gap(px(8.))
+                        .child(tick(info.review.is_some(), false, p))
+                        .child(label("Include everything inside"))
+                        .tap("inside", cx, move |d: &mut Self| {
+                            if let Some(info) = d.info.as_mut() {
+                                info.review = if info.review.is_some() {
+                                    None
+                                } else {
+                                    Some(d.app.review_permissions(&items))
+                                };
+                            }
+                        }),
+                );
+            }
+            if let Some(review) = &info.review {
+                let text = match review.plan.get() {
+                    None => "Counting files and folders…".to_string(),
+                    Some(Err(error)) => format!("Couldn’t count the selection. {error:#}"),
+                    Some(Ok(plan)) => {
+                        let mut text = match plan.changes(bits) {
+                            0 => format!(
+                                "All {} items already have these permissions.",
+                                plan.count()
+                            ),
+                            count => format!(
+                                "Change {count} of {} items to {bits:03o}. Hidden files are included.",
+                                plan.count()
+                            ),
+                        };
+                        if plan.skipped > 0 {
+                            text.push_str(&format!(
+                                " Skipping {} links or special files.",
+                                plan.skipped
+                            ));
+                        }
+                        text
+                    }
+                };
+                body = body.child(div().text_color(p.ink_2).child(text));
+            }
         }
         let changed = info.changed().is_some();
-        body.child(
-            row()
-                .justify_end()
-                .gap(px(6.))
-                .pt(px(4.))
-                .when(changed, |r| {
-                    r.child(button("Cancel", p).bg(p.pill).font_weight(STRONG).tap(
-                        "cancel-info",
-                        cx,
-                        Self::dismiss,
-                    ))
-                })
-                .child(primary(if changed { "Change" } else { "Done" }, p).tap(
-                    "done-info",
-                    cx,
-                    Self::submit,
-                )),
+        let ready = info.review.as_ref().is_none_or(
+            |review| matches!(review.plan.get(),Some(Ok(plan)) if plan.changes(info.bits)>0),
+        );
+        div().child(
+            body.child(
+                row()
+                    .justify_end()
+                    .gap(px(6.))
+                    .pt(px(4.))
+                    .when(changed, |r| {
+                        r.child(button("Cancel", p).bg(p.pill).font_weight(STRONG).tap(
+                            "cancel-info",
+                            cx,
+                            Self::dismiss,
+                        ))
+                    })
+                    .when(ready, |r| {
+                        r.child(primary(if changed { "Change" } else { "Done" }, p).tap(
+                            "done-info",
+                            cx,
+                            Self::submit,
+                        ))
+                    }),
+            ),
         )
     }
 }
