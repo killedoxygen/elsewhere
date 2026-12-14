@@ -237,26 +237,31 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup:
     file.write_bytes(bytes(range(256)) * (17 * 4096))
     remote = bucket + "/large%20file.bin"
     upload = ("copy", file, remote, "--allow-insecure", "--resume", "--verify")
-    with subprocess.Popen([binary, *upload, "--password-stdin", "--limit-kib", "4096"],
-                          env=env, stdin=subprocess.PIPE, text=True) as proc:
-        try:
-            proc.stdin.write("fixture\n")
-            proc.stdin.close()
-            for _ in range(300):
-                if proc.poll() is not None:
-                    raise AssertionError("Upload stopped before a part was checkpointed")
-                records = list(root.rglob("elsewhere/multipart/*.json"))
-                if records and json.loads(records[0].read_text())["confirmed"]:
-                    break
-                time.sleep(.05)
-            else:
-                raise AssertionError("No S3 part confirmed")
-        finally:
-            proc.kill()
-    pending = client.list_multipart_uploads(Bucket="studio")["Uploads"]
-    assert len(pending) == 1
-    parts = client.list_parts(Bucket="studio", Key=pending[0]["Key"], UploadId=pending[0]["UploadId"])
-    saved = sum(part["Size"] for part in parts["Parts"])
+
+    def interrupt_upload(command):
+        with subprocess.Popen([binary, *command, "--password-stdin", "--limit-kib", "4096"],
+                              env=env, stdin=subprocess.PIPE, text=True) as proc:
+            try:
+                proc.stdin.write("fixture\n")
+                proc.stdin.close()
+                for _ in range(300):
+                    if proc.poll() is not None:
+                        raise AssertionError("Upload stopped before a part was checkpointed")
+                    records = list(root.rglob("elsewhere/multipart/*.json"))
+                    if records and json.loads(records[0].read_text())["confirmed"]:
+                        break
+                    time.sleep(.05)
+                else:
+                    raise AssertionError("No S3 part confirmed")
+            finally:
+                proc.kill()
+        pending = client.list_multipart_uploads(Bucket="studio")["Uploads"]
+        assert len(pending) == 1
+        parts = client.list_parts(Bucket="studio", Key=pending[0]["Key"], UploadId=pending[0]["UploadId"])
+        return pending[0], parts["Parts"]
+
+    _, confirmed = interrupt_upload(upload)
+    saved = sum(part["Size"] for part in confirmed)
     assert 0 < saved < file.stat().st_size
     recovered = cli(*upload)
     assert recovered[-1]["reused_bytes"] == saved and recovered[-1]["verified_files"] == 1
@@ -264,6 +269,23 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup:
     assert not client.list_multipart_uploads(Bucket="studio").get("Uploads")
     assert not list(root.rglob("elsewhere/multipart/*.json"))
     print(f"S3 process restart reused {saved} confirmed bytes")
+
+    # Complete the second upload on the server while the process is dead.
+    # This leaves the same durable state as losing the completion reply.
+    upload = ("copy", file, bucket + "/complete.bin", "--allow-insecure", "--resume", "--verify")
+    pending, confirmed = interrupt_upload(upload)
+    session = dict(Bucket="studio", Key=pending["Key"], UploadId=pending["UploadId"])
+    saved = sum(part["Size"] for part in confirmed)
+    last = len(confirmed) + 1
+    tag = client.upload_part(**session, PartNumber=last, Body=file.read_bytes()[saved:])["ETag"]
+    manifest = [dict(PartNumber=p["PartNumber"], ETag=p["ETag"]) for p in confirmed]
+    manifest.append(dict(PartNumber=last, ETag=tag))
+    client.complete_multipart_upload(**session, MultipartUpload={"Parts": manifest})
+    recovered = cli(*upload)
+    assert recovered[-1]["reused_bytes"] == file.stat().st_size
+    assert client.get_object(Bucket="studio", Key="complete.bin")["Body"].read() == file.read_bytes()
+    assert not list(root.rglob("elsewhere/multipart/*.json"))
+    print("S3 completed staging object recovered without a second upload")
     if "--desktop" in sys.argv:
         isolated = {"PATH": os.environ["PATH"], "LIBGL_ALWAYS_SOFTWARE": "1",
                     "SSL_CERT_FILE": env["SSL_CERT_FILE"]}

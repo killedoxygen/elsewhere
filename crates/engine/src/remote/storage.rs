@@ -274,6 +274,9 @@ impl Storage {
                     .get()
                     .is_some_and(|s| s.kind == Kind::File && s.size == pos) =>
             {
+                if let Provider::S3(s) = &self.provider {
+                    s.staged(&path).await?;
+                }
                 Ok(pos)
             }
             _ => bail!(RestartRequired(

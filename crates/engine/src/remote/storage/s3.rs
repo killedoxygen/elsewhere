@@ -119,6 +119,10 @@ impl Bucket {
         }
         result
     }
+    pub async fn staged(&self, path: &str) -> Result<()> {
+        self.1.forget(path).await
+    }
+
     pub async fn discard_upload(&self, path: &str) -> Result<()> {
         self.1.discard(path).await
     }

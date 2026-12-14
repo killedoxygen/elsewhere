@@ -46,18 +46,30 @@ impl Parts {
         Ok(dir.join(format!("{}.json", self.key(path))))
     }
 
+    /// The caller has read the complete staging object back and matched it
+    /// against the source. Completion consumed the upload ID even when its
+    /// reply never reached us. No abort or new upload is needed.
+    pub async fn forget(&self, path: &str) -> Result<()> {
+        match tokio::fs::remove_file(self.file(path)?).await {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
     pub async fn discard(&self, path: &str) -> Result<()> {
         let file = self.file(path)?;
-        if let Ok(data) = tokio::fs::read(&file).await {
-            let state: Journal = serde_json::from_slice(&data)?;
-            if let Err(e) = self.abort(path, &state.upload).await
-                && !e.is::<RestartRequired>()
-            {
-                return Err(e);
-            }
-            tokio::fs::remove_file(file).await?;
+        let bytes = match tokio::fs::read(&file).await {
+            Ok(data) => data,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
+        let state: Journal = serde_json::from_slice(&bytes)?;
+        if let Err(e) = self.abort(path, &state.upload).await
+            && !e.is::<RestartRequired>()
+        {
+            return Err(e);
         }
-        Ok(())
+        self.forget(path).await
     }
 
     pub async fn upload(
