@@ -51,9 +51,14 @@ xdotool key Return
 sleep .3
 # Enter must never implicitly accept a host key.
 test ! -d "$config/host-keys"
-xdotool mousemove --window "$win" 746 425 click 1
+# Neither Space without focus nor Return with focus grants trust.
+xdotool key space Tab Return
+sleep .3
+test ! -d "$config/host-keys"
+xdotool key space
 for n in {1..70}; do
-    if [[ -d "$config/host-keys" ]]; then break; fi
+    # The directory exists before the fingerprint is synced and published.
+    if grep -q '^SHA256:' "$config"/host-keys/* 2>/dev/null; then break; fi
     sleep .1
 done
 grep -q '^SHA256:' "$config"/host-keys/*

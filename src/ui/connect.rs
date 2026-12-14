@@ -3,6 +3,7 @@
 mod address;
 pub(in crate::ui) mod form;
 mod meeting;
+pub(super) use meeting::Choice;
 
 use super::*;
 use engine::{address::Request, remote::Transport, tailscale::Devices};

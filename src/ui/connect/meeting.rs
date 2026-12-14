@@ -5,6 +5,12 @@ use super::*;
 use engine::remote::native::{Answer as Reply, Challenge, Question};
 use kit::{cap, field};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::ui) enum Choice {
+    Proceed,
+    Cancel,
+}
+
 /// The steps of reaching a host, and which one a question belongs to.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
@@ -35,9 +41,40 @@ impl Desktop {
     fn challenge(&self, ticket: u64) -> Option<&Challenge> {
         [Side::Left, Side::Right]
             .into_iter()
-            .find_map(|side| self.app.login(self.app.folders.front(side).id))
-            .filter(|challenge| challenge.id == ticket)
+            .filter_map(|side| self.app.login(self.app.folders.front(side).id))
+            .find(|challenge| challenge.id == ticket)
             .or_else(|| self.app.stray_login().filter(|c| c.id == ticket))
+    }
+
+    /// There is no default answer. Focus belongs to this particular question,
+    /// so advancing to a second host cannot inherit approval from the first.
+    pub(in crate::ui) fn choose_login(&mut self, id: u64, key: &str, reverse: bool) {
+        use Choice::*;
+        let Some(challenge) = self.challenge(id) else {
+            return;
+        };
+        let proceed = match challenge.question {
+            Question::Verify { .. } => Reply::Trust,
+            Question::Insecure => Reply::AllowInsecure,
+            _ => return,
+        };
+        let choice = self.login_choice.filter(|(ticket, _)| *ticket == id);
+        match (key, choice) {
+            ("tab", current) => {
+                let next = match current {
+                    Some((_, Proceed)) => Cancel,
+                    None if reverse => Cancel,
+                    _ => Proceed,
+                };
+                self.login_choice = Some((id, next));
+            }
+            ("space", Some((_, action))) => {
+                self.login_choice = None;
+                self.app
+                    .answer_login(id, (action == Proceed).then_some(proceed));
+            }
+            _ => {}
+        }
     }
 
     /// Give a question that needs typing its own short-lived, masked field. It never
@@ -62,6 +99,7 @@ impl Desktop {
                 _ => "Password",
             },
         );
+        self.login_choice = self.login_choice.filter(|(id, _)| *id == ticket);
         self.menu = None;
         self.editing = None;
         if !typed {
@@ -214,14 +252,24 @@ impl Desktop {
         // The one to press comes first, then the other ways in, then the way out.
         let mut lead: Option<Stateful<Div>> = None;
         let mut buttons = row().flex_none().gap(px(6.)).flex_wrap();
-        let stop = button("Not now", p)
-            .bg(p.pill)
-            .font_weight(STRONG)
-            .gap(px(8.))
-            .child(cap("Esc", p))
-            .tap("cancel-login", cx, move |d: &mut Self| {
-                d.app.answer_login(id, None)
-            });
+        let focus = |button: Stateful<Div>, choice: Choice| {
+            button
+                .role(Role::Button)
+                .when(self.login_choice == Some((id, choice)), |b| {
+                    b.border_2().border_color(p.accent).aria_active_descendant()
+                })
+        };
+        let stop = focus(
+            button("Not now", p)
+                .bg(p.pill)
+                .font_weight(STRONG)
+                .gap(px(8.))
+                .child(cap("Esc", p))
+                .tap("cancel-login", cx, move |d: &mut Self| {
+                    d.app.answer_login(id, None)
+                }),
+            Choice::Cancel,
+        );
         let go = |title: &'static str| {
             primary(title, p).gap(px(8.)).child(
                 cap("↵", p)
@@ -235,10 +283,13 @@ impl Desktop {
                     "",
                     "Anyone on the network between here and there could read your password and your files. Go on only if you trust that network.",
                 ));
-                buttons = buttons.child(primary("Go on unencrypted", p).tap(
-                    "allow-unencrypted",
-                    cx,
-                    move |d: &mut Self| d.app.answer_login(id, Some(Reply::AllowInsecure)),
+                buttons = buttons.child(focus(
+                    primary("Go on unencrypted", p).tap(
+                        "allow-unencrypted",
+                        cx,
+                        move |d: &mut Self| d.app.answer_login(id, Some(Reply::AllowInsecure)),
+                    ),
+                    Choice::Proceed,
                 ));
                 (
                     format!("{name} does not encrypt."),
@@ -263,10 +314,11 @@ impl Desktop {
                             "If this matches what the owner of {name} gave you, trust it and you will not be asked again. If it does not, stop here."
                         ),
                     ));
-                buttons = buttons.child(primary("Trust and connect", p).tap(
-                    "trust-key",
-                    cx,
-                    move |d: &mut Self| d.app.answer_login(id, Some(Reply::Trust)),
+                buttons = buttons.child(focus(
+                    primary("Trust and connect", p).tap("trust-key", cx, move |d: &mut Self| {
+                        d.app.answer_login(id, Some(Reply::Trust))
+                    }),
+                    Choice::Proceed,
                 ));
                 (
                     format!("Meeting {name} for the first time."),

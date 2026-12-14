@@ -52,7 +52,7 @@ Use Command in place of Ctrl on macOS.
 | Ctrl+K | Another folder across the seam |
 | Ctrl+W | Close this folder |
 | Alt+1 to 9 | Bring a folder of this side forward |
-| Tab | Cross the seam |
+| Tab | Cross the seam. On the first connection, Tab focuses a decision and Space confirms it. Enter never accepts a host key |
 | Ctrl+B | Show or put away the shelf |
 | Ctrl+L | Type a path or host address. Use the arrow keys to choose a folder and Tab to complete its name |
 | Alt+↑, Alt+←, Alt+→ | The folder above, back and forward |

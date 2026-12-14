@@ -94,6 +94,7 @@ pub struct Desktop {
     focus: FocusHandle,
     input: Entity<Input>,
     remember_login: Option<u64>,
+    login_choice: Option<(u64, connect::Choice)>,
     login_field: Option<(u64, Entity<Input>)>,
     editing: Option<Field>,
     palette: Palette,
@@ -220,6 +221,7 @@ impl Desktop {
             focus,
             input,
             remember_login: None,
+            login_choice: None,
             login_field: None,
             editing: None,
             palette,
@@ -500,6 +502,7 @@ impl Render for Desktop {
             Some(id) => self.sync_login(id, w, cx),
             None => {
                 self.login_field = None;
+                self.login_choice = None;
                 self.sync_input(w, cx);
             }
         }

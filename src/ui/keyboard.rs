@@ -30,6 +30,11 @@ impl Desktop {
             }
             match key {
                 "escape" => self.app.answer_login(id, None),
+                "tab" | "space"
+                    if !e.is_held && self.login_field.is_none() && !command && !m.alt =>
+                {
+                    self.choose_login(id, key, m.shift)
+                }
                 // Return sends what was typed. It never accepts a host's key: that takes
                 // a deliberate press of its button.
                 "enter" if !e.is_held && self.login_field.is_some() => self.send_secret(id, cx),
