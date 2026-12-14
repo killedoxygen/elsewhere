@@ -38,8 +38,8 @@ pub struct Job {
     pub route: Option<engine::transfer::Fingerprint>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub restart_required: bool,
-    /// The original is removed once this copy of it has arrived.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// Consumed by the first attempt. Never replay a delete after restart.
+    #[serde(skip)]
     pub moving: bool,
 }
 
@@ -125,6 +125,7 @@ impl Job {
 
 pub(in crate::model) fn restore(list: &mut [Job]) {
     for job in list {
+        job.moving = false;
         if job.pending() {
             // A waiting file may have started since the last checkpoint. Its
             // private partial must pass the same prefix check as a paused copy.

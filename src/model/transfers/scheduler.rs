@@ -1,5 +1,6 @@
 //! Start what is waiting, as far as the hosts involved allow.
 use super::*;
+use anyhow::Context;
 impl Model {
     pub(in crate::model) fn start_next(&mut self) {
         let mut active: std::collections::HashSet<_> = self
@@ -37,6 +38,10 @@ impl Model {
             }
             let progress = job.progress.clone();
             progress.configure(self.preferences.verify_copies, self.bandwidth.clone());
+            let moving = std::mem::take(&mut job.moving);
+            if moving {
+                progress.prepare_move();
+            }
             let pool = task
                 .hosts()
                 .map(|h| (h.to_owned(), self.pool[h].clone()))
@@ -52,6 +57,11 @@ impl Model {
                 }else{
                     Err(anyhow::anyhow!("The transport or server identity changed. Reconnect to the original site or review the address and start a new transfer."))
                 };
+                if moving && result.is_ok() {
+                    let cleanup = task.finish_move(&engine.pool, &progress).await
+                        .context("Copied, but couldn’t finish the move. Check the original.");
+                    send.send(Event::Edited(task.from.parent(), cleanup));
+                }
                 // A request can time out while the SSH process is still alive.
                 // Only invalidate the known endpoint, never guess which host
                 // failed in a cross-host copy.

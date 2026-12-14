@@ -180,3 +180,38 @@ fn running_upload_snapshot_preserves_confirmed_boundary_and_source() -> Result<(
     assert_eq!(job.task.interrupted_source, Some(stamp));
     Ok(())
 }
+
+#[tokio::test]
+async fn crash_after_copy_cannot_replay_source_removal() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let src = dir.path().join("source");
+    let dst = dir.path().join("dest");
+    std::fs::write(&src, "irreplaceable")?;
+    let mut job = Job::new(Transfer::new(
+        Node::Local(src.clone()),
+        Node::Local(dst.clone()),
+        Kind::File,
+    ));
+    job.status = Status::Running;
+    job.moving = true;
+    job.progress.prepare_move();
+    let engine = Engine {
+        pool: Pool::new(),
+        slots: Arc::new(Semaphore::new(1)),
+    };
+    job.task.run(engine.clone(), job.progress.clone()).await?;
+    let snapshot = serde_json::to_vec(&Jobs::from(vec![job]).snapshot())?;
+    let mut jobs: Vec<Job> = serde_json::from_slice(&snapshot)?;
+    restore(&mut jobs);
+    let restored = &jobs[0];
+    assert!(!restored.moving);
+    assert!(
+        restored
+            .task
+            .finish_move(&engine.pool, &restored.progress)
+            .await
+            .is_err()
+    );
+    assert_eq!(std::fs::read(src)?, std::fs::read(dst)?);
+    Ok(())
+}

@@ -164,6 +164,7 @@ impl Transfer {
             temp.publish(&self.to, pool, existing.is_some()).await?;
             if let Some(hash) = verified {
                 progress.record_verified(hash);
+                progress.published(self, &source, pool).await?;
             }
             Ok(())
         }

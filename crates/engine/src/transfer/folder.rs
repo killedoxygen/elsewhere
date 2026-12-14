@@ -168,11 +168,22 @@ impl Transfer {
         progress.check()?;
         // Only independent operations overlap. Always settle an outstanding
         // mkdir, even if the source listing fails.
+        let original = if progress.movement.get().is_some() {
+            let stamp = from.stamp(pool).await?.context("Folder disappeared")?;
+            ensure!(stamp.kind == Kind::Folder, "Folder changed during the move");
+            Some(stamp)
+        } else {
+            None
+        };
         let (created, entries) =
             tokio::join!(self.ensure_folder(&to, pool, meta, resume), from.list(pool));
         created?;
+        let entries = entries?;
+        if let Some(source) = original {
+            progress.made_directory(from.clone(), to.clone(), source, entries.len());
+        }
         progress.folder_started.store(true, Relaxed);
-        Ok((from, to, entries?))
+        Ok((from, to, entries))
     }
 
     async fn ensure_folder(

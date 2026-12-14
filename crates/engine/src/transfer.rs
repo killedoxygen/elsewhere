@@ -1,6 +1,7 @@
 pub use folder::{MAX_PENDING_FILES, PARALLEL_FILES, concurrency, directory_limit, file_limit};
 mod copy;
 mod folder;
+mod moving;
 mod node;
 mod options;
 pub use options::Bandwidth;
@@ -30,6 +31,7 @@ use tokio::sync::Semaphore;
 pub struct Progress {
     pub bytes: AtomicU64,
     verify: AtomicBool,
+    movement: OnceLock<moving::Manifest>,
     bandwidth: OnceLock<Arc<Bandwidth>>,
     pub verified: AtomicU64,
     pub digest: OnceLock<String>,
