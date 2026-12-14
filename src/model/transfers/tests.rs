@@ -215,3 +215,12 @@ async fn crash_after_copy_cannot_replay_source_removal() -> Result<()> {
     assert_eq!(std::fs::read(src)?, std::fs::read(dst)?);
     Ok(())
 }
+
+#[test]
+fn retrying_a_move_that_never_started_only_copies() {
+    let mut job = make(0);
+    job.moving = true;
+    job.status = Status::Canceled;
+    job.reset();
+    assert!(!job.moving);
+}

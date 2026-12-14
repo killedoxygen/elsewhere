@@ -92,7 +92,7 @@ impl Progress {
         Ok(hash.finalize().into())
     }
 
-    async fn same_file(
+    pub(super) async fn same_file(
         &self,
         (source, stamp): (&Node, &Stamp),
         (dest, written): (&Node, &Stamp),

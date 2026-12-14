@@ -69,7 +69,7 @@ impl Progress {
 }
 
 impl Publication {
-    async fn review(&self, pool: &Pool) -> Result<()> {
+    async fn review(&self, pool: &Pool, progress: Option<&Progress>) -> Result<()> {
         let (original, copy) = tokio::try_join!(self.from.stamp(pool), self.to.stamp(pool))?;
         ensure!(
             original.as_ref() == Some(&self.source),
@@ -77,7 +77,25 @@ impl Publication {
             self.from.name()
         );
         let matches = match &self.saved {
-            Saved::File(saved) => copy.as_ref() == Some(saved),
+            Saved::File(saved) => {
+                if copy.as_ref() != Some(saved) {
+                    false
+                } else if let Some(progress) = progress {
+                    // Remote clocks often have one-second precision. A same-size edit
+                    // can pass both metadata checks while other files are copying.
+                    progress
+                        .same_file(
+                            (&self.from, &self.source),
+                            (&self.to, saved),
+                            pool,
+                            None,
+                            None,
+                        )
+                        .await?
+                } else {
+                    true
+                }
+            }
             Saved::Directory { children } => {
                 ensure!(
                     !self
@@ -124,15 +142,17 @@ impl Transfer {
         );
         for item in &items {
             progress.check()?;
-            item.review(pool).await?;
+            item.review(pool, Some(progress)).await?;
         }
         progress.check()?;
         // Parents are recorded before their children. Never recurse here.
         for item in items.into_iter().rev() {
+            progress.check()?;
             if item.source.kind == Kind::Folder {
                 item.from.remove_empty(pool).await?;
             } else {
-                item.review(pool).await?;
+                item.review(pool, None).await?;
+                progress.check()?;
                 item.from.remove_file(pool).await?;
             }
         }
@@ -167,7 +187,15 @@ mod tests {
             slots: Arc::new(Semaphore::new(2)),
         };
         for case in [
-            "success", "link", "conflict", "merge", "cancel", "edited", "missing", "extra",
+            "success",
+            "link",
+            "conflict",
+            "merge",
+            "cancel",
+            "edited",
+            "same-size",
+            "missing",
+            "extra",
         ] {
             let tmp = tempfile::tempdir()?;
             let src = tmp.path().join("source");
@@ -202,6 +230,15 @@ mod tests {
             }
             match case {
                 "cancel" => progress.cancel.store(true, Relaxed),
+                "same-size" => {
+                    let file = src.join("folder/note");
+                    let date = file.metadata()?.modified()?;
+                    fs::write(&file, b"new data")?;
+                    fs::File::options()
+                        .write(true)
+                        .open(file)?
+                        .set_modified(date)?;
+                }
                 "edited" => fs::write(src.join("folder/note"), "edited")?,
                 "missing" => fs::remove_file(dest.join("other"))?,
                 "extra" => fs::write(src.join("late"), "new")?,

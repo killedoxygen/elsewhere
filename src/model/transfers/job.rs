@@ -113,6 +113,7 @@ impl Job {
     }
 
     pub fn reset(&mut self) {
+        self.moving = false;
         self.restart_required = false;
         self.interruptions = 0;
         self.progress = Arc::default();
