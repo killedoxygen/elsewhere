@@ -1,5 +1,7 @@
 //! What the window knows and does. Nothing here draws.
 mod compare;
+mod completion;
+pub use completion::Suggestions;
 mod editing;
 mod events;
 mod folders;
