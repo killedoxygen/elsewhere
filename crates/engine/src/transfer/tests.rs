@@ -180,3 +180,47 @@ async fn openssh_interrupted_replacement_is_resumable() -> Result<()> {
     assert!(!std::path::Path::new(&part).exists());
     Ok(())
 }
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "requires openssh-sftp-server"]
+async fn openssh_folder_access_links_permissions_and_thumbnails() -> Result<()> {
+    use std::{
+        fs,
+        os::unix::fs::{PermissionsExt, symlink},
+    };
+    let dir = tempfile::tempdir()?;
+    let gallery = dir.path().join("gallery");
+    fs::create_dir(&gallery)?;
+    let outside = dir.path().join("original");
+    fs::write(&outside, "untouched")?;
+    let initial = outside.metadata()?.permissions();
+    symlink("../original", gallery.join("outside"))?;
+    symlink("missing", gallery.join("missing"))?;
+    image::RgbaImage::new(520, 312).save(gallery.join("photo.png"))?;
+    let server =
+        std::env::var_os("SFTP_SERVER").unwrap_or_else(|| "/usr/lib/openssh/sftp-server".into());
+    let (remote, _lost) = Remote::start(Command::new(server)).await?;
+    let folder = Node::Remote("studio".into(), gallery.to_string_lossy().into());
+    let (_, items) = crate::files::list(&folder.location(), Some(&remote)).await?;
+    let details = |name: &str| items.iter().find(|e| e.name == name).unwrap().details;
+    assert_eq!(details("outside").target_exists, Some(true));
+    assert_eq!(details("missing").target_exists, Some(false));
+    assert!(details("photo.png").owner.is_some() && details("photo.png").group.is_some());
+    let pool = Pool::from([("studio".into(), Arc::new(remote))]);
+    assert_eq!(
+        crate::preview::thumbnail(&folder.child("photo.png")?, &pool)
+            .await?
+            .width(),
+        216
+    );
+    let plan = permissions::Plan::prepare(vec![folder], &pool, || false).await?;
+    assert_eq!((plan.count(), plan.skipped), (2, 2));
+    plan.apply(&pool, 0o700).await?;
+    assert_eq!(
+        gallery.join("photo.png").metadata()?.permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(initial, outside.metadata()?.permissions());
+    Ok(())
+}
