@@ -2,6 +2,14 @@
 //! from a folded workspace, and without a file selection.
 use super::*;
 
+impl MenuList<'_, '_> {
+    pub(super) fn pane_layout(&mut self, side: PaneId) {
+        self.run(Icon::Sidebar, "Pane layout…", "", move |d| {
+            d.open_menu(Menu::Panes(side), d.pane_anchor(side))
+        });
+    }
+}
+
 impl Desktop {
     pub(super) fn prepare_split(&mut self) {
         self.close_fields();

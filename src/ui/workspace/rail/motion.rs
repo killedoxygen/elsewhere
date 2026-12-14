@@ -70,7 +70,7 @@ mod tests {
             after: vec![],
             front_x: 0.,
             front_width: w,
-            spared: 0,
+            add: false,
             width: w + 30.,
         }
     }

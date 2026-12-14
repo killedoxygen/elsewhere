@@ -248,9 +248,7 @@ impl Desktop {
             Place::Asking => (),
         }
         m.gap();
-        m.run(Icon::Sidebar, "Pane layout…", "", move |d| {
-            d.open_menu(Menu::Panes(side), d.pane_anchor(side))
-        });
+        m.pane_layout(side);
         m.action(Icon::Close, "Close", "Ctrl W", Action::CloseTab(id));
         if app.folders.count(side) > 1 {
             m.action(Icon::Close, "Close the others", "", Action::CloseOthers(id));

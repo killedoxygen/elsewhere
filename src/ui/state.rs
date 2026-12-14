@@ -116,6 +116,8 @@ pub enum Menu {
     Tabs(PaneId),
     /// Layout and visibility options for one pane.
     View(PaneId),
+    /// Rail actions are available even if a pane has no open folder.
+    More(PaneId),
     /// Commands for the folder in front on one side.
     Folder(PaneId),
     /// The selection of one side, from the row that was clicked.

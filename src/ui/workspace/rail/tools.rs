@@ -1,12 +1,148 @@
-//! Permanent navigation and a compact representation of the current view.
+//! Navigation belongs to the location. View and More stay at the far
+//! edge of their pane. Transfer activity can only use spare drag space.
 use super::*;
 use explorer::folder::{Mode, Nav};
 
+pub(super) const UP_GAP: f32 = 4.;
+const ACTIVITY_GAP: f32 = 8.;
+
+pub(super) struct Tools {
+    side: PaneId,
+    pub browsing: bool,
+    pub inline: bool,
+    last: bool,
+    buttons: bool,
+}
+
+impl Tools {
+    pub fn new(d: &Desktop, side: PaneId, listing: bool, editing: bool) -> Self {
+        let l = &d.layout;
+        let last = l.top(side) == 0. && l.left_of(side) + l.pane(side) >= l.width - 0.5;
+        let browsing = !editing
+            && d.app.listing(side)
+            && !d.comparing()
+            && !d.searching(d.app.folders.front(side).id);
+        Self {
+            side,
+            browsing,
+            inline: !listing && d.inline_picker(side),
+            last,
+            buttons: last && d.chrome.buttons,
+        }
+    }
+
+    /// The fixed end contains More and, at most, one context-specific control.
+    pub fn width(&self) -> f32 {
+        let controls = if self.browsing || self.inline { 2. } else { 1. };
+        controls * FACE + EDGE + if self.buttons { BUTTONS } else { 0. }
+    }
+
+    pub fn finish(&self, d: &Desktop, mut bar: Div, free: f32, cx: &Context<Desktop>) -> Div {
+        let p = d.palette;
+        let side = self.side;
+        if d.layout.top(side) == 0. {
+            bar = bar.child(kit::window::grip(("grip", side.0), cx));
+        } else {
+            bar = bar.child(div().flex_1());
+        }
+
+        // Never displace a tab or a click target when a job starts or finishes.
+        let jobs = if self.last && d.layout.shelf == 0. {
+            d.transfer_badge()
+        } else {
+            0
+        };
+        let activity = activity(jobs, free);
+        if matches!(activity, Activity::Button) {
+            bar = bar.child(d.queue_button(jobs, cx));
+        }
+        if self.inline {
+            let id = d.app.folders.front(side).id;
+            bar = bar.child(
+                control(Icon::Close, p)
+                    .mb(px(LIFT))
+                    .action(("dismiss-tab", id), cx, Action::CloseTab(id))
+                    .role(Role::Button)
+                    .aria_label("Close tab")
+                    .when(d.menu.is_none(), |button| {
+                        button.tooltip(hint(d.keys("Close tab", "W"), p))
+                    }),
+            );
+        } else if self.browsing {
+            let mode = d.app.pane(side).mode();
+            bar = bar.child(
+                d.menu_button(
+                    kit::control_face(layout_glyph(mode, p.ink_2), p),
+                    ("view", side.0),
+                    Menu::View(side),
+                    cx,
+                )
+                .mb(px(LIFT))
+                .role(Role::Button)
+                .aria_label(format!("View, {}", mode.label()))
+                .when(d.menu.is_none(), |button| {
+                    button.tooltip(hint(format!("Change view ({})", mode.label()), p))
+                }),
+            );
+        }
+
+        let marked = matches!(activity, Activity::Dot);
+        let more = control(Icon::More, p).when(marked, |button| {
+            button.child(
+                div()
+                    .absolute()
+                    .top(px(3.))
+                    .right(px(2.))
+                    .size(px(5.))
+                    .rounded_full()
+                    .bg(p.accent),
+            )
+        });
+        let name = if marked {
+            format!(
+                "More, {} pending",
+                kit::format::count(jobs, "transfer", "transfers")
+            )
+        } else {
+            "More actions".to_owned()
+        };
+        bar = bar.child(
+            d.menu_button(more, ("more", side.0), Menu::More(side), cx)
+                .mb(px(LIFT))
+                .role(Role::Button)
+                .aria_label(name.clone())
+                .when(d.menu.is_none(), |button| button.tooltip(hint(name, p))),
+        );
+        if self.buttons {
+            bar = bar.child(kit::window::buttons(d.chrome.maximized, p, cx).mb(px(LIFT)));
+        }
+        bar.pr(px(EDGE))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Activity {
+    Idle,
+    Dot,
+    Button,
+}
+
+// A fixed slot fits the widest count ("99+"), with room left to drag.
+const QUEUE: f32 = 56.;
+fn activity(jobs: usize, free: f32) -> Activity {
+    if jobs == 0 {
+        Activity::Idle
+    } else if free >= QUEUE + ACTIVITY_GAP + FACE {
+        Activity::Button
+    } else {
+        Activity::Dot
+    }
+}
+
 impl Desktop {
-    pub(super) fn folder_tools(&self, side: PaneId, cx: &Context<Self>) -> [Piece; 2] {
+    pub(super) fn up_button(&self, side: PaneId, cx: &Context<Self>) -> Piece {
         let p = self.palette;
         let pane = self.app.pane(side);
-        let mode = pane.mode();
         let up = if let Some(parent) = pane.path.parent() {
             let name = if parent == pane.home {
                 "Home".into()
@@ -33,23 +169,59 @@ impl Desktop {
                 .opacity(0.35)
                 .into_any_element()
         };
-        let view = self
-            .menu_button(
-                kit::control_face(layout_glyph(mode, p.ink_2), p),
-                ("view", side.0),
-                Menu::View(side),
-                cx,
-            )
+        Piece::new(
+            FACE + UP_GAP,
+            row().flex_none().w(px(FACE + UP_GAP)).child(up),
+        )
+    }
+
+    pub(super) fn add_tab(&self, side: PaneId, cx: &Context<Self>) -> Stateful<Div> {
+        let p = self.palette;
+        control(Icon::Plus, p)
             .mb(px(LIFT))
+            .action(("another", side.0), cx, Action::NewTab(side))
             .role(Role::Button)
-            .aria_label(format!("View, {}", mode.label()))
+            .aria_label("New tab")
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |d, e: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    d.open_menu(Menu::Panes(side), e.position);
+                    cx.notify()
+                }),
+            )
             .when(self.menu.is_none(), |button| {
-                button.tooltip(hint(format!("Change view ({})", mode.label()), p))
-            });
-        [
-            Piece::new(metric::CONTROL, up),
-            Piece::new(metric::CONTROL, view).spare(),
-        ]
+                button.tooltip(hint(
+                    self.keys("New tab", "T") + "    Right-click for pane layout",
+                    p,
+                ))
+            })
+    }
+
+    fn queue_button(&self, jobs: usize, cx: &Context<Self>) -> Stateful<Div> {
+        let p = self.palette;
+        let count = if jobs > 99 {
+            "99+".to_owned()
+        } else {
+            jobs.to_string()
+        };
+        let label = kit::format::count(jobs, "transfer", "transfers");
+        kit::control_face(
+            row()
+                .gap(px(3.))
+                .child(glyph(Icon::Transfers, p.accent))
+                .child(word(count).text_color(p.accent)),
+            p,
+        )
+        .w(px(QUEUE))
+        .mr(px(ACTIVITY_GAP))
+        .mb(px(LIFT))
+        .tap("queue", cx, |d: &mut Self| d.view.transfers = true)
+        .role(Role::Button)
+        .aria_label(format!("Transfers, {label} pending"))
+        .when(self.menu.is_none() && !self.view.transfers, |button| {
+            button.tooltip(hint(self.keys("Transfers", "J"), p))
+        })
     }
 }
 
@@ -75,31 +247,18 @@ fn layout_glyph(mode: Mode, ink: Rgba) -> Div {
     }
 }
 
-/// Unlike the shelf toggle, this shows a second split in the right pane.
-pub(super) fn panes_glyph(ink: Rgba) -> Div {
-    div()
-        .relative()
-        .w(px(16.))
-        .h(px(14.))
-        .rounded(px(3.))
-        .border_color(ink)
-        .border(px(1.5))
-        .child(
-            div()
-                .absolute()
-                .left(px(5.5))
-                .top_0()
-                .bottom_0()
-                .w(px(1.5))
-                .bg(ink),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(px(7.))
-                .right_0()
-                .top(px(4.75))
-                .h(px(1.5))
-                .bg(ink),
-        )
+#[cfg(test)]
+mod tests {
+    use super::{Activity, activity};
+
+    #[test]
+    fn activity_only_uses_space_left_after_navigation() {
+        for free in [0., 50., 180.] {
+            assert_eq!(activity(0, free), Activity::Idle);
+        }
+        for jobs in [1, 100, usize::MAX] {
+            assert_eq!(activity(jobs, 50.), Activity::Dot);
+            assert_eq!(activity(jobs, 180.), Activity::Button);
+        }
+    }
 }

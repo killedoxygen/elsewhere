@@ -347,6 +347,7 @@ impl Desktop {
             }
             Menu::File(side, row) => self.file_menu(&mut m, side, row),
             Menu::View(side) => self.view_menu(&mut m, side),
+            Menu::More(side) => self.more_menu(&mut m, side),
             Menu::Folder(side) => self.folder_menu(&mut m, side),
         }
         m
@@ -359,14 +360,24 @@ impl Desktop {
         let rightward = matches!(
             menu,
             Menu::Folder(_)
+                | Menu::More(_)
                 | Menu::View(_)
                 | Menu::Tabs(_)
                 | Menu::Transfers
                 | Menu::Panes(_)
                 | Menu::Destination(_)
         );
+        // A right-click on + can be near the left edge of a remote pane.
+        // Keep the menu over the pane its commands will actually change.
+        let (left, right) = match menu {
+            Menu::More(side) | Menu::View(side) | Menu::Panes(side) | Menu::Tabs(side) => {
+                let area = self.layout.rect(side);
+                (area.x, area.x + area.width)
+            }
+            _ => (0., self.layout.width),
+        };
         let x = (f32::from(pos.x) - if rightward { width - 20. } else { 12. })
-            .clamp(8., (self.layout.width - width - 8.).max(8.));
+            .clamp(left + 8., (right - width - 8.).max(left + 8.));
         let y = f32::from(pos.y);
         let below = y < self.layout.height * 0.52;
         let edge = if y < 40. {
@@ -398,6 +409,7 @@ impl Desktop {
                         Menu::Tab(_) => "Tab",
                         Menu::Tabs(_) => "Other tabs",
                         Menu::View(_) => "View",
+                        Menu::More(_) => "More actions",
                         Menu::Folder(_) => "Folder",
                         Menu::File(..) => "Selection",
                         Menu::Pair => "Both folders",

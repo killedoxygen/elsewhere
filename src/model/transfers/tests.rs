@@ -23,7 +23,8 @@ fn edits_and_removals_keep_worker_ids_groups_and_badges_current() {
         };
     }
     assert_eq!(list.running().len(), 40);
-    assert_eq!(list.badge(), 120);
+    // Pausing a transfer must leave a route to resume it in the rail.
+    assert_eq!(list.badge(), 160);
     let old = list[1].task.id;
     {
         let mut job = list.edit(1).unwrap();
@@ -33,7 +34,7 @@ fn edits_and_removals_keep_worker_ids_groups_and_badges_current() {
     }
     assert!(list.find(old).is_none());
     list.retain(|job| !matches!(job.status, Status::Done));
-    assert_eq!(list.badge(), 119);
+    assert_eq!(list.badge(), 159);
     assert_eq!(list.running().len(), 39);
     for (i, j) in list.iter().enumerate() {
         assert_eq!(list.find(j.task.id).unwrap().0, i);

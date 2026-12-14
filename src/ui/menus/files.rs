@@ -3,8 +3,70 @@
 use super::*;
 
 impl Desktop {
-    /// The folder in front: new things in it, how it is laid out, what it shows.
+    /// The rail shares folder commands with the background context menu.
+    /// Path actions already have a home in the location's disclosure.
+    pub(super) fn more_menu(&self, m: &mut MenuList, side: PaneId) {
+        let id = self.app.folders.front(side).id;
+        if matches!(self.app.stage(id), Stage::Open | Stage::Lost) {
+            self.folder_commands(m, side);
+            m.gap();
+        }
+        m.pane_layout(side);
+        let jobs = self.transfer_badge();
+        let mut transfers = m.item(Icon::Transfers, "Transfers", "");
+        if jobs > 0 {
+            transfers = transfers
+                .glyph(Icon::Transfers, self.palette.accent)
+                .trail(word(jobs.to_string()).text_color(self.palette.accent));
+        }
+        m.add(transfers.trail(caps("Ctrl J", self.palette)), |d| {
+            d.view.transfers = true;
+        });
+        if !self.view.shelf {
+            m.ask(
+                Icon::Sliders,
+                "Settings…",
+                "Ctrl ,",
+                Dialog::Settings,
+                String::new(),
+            );
+        }
+    }
+
     pub(super) fn folder_menu(&self, m: &mut MenuList, side: PaneId) {
+        self.folder_commands(m, side);
+        if self.comparing() {
+            return;
+        }
+        let pane = self.app.pane(side);
+        m.gap();
+        m.run(Icon::GoTo, "Go to folder…", "Ctrl L", move |d| {
+            d.open_path(side)
+        });
+        m.copy("Copy this folder’s path", "", pane.path.label());
+        if let Location::Local(path) = &pane.path {
+            m.action(
+                Icon::Open,
+                "Show in the file manager",
+                "",
+                Action::ShowInSystem(path.clone()),
+            );
+            let kept = self.app.preferences.kept.contains(path);
+            let path = path.clone();
+            m.run(
+                Icon::Bookmark,
+                if kept {
+                    "Take off the shelf"
+                } else {
+                    "Keep on the shelf"
+                },
+                "",
+                move |d| d.keep(path.clone(), !kept),
+            );
+        }
+    }
+
+    fn folder_commands(&self, m: &mut MenuList, side: PaneId) {
         let app = &self.app;
         let tab = app.folders.front(side);
         let id = tab.id;
@@ -36,11 +98,9 @@ impl Desktop {
                 format!("Paste {destination}")
             };
             m.action(Icon::Clipboard, paste, "Ctrl V", Action::Paste(side));
+            m.gap();
         }
         m.action(Icon::Refresh, "Refresh", "Ctrl R", Action::Refresh(side));
-        m.run(Icon::GoTo, "Go to folder…", "Ctrl L", move |d| {
-            d.open_path(side)
-        });
         m.run(Icon::Search, "Filter…", "Ctrl F", move |d| d.filter(side));
         m.ask(
             Icon::Search,
@@ -49,27 +109,6 @@ impl Desktop {
             Dialog::Find(side),
             String::new(),
         );
-        m.copy("Copy this folder’s path", "", pane.path.label());
-        if let Location::Local(path) = &pane.path {
-            m.action(
-                Icon::Open,
-                "Show in the file manager",
-                "",
-                Action::ShowInSystem(path.clone()),
-            );
-            let kept = app.preferences.kept.contains(path);
-            let path = path.clone();
-            m.run(
-                Icon::Bookmark,
-                if kept {
-                    "Take off the shelf"
-                } else {
-                    "Keep on the shelf"
-                },
-                "",
-                move |d| d.keep(path.clone(), !kept),
-            );
-        }
         if app.listing(side) && app.folders.other(side).is_some_and(|p| app.listing(p)) {
             let at = point(
                 px(self.layout.left_of(side) + 32.),

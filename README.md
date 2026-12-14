@@ -15,7 +15,7 @@ The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, i
 
 A window opens with a folder on this computer on the left and a question on the right: **Where to?** Enter an alias, `user@host:port`, `studio:~/sites/atlas` or `sftp://user@host:2222/srv/data`, or pick one of the places listed under the field. A folder on this computer is as good an answer as a host. For separate fields, choose **Enter details** or press Shift+Tab, pick a protocol and choose **Connect**.
 
-Each pane has its own tabs. Choose **Pane layout** at the top right to split the active pane, rotate the nearest split, balance the dividers or merge the panes back into tabs. Drag a divider to resize it, or double-click it to center it. Click the folder mark to move a tab to another pane or split it off into a new one. Closing the last tab in a pane returns its space to its neighbor. Closing the last tab in the window brings back **Where to?**
+Each pane has its own tabs. Click **+** for a new tab. Right-click **+** or choose **More → Pane layout** in that pane to split it, rotate the nearest split, balance the dividers or merge the panes back into tabs. Drag a divider to resize it, or double-click it to center it. Click the folder mark to move a tab to another pane or split it off into a new one. Closing the last tab in a pane returns its space to its neighbor. Closing the last tab in the window brings back **Where to?**
 
 The picker groups SSH aliases with matching host, user and port hints. It also tucks away local endpoints, names that look like SSH directives and entries whose name lookup has failed twice during this session. Choose **hidden** to see why, or type the alias to find it directly. The eye shows full addresses, including Tailscale names. Grouping uses local configuration and the results of connections you requested. It never probes hosts or edits SSH configuration. Choosing an alternate alias keeps its own SSH settings.
 
@@ -46,9 +46,9 @@ Simple SSH aliases with a literal `HostName` and optional `User` and `Port` can 
 
 ## Work with files
 
-Use the **Up** arrow in either pane to go to its parent folder. Elsewhere highlights the folder you left. The tab chevron opens Back, Forward and the full trail up to the root. Click the tab name to edit its path.
+Use **Up** to the left of the tabs to go to the parent folder. Elsewhere highlights the folder you left. The tab chevron opens Back, Forward, Copy path and the full trail up to the root. Click the tab name to edit its path.
 
-The **View** button beside Up switches between List, Icons, Tree and Columns. The folder menu includes **Both folders** for comparing, pairing and swapping the two most recently focused panes.
+On the right, **View** switches between List, Icons, Tree and Columns. Choose **More → Both folders** to compare, pair or swap the two most recently focused panes. Right-click the folder background for local actions such as **Keep on the shelf**.
 
 Double-click or press Enter to enter a folder, open a local file in its default app or preview a remote file. Opening a remote file never writes to the other pane. Use **Edit** to work on text, or choose **Download** to save a copy. Space opens a preview on either side. Scroll with the wheel, Up and Down, Page Up and Page Down, Home or End. Left and Right step between files.
 
@@ -102,7 +102,7 @@ Use Command in place of Ctrl on macOS.
 
 You can also drop desktop files onto any folder. For the reverse trip, choose **Copy for the file manager** and keep Elsewhere open until you paste.
 
-You can follow progress in the destination folder. A notification collects conflicts, failed transfers and saved edits. Choose **Review** to see what needs your attention. Dismissing the notification leaves every decision available in **Transfers** (Ctrl+J).
+Follow progress in the destination folder. Open **More → Transfers** (Ctrl+J) for the queue and completed transfers. When the shelf is closed, unfinished work shows a count at the top right or a small dot on **More** when space is tight. A notification collects conflicts, failed transfers and saved edits. Choose **Review** to see what needs your attention. Dismissing the notification leaves every decision available in **Transfers**.
 
 Drag the left edge of a column heading to adjust its width. In icon view, Elsewhere requests thumbnails for visible pictures up to 2 MiB on remote hosts and 24 MiB locally. Larger images keep their file icon.
 

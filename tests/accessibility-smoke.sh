@@ -62,6 +62,8 @@ focus() {
 
 accessible "button" "Up one folder"
 accessible "button" "View, List"
+accessible "button" "More actions"
+accessible "button" "New tab"
 for mode in 1 2 3 4; do
     key "ctrl+$mode"
     focus "list item" "Home.txt" SELECTED
@@ -90,6 +92,7 @@ test "$(stat -c %a "$local_dir/Home.txt")" = 644
 click 270 144
 key ctrl+Return
 accessible "status bar" "Conflict in README.md"
+accessible "button" "Transfers, 1 transfer pending"
 focus "list item" "README.md" SELECTED
 key ctrl+shift+j
 key k

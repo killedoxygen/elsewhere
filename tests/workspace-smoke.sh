@@ -131,7 +131,10 @@ key ctrl+Return
 sleep 0.6
 xdotool windowsize "$win" 650 435
 sleep 0.4
-key ctrl+j
+# In a tight split, activity is marked on More. The same queue opens here.
+click 628 18
+xdotool type --delay 25 trans
+key Return
 click 592 97
 for name in one two; do
     expect_file "$root/studio/Batch/$name copy.txt" "$root/Batch/$name.txt"

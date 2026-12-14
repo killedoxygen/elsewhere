@@ -69,7 +69,7 @@ def inspect(frame):
     if state in ("idle", "selection", "long"):
         # Both location marks stay the same size and sit on a common
         # baseline, even when the name is long or the focus changes.
-        for x, local in [(48, True), (w / (2 * scale) + 14, False)]:
+        for x, local in [(80, True), (w / (2 * scale) + 46, False)]:
             region = frame.crop(tuple(round(v * scale) for v in (x - 3, 0, x + 26, 36)))
             def mark(rgb):
                 return min(rgb) > 210 if local else rgb[0] > 210 and rgb[1] < 130
@@ -79,6 +79,17 @@ def inspect(frame):
             xs, ys = zip(*points)
             assert 20 <= (max(xs) - min(xs) + 1) / scale <= 25, (name, local, min(xs), max(xs))
             assert abs((max(ys) + min(ys) + 1) / (2 * scale) - 18) <= 1.5, (name, local)
+        # Idle panes have exactly two trailing buttons. The leading Up
+        # arrow is tested by actually navigating with it in layout-smoke.
+        def rail_ink(start, end):
+            crop = frame.crop(tuple(round(v * scale) for v in (start, 4, end, 32)))
+            return sum(n for n, rgb in crop.getcolors(crop.width * crop.height)
+                       if max(rgb) > 102)
+
+        for right in (620, 1240):
+            assert rail_ink(right - 150, right - 64) == 0, name
+            assert rail_ink(right - 64, right - 36) > 12 * scale ** 2, name
+            assert rail_ink(right - 36, right - 8) > 4 * scale ** 2, name
         # There must be no solid band of local or remote colour underneath.
         y = round(35 * scale)
         assert all(max(frame.getpixel((x, y))) < 70 for x in range(0, w, 4)), name

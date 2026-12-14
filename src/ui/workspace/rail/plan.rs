@@ -12,7 +12,7 @@ const TAB_PREFERRED: f32 = 140.;
 
 pub(super) struct Measured {
     pub room: f32,
-    pub spare: Vec<f32>,
+    pub add: bool,
     pub before: Vec<f32>,
     pub after: Vec<f32>,
     /// Width of the location label and controls.
@@ -33,11 +33,16 @@ pub(super) struct Plan {
     pub after: Vec<Slot>,
     pub front_x: f32,
     pub front_width: f32,
-    pub spared: usize,
+    pub add: bool,
     pub width: f32,
 }
 
 impl Plan {
+    pub fn controls_width(&self) -> f32 {
+        let overflow = if self.hidden() > 0 { MORE } else { 0. };
+        overflow + if self.add { metric::CONTROL } else { 0. }
+    }
+
     pub fn hidden(&self) -> usize {
         self.dropped.0 + self.dropped.1
     }
@@ -52,7 +57,6 @@ pub(super) fn plan(m: &Measured) -> Plan {
     };
     let mut first = 0;
     let mut last = m.after.len();
-    let mut spare = 0;
     let mut available = m.room
         - END
         - m.before
@@ -74,19 +78,11 @@ pub(super) fn plan(m: &Measured) -> Plan {
             available += m.after[last] + BETWEEN;
         }
     }
-    // Dropping the new-tab shortcut buys room for the label. Only drop
-    // further actions when even a short name and its path menu would not fit.
-    for &width in &m.spare {
-        let required = if spare == 0 {
-            minimum
-        } else {
-            minimum.min(82.)
-        };
-        if available >= required {
-            break;
-        }
-        available += width;
-        spare += 1;
+    // Keep an existing tab visible before spending a slot on the shortcut.
+    // New tab is also available in the pane menu.
+    let add = m.add && available >= minimum + metric::CONTROL;
+    if add {
+        available -= metric::CONTROL;
     }
     let front_width = desired.min(available.max(0.));
     let mut x = 0.;
@@ -104,7 +100,7 @@ pub(super) fn plan(m: &Measured) -> Plan {
         after,
         front_x,
         front_width,
-        spared: spare,
+        add,
         width: x - BETWEEN + END,
     }
 }
@@ -118,31 +114,30 @@ mod tests {
     #[test]
     fn bounded_under_fractional_resize_and_native_window_controls() {
         for width in (300..=840).map(|i| i as f32 + 0.5) {
-            // In a compact window the other pane keeps its own slot. Native
-            // controls and the Transfers button must also fit at minimum width.
-            for chrome in [
-                LIGHTS + EDGE,
-                EDGE * 2. + BUTTONS + 30.,
-                EDGE * 2.,
-                LIGHTS + EDGE + 30. + OTHER_MAX,
-                EDGE * 2. + BUTTONS + 30. + OTHER_MAX,
+            // Up, View and More hold their positions. The compact peer,
+            // window controls and overflow all need their own real slots.
+            for (chrome, compact) in [
+                (LIGHTS + EDGE + metric::CONTROL + 6., false),
+                (EDGE * 2. + BUTTONS, false),
+                (EDGE * 2., false),
+                (LIGHTS + EDGE + OTHER_MAX, true),
+                (EDGE * 2. + BUTTONS + OTHER_MAX, true),
             ] {
-                if width < 390. && chrome > 200. {
+                if width < 390. && compact {
                     continue;
                 }
                 for editing in [true, false] {
+                    let fixed = chrome + 3. * metric::CONTROL + super::super::tools::UP_GAP;
                     let m = Measured {
-                        room: width - chrome - 4. * metric::CONTROL,
-                        spare: vec![metric::CONTROL; 3],
+                        room: width - fixed,
+                        add: true,
                         before: vec![62., 154.],
                         after: vec![69., 100.],
                         face: 246.,
                         editing,
                     };
                     let p = plan(&m);
-                    let more = if p.hidden() > 0 { MORE } else { 0. };
-                    let used = p.width + more + chrome + 4. * metric::CONTROL
-                        - m.spare[..p.spared].iter().sum::<f32>();
+                    let used = p.width + p.controls_width() + fixed;
                     assert!(used <= width + 0.001, "{width}, {chrome}, {p:?}");
                     assert!(p.front_width >= 50. && p.front_width <= FIELD, "{p:?}");
                     assert!(p.dropped.0.abs_diff(p.dropped.1) <= 1);
@@ -164,12 +159,34 @@ mod tests {
     }
 
     #[test]
+    fn a_visible_neighbour_has_priority_over_the_add_shortcut() {
+        let m = Measured {
+            room: END + 70. + BETWEEN + TAB_PREFERRED,
+            before: vec![70.],
+            after: vec![],
+            add: true,
+            face: 244.,
+            editing: false,
+        };
+        let p = plan(&m);
+        assert_eq!(
+            (p.hidden(), p.add, p.front_width),
+            (0, false, TAB_PREFERRED)
+        );
+        let p = plan(&Measured {
+            room: m.room + metric::CONTROL,
+            ..m
+        });
+        assert_eq!((p.hidden(), p.add, p.front_width), (0, true, TAB_PREFERRED));
+    }
+
+    #[test]
     fn spare_space_never_stretches_a_tab_or_an_editor() {
         let m = Measured {
             room: 2100.,
             before: vec![60.],
             after: vec![130.],
-            spare: vec![],
+            add: false,
             face: 185.,
             editing: false,
         };
@@ -184,13 +201,14 @@ mod tests {
             room: 132.,
             before: vec![],
             after: vec![110.],
-            spare: vec![28.],
+            add: true,
             face: 200.,
             editing: true,
         };
         let p = plan(&m);
         assert_eq!(p.hidden(), 1);
-        assert_eq!(p.width + MORE, 160.);
+        assert!(!p.add);
+        assert_eq!(p.width + MORE, m.room);
         assert!(p.front_width < FIELD_PREFERRED);
     }
 }

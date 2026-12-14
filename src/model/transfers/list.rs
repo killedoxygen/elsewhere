@@ -152,7 +152,7 @@ impl Jobs {
         self.index.running.iter().copied()
     }
     pub fn badge(&self) -> usize {
-        [Group::Active, Group::Review, Group::Failed]
+        [Group::Active, Group::Review, Group::Failed, Group::Paused]
             .into_iter()
             .map(|g| self.group(g).len())
             .sum()

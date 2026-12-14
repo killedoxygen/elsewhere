@@ -64,8 +64,6 @@ struct Behind {
 struct Piece {
     width: f32,
     element: AnyElement,
-    /// It can be put away when there is no room: what it does has another way in.
-    spare: bool,
 }
 
 impl Piece {
@@ -73,13 +71,7 @@ impl Piece {
         Self {
             width,
             element: element.into_any_element(),
-            spare: false,
         }
-    }
-
-    fn spare(mut self) -> Self {
-        self.spare = true;
-        self
     }
 
     fn space(width: f32) -> Self {
@@ -174,140 +166,6 @@ impl Desktop {
         pieces
     }
 
-    /// What stands on a rail after its tabs. Each piece says how wide it is, so the room
-    /// left for the tabs is known before they are placed.
-    fn rail_end(
-        &self,
-        side: PaneId,
-        listing: bool,
-        editing: bool,
-        cx: &Context<Self>,
-    ) -> Vec<Piece> {
-        let p = self.palette;
-        let l = &self.layout;
-        let last = l.top(side) == 0. && l.left_of(side) + l.pane(side) >= l.width - 0.5;
-        let picker = !listing && self.inline_picker(side);
-        let mut pieces = Vec::new();
-        if !picker {
-            pieces.push(
-                Piece::new(
-                    metric::CONTROL,
-                    control(Icon::Plus, p)
-                        .mb(px(LIFT))
-                        .action(("another", side.0), cx, Action::NewTab(side))
-                        .role(Role::Button)
-                        .aria_label("New tab")
-                        .when(self.menu.is_none(), |button| {
-                            button.tooltip(hint(self.keys("New tab", "T"), p))
-                        }),
-                )
-                .spare(),
-            );
-        }
-        // Only the top edge of the window can be dragged.
-        if l.top(side) == 0. {
-            pieces.push(Piece::new(0., kit::window::grip(("grip", side.0), cx)));
-        } else {
-            pieces.push(Piece::new(0., div().flex_1()));
-        }
-        if picker {
-            let id = self.app.folders.front(side).id;
-            pieces.push(Piece::new(
-                metric::CONTROL,
-                control(Icon::Close, p)
-                    .mb(px(LIFT))
-                    .action(("dismiss-tab", id), cx, Action::CloseTab(id))
-                    .role(Role::Button)
-                    .aria_label("Close tab")
-                    .when(self.menu.is_none(), |button| {
-                        button.tooltip(hint(self.keys("Close tab", "W"), p))
-                    }),
-            ));
-        }
-        if listing && !editing {
-            let id = self.app.folders.front(side).id;
-            if self.app.listing(side) && !self.comparing() && !self.searching(id) {
-                pieces.extend(self.folder_tools(side, cx));
-            }
-            pieces.push(
-                Piece::new(
-                    metric::CONTROL,
-                    self.menu_button(
-                        control(Icon::More, p),
-                        ("folder", side.0),
-                        Menu::Folder(side),
-                        cx,
-                    )
-                    .mb(px(LIFT))
-                    .when(self.menu.is_none(), |b| b.tooltip(hint("This folder", p))),
-                )
-                .spare(),
-            );
-        }
-        if last {
-            pieces.push(Piece::new(
-                metric::CONTROL,
-                self.menu_button(
-                    kit::control_face(tools::panes_glyph(p.ink_2), p),
-                    "pane-layout",
-                    Menu::Panes(self.shown()),
-                    cx,
-                )
-                .role(Role::Button)
-                .aria_label("Pane layout")
-                .mb(px(LIFT))
-                .when(self.menu.is_none(), |button| {
-                    button.tooltip(hint("Split and arrange panes", p))
-                }),
-            ));
-        }
-        if last && l.shelf == 0. {
-            let jobs = self.transfer_badge();
-            let count = (jobs > 0 && l.pane(side) >= 420.).then(|| {
-                if jobs > 99 {
-                    "99+".to_owned()
-                } else {
-                    jobs.to_string()
-                }
-            });
-            let button_width = count
-                .as_ref()
-                .map_or(metric::CONTROL, |c| 24. + 4. + self.wide(c, PLAIN) + 4.);
-            pieces.push(Piece::new(
-                2. + button_width,
-                row()
-                    .h(px(metric::CONTROL))
-                    .w(px(button_width))
-                    .flex_none()
-                    .justify_center()
-                    .ml(px(2.))
-                    .mb(px(LIFT))
-                    .gap(px(4.))
-                    .rounded(px(7.))
-                    .hover(move |s| s.bg(p.pill))
-                    .child(glyph(
-                        Icon::Transfers,
-                        if jobs > 0 { p.accent } else { p.ink_2 },
-                    ))
-                    .when_some(count, |r, c| r.child(word(c).text_color(p.accent)))
-                    .tap("queue", cx, |d: &mut Self| {
-                        d.view.transfers = !d.view.transfers
-                    })
-                    .when(self.menu.is_none(), |button| {
-                        button.tooltip(hint(self.keys("Transfers", "J"), p))
-                    }),
-            ));
-        }
-        if last && self.chrome.buttons {
-            pieces.push(Piece::new(
-                BUTTONS,
-                kit::window::buttons(self.chrome.maximized, p, cx).mb(px(LIFT)),
-            ));
-        }
-        pieces.push(Piece::space(EDGE));
-        pieces
-    }
-
     pub(super) fn rail(&mut self, side: PaneId, w: &Window, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let l = &self.layout;
@@ -322,7 +180,11 @@ impl Desktop {
         let width = l.pane(side);
         let tone = Tone::of(app.folders.active == side, p);
         let mut start = self.rail_start(l.top(side) == 0. && l.left_of(side) == l.shelf, cx);
-        let mut end = self.rail_end(side, listing, editing, cx);
+        let tools = tools::Tools::new(self, side, listing, editing);
+        if tools.browsing {
+            start.push(self.up_button(side, cx));
+        }
+        let mut trailing_peer = None;
         // The far pane is a permanent drop target, even when the remaining
         // background tabs have to go in the overflow menu.
         if l.compact
@@ -345,20 +207,28 @@ impl Desktop {
             if app.folders.side(side) == Side::Right {
                 start.push(piece);
             } else {
-                end.insert(0, piece);
+                trailing_peer = Some(piece);
             }
         }
-        let beside: f32 = start.iter().chain(&end).map(|piece| piece.width).sum();
+        let fixed: f32 = start
+            .iter()
+            .chain(&trailing_peer)
+            .map(|piece| piece.width)
+            .sum();
+        let room = (width - fixed - tools.width()).max(0.);
+        let mut bar = row()
+            .relative()
+            .w(px(width))
+            .overflow_hidden()
+            .h(px(RAIL))
+            .flex_none()
+            .items_end()
+            .children(start.into_iter().map(|piece| piece.element));
+        if app.folders.empty() {
+            return tools.finish(self, bar, room, cx);
+        }
 
         // A tab's position within its own pane never depends on keyboard focus.
-        if app.folders.empty() {
-            return row()
-                .w_full()
-                .h(px(RAIL))
-                .flex_none()
-                .items_end()
-                .children(start.into_iter().chain(end).map(|piece| piece.element));
-        }
         let stack: Vec<&Tab> = app.folders.stack(side).collect();
         let at = stack.iter().position(|tab| tab.id == id).unwrap_or(0);
         let mut before: Vec<Behind> = stack[..at]
@@ -371,27 +241,16 @@ impl Desktop {
             .collect();
         let face = self.front(front, listing);
         let mut plan = plan(&Measured {
-            room: width - beside,
+            room,
             face: face.width(),
-            spare: end
-                .iter()
-                .filter(|piece| piece.spare)
-                .map(|piece| piece.width)
-                .collect(),
+            add: !tools.inline,
             before: before.iter().map(|tab| tab.width).collect(),
             after: after.iter().map(|tab| tab.width).collect(),
             editing: editing || asking,
         });
         before.drain(..plan.dropped.0);
         after.truncate(after.len() - plan.dropped.1);
-        // The controls with no room are put away, the first of them first.
-        let mut put_away = plan.spared;
-        end.retain(|piece| {
-            let goes = piece.spare && put_away > 0;
-            put_away -= usize::from(goes);
-            !goes
-        });
-
+        let tab_room = room - plan.controls_width();
         let ids: Vec<_> = before
             .iter()
             .map(|b| b.id)
@@ -402,7 +261,7 @@ impl Desktop {
             &mut plan,
             &ids,
             self.motion.now,
-            width,
+            tab_room,
             self.resizing.is_some() || cx.reduce_motion() || editing,
         ) {
             w.request_animation_frame();
@@ -457,15 +316,7 @@ impl Desktop {
         });
         group = group.child(tab);
 
-        let mut bar = row()
-            .relative()
-            .w(px(width))
-            .overflow_hidden()
-            .h(px(RAIL))
-            .flex_none()
-            .items_end()
-            .children(start.into_iter().map(|piece| piece.element))
-            .child(group);
+        bar = bar.child(group);
         if plan.hidden() > 0 {
             bar = bar.child(
                 self.menu_button(
@@ -484,7 +335,13 @@ impl Desktop {
                 }),
             );
         }
-        bar.children(end.into_iter().map(|piece| piece.element))
+        if let Some(peer) = trailing_peer {
+            bar = bar.child(peer.element);
+        }
+        if plan.add {
+            bar = bar.child(self.add_tab(side, cx));
+        }
+        tools.finish(self, bar, tab_room - plan.width, cx)
     }
 
     /// One tab standing behind the front one.
