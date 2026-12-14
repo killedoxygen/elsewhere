@@ -1,6 +1,6 @@
 //! Own the jobs started by this window. Merge only changes this window made,
 //! including removals, while holding the cross-process transaction lock.
-use super::{Book, Job, store, transfers};
+use super::{Book, Job, store, tabs::Tabs, transfers};
 use anyhow::{Context, Result};
 use std::{collections::HashSet, fs::File, path::PathBuf};
 
@@ -12,16 +12,20 @@ pub(super) struct Snapshot {
     pub book: Option<Book>,
     pub jobs: Option<Vec<Job>>,
     pub clear: bool,
+    pub tabs: Option<Tabs>,
+    pub forget_tabs: bool,
 }
 
 struct Session {
     dir: PathBuf,
     _lease: File,
+    first: bool,
     owned: HashSet<u64>,
     previous: Book,
 }
 
 pub(super) fn open(
+    restore: &mut Option<Tabs>,
     report: impl Fn(String) + Send + 'static,
 ) -> (Book, Vec<Job>, Option<store::Writer<Snapshot>>) {
     let dir = dirs::config_dir()
@@ -30,6 +34,12 @@ pub(super) fn open(
     match dir.and_then(Session::open) {
         Ok((mut state, list)) => {
             let book = state.previous.clone();
+            if state.first && !book.private {
+                match store::read(&state.dir.join("tabs.json")) {
+                    Ok(tabs) => *restore = tabs,
+                    Err(e) => report(format!("Couldn’t reopen folders. {e:#}")),
+                }
+            }
             let writer = store::Writer::new(move |snapshot| {
                 if let Err(err) = state.save(snapshot) {
                     report(format!("Couldn’t save activity. {err:#}"));
@@ -67,6 +77,7 @@ impl Session {
             Self {
                 dir,
                 _lease: lease,
+                first,
                 owned,
                 previous,
             },
@@ -75,7 +86,12 @@ impl Session {
     }
 
     fn save(&mut self, snapshot: Snapshot) -> Result<()> {
-        if snapshot.jobs.is_none() && snapshot.book.is_none() {
+        if snapshot.jobs.is_none()
+            && snapshot.book.is_none()
+            && snapshot.tabs.is_none()
+            && !snapshot.forget_tabs
+            && !snapshot.clear
+        {
             return Ok(());
         }
         let _lock = store::lock(&self.dir)?;
@@ -86,6 +102,16 @@ impl Session {
             book.merge(&self.previous, &next, snapshot.clear);
             store::write(&places, &book)?;
             self.previous = next;
+        }
+        let tabs = self.dir.join("tabs.json");
+        if book.private || snapshot.clear || snapshot.forget_tabs {
+            if tabs.exists() {
+                std::fs::remove_file(tabs)?;
+            }
+        } else if self.first
+            && let Some(saved) = snapshot.tabs
+        {
+            store::write(&tabs, &saved)?;
         }
         if book.private {
             if transfers.exists() {

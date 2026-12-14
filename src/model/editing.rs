@@ -212,6 +212,7 @@ impl Model {
 }
 impl Drop for Model {
     fn drop(&mut self) {
+        self.save_tabs();
         for session in std::mem::take(&mut self.edits).into_values() {
             session.close();
         }

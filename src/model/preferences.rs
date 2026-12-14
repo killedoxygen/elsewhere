@@ -22,6 +22,7 @@ pub struct Preferences {
     /// Deleting here goes to the trash, where it can be put back from.
     pub trash: bool,
     pub welcomed: bool,
+    pub reopen_tabs: bool,
     pub reduce_motion: bool,
     pub verify_copies: bool,
     pub preserve_modified: bool,
@@ -47,6 +48,7 @@ impl Default for Preferences {
             permissions_column: false,
             trash: true,
             welcomed: false,
+            reopen_tabs: false,
             reduce_motion: false,
             verify_copies: false,
             preserve_modified: false,

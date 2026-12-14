@@ -8,6 +8,7 @@ mod persistence;
 mod preferences;
 mod rows;
 mod sessions;
+mod tabs;
 mod transfers;
 
 pub use compare::{Comparison, Line, Table};
@@ -80,6 +81,7 @@ pub struct Model {
     pub linked: Option<Pair>,
     pub jobs: Jobs,
     checkpoint: Option<Instant>,
+    restoring: std::collections::HashSet<u64>,
     history: Option<store::Writer<persistence::Snapshot>>,
     slots: Arc<Semaphore>,
     file_limit: Arc<engine::transfer::FileLimit>,
@@ -104,12 +106,14 @@ impl Model {
         let (send, events) = mpsc::channel();
         let send = Sender { events: send, wake };
         let home = dirs::home_dir().unwrap_or(std::env::current_dir()?);
+        let explicit = start.folder.is_some() || start.remote.is_some() || start.error.is_some();
         let here = match start.folder {
             Some(path) => dunce::canonicalize(path)?,
             None => home.clone(),
         };
         let preferences = Preferences::load();
-        let (book, jobs, history) = persistence::open(send.report());
+        let mut tabs = None;
+        let (book, jobs, history) = persistence::open(&mut tabs, send.report());
         let mut app = Self {
             runtime,
             events,
@@ -135,6 +139,7 @@ impl Model {
             clipboard: Default::default(),
             edits: BTreeMap::new(),
             linked: None,
+            restoring: Default::default(),
             history,
             jobs: jobs.into(),
             checkpoint: None,
@@ -151,6 +156,13 @@ impl Model {
         app.reload_hosts();
         if app.preferences.tailnet {
             app.reload_devices();
+        }
+        if !explicit
+            && app.preferences.reopen_tabs
+            && let Some(tabs) = tabs
+        {
+            app.restore_tabs(tabs);
+            return Ok(app);
         }
         app.refresh(Side::Left);
         let asking = app.folders.front(Side::Right).id;

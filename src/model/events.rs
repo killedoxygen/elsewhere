@@ -75,7 +75,13 @@ impl Model {
                     }
                 }
                 Event::Tailnet(devices) => self.devices = devices,
-                Event::Connected(host, id, result) => self.opened(host, id, result),
+                Event::Connected(host, id, result) => {
+                    let active = self.folders.active;
+                    self.opened(host, id, result);
+                    if self.restoring.remove(&id) {
+                        self.folders.active = active;
+                    }
+                }
                 Event::Lost(host, session) => self.lost(host, session),
                 Event::Preview(id, result) => self.ready(id, result),
                 Event::OpenedEditor(result) => self.opened_editor(result),

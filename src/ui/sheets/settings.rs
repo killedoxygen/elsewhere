@@ -53,6 +53,11 @@ impl Desktop {
         m.toggle("Remember where I have been", "", !app.book.private, |d| {
             d.apply(Action::TogglePrivacy)
         });
+        if !app.book.private {
+            m.toggle("Reopen tabs on launch", "", prefs.reopen_tabs, |d| {
+                d.app.reopen_tabs(!d.app.preferences.reopen_tabs)
+            });
+        }
         m.gap();
         m.heading("Sending");
         m.toggle(

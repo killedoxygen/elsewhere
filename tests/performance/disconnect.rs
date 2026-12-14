@@ -66,7 +66,7 @@ fn interrupted_copies() -> Result<()> {
         },
         wake,
     )?;
-    let asking = app.folders.front(Side::Right).id;
+    let mut asking = app.folders.front(Side::Right).id;
     app.connect(asking, "fixture".into());
     wait(&mut app, |a| !a.pool.is_empty())?;
     let second = app.folders.open(Side::Right, crate::model::Place::Asking);
@@ -105,6 +105,16 @@ fn interrupted_copies() -> Result<()> {
         if !upload {
             app.close_tab(second);
             ensure!(app.folders.front(Side::Right).id == asking && app.pool.len() == 1);
+            let alive = std::sync::Arc::downgrade(&app.pool["fixture"]);
+            app.close_tab(asking);
+            ensure!(app.folders.on_host("fixture").next().is_none());
+            ensure!(
+                app.pool.contains_key("fixture"),
+                "closing a tab interrupted a running copy"
+            );
+            asking = app.folders.front(Side::Right).id;
+            app.connect(asking, "fixture".into());
+            ensure!(alive.ptr_eq(&std::sync::Arc::downgrade(&app.pool["fixture"])));
         }
         if upload {
             ensure!(
@@ -196,6 +206,20 @@ fn interrupted_copies() -> Result<()> {
     ensure!(matches!(app.jobs[index].status, Status::Done));
     ensure!(fs::read(server)? == data && !partial.exists());
     println!("changed source preserved original until explicit restart");
+    app.reopen_tabs(true);
+    app.open_here(Side::Left, dest.clone());
+    wait(&mut app, |a| !a.pane(Side::Left).loading)?;
+    drop(app);
+    let (wake, _) = async_channel::bounded(1);
+    let mut app = Model::new(Launch::default(), wake)?;
+    wait(&mut app, |a| {
+        a.pool.contains_key("fixture")
+            && !a.pane(Side::Right).loading
+            && !a.pane(Side::Left).loading
+    })?;
+    ensure!(app.folders.active == Side::Left && app.node(Side::Left) == Some(Node::Local(dest)));
+    ensure!(app.folders.count(Side::Left) == 2 && app.folders.on_host("fixture").count() == 1);
+    let asking = app.folders.front(Side::Right).id;
     app.close_tab(asking);
     ensure!(app.pool.is_empty(), "last closed tab kept a session alive");
     Ok(())
