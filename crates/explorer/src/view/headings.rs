@@ -1,6 +1,6 @@
 //! The headings over a folder: what each column is, which one orders the rows, and beside
 //! Name a few words about the folder as it stands.
-use super::{Details, Host, Intent, Key};
+use super::{Details, Edge, Host, Intent, Key, Resize};
 use crate::{
     Folder,
     folder::{Column, Mode},
@@ -68,6 +68,7 @@ pub fn headings<H: Host>(host: &H, key: Key, cx: &Context<H>) -> Div {
             modified: false,
             kind: false,
             permissions: false,
+            widths: look.details.widths,
         },
         _ => look.details.fitting(look.width),
     };
@@ -109,12 +110,33 @@ pub fn headings<H: Host>(host: &H, key: Key, cx: &Context<H>) -> Div {
     let strong = look.summary_strong || (!folder.selected.is_empty() && look.active);
     // Sizes are set against the right of their column, as numbers are; the rest read
     // from the left.
-    let aside = |column, name, width: f32, numeric: bool| {
+    let handle = |edge| {
+        let width = look.width;
+        div()
+            .absolute()
+            .left(px(-8.))
+            .w(px(8.))
+            .h(px(metric::CAPTIONS))
+            .cursor(CursorStyle::ResizeLeftRight)
+            .hover(move |style| style.bg(p.hover))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |host, e: &MouseDownEvent, w, cx| {
+                    cx.stop_propagation();
+                    let drag = Resize::start(key, edge, e.position.x.into(), details, width);
+                    host.act(key, Intent::Resize(drag), w, cx);
+                }),
+            )
+    };
+    let aside = |column, name, edge, numeric: bool| {
+        let width = details.widths.get(edge);
         row()
             .w(px(width))
             .flex_none()
             .when(numeric, |r| r.justify_end())
+            .relative()
             .child(heading(column, name))
+            .child(handle(edge))
     };
     row()
         .h(px(metric::CAPTIONS))
@@ -127,23 +149,20 @@ pub fn headings<H: Host>(host: &H, key: Key, cx: &Context<H>) -> Div {
         .child(heading(Column::Name, "Name"))
         .child(said(&words, strong, p))
         .when(details.kind, |r| {
-            r.child(aside(Column::Kind, "Kind", Details::KIND, false))
+            r.child(aside(Column::Kind, "Kind", Edge::Kind, false))
         })
         .when(details.size, |r| {
-            r.child(aside(Column::Size, "Size", Details::SIZE, true))
+            r.child(aside(Column::Size, "Size", Edge::Size, true))
         })
         .when(details.modified, |r| {
-            r.child(aside(
-                Column::Modified,
-                "Modified",
-                Details::MODIFIED,
-                false,
-            ))
+            r.child(aside(Column::Modified, "Modified", Edge::Modified, false))
         })
         .when(details.permissions, |r| {
             r.child(
                 row()
-                    .w(px(Details::PERMISSIONS))
+                    .relative()
+                    .w(px(details.widths.get(Edge::Permissions)))
+                    .child(handle(Edge::Permissions))
                     .flex_none()
                     .child(caption("Permissions", p)),
             )

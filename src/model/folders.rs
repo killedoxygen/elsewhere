@@ -13,7 +13,7 @@ mod preview;
 pub use change::{BatchEdit, Selection};
 pub(super) use clipboard::{Clipboard, Export};
 pub use find::Search;
-pub use pictures::{LARGEST, Picture, readable};
+pub use pictures::{Picture, PictureId, Pictures};
 pub use preview::Preview;
 
 use engine::{Side, transfer::Node};

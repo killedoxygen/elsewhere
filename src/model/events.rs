@@ -15,8 +15,8 @@ pub(super) enum Event {
     /// A folder beside the one in front was read, for a tree or a column.
     Branch(TabId, u64, Location, Result<Vec<explorer::Entry>, String>),
     Edited(Node, Result<()>),
-    /// A small picture of a file on this computer, when it could be read as one.
-    Picture(PathBuf, Option<image::RgbaImage>),
+    /// A visible thumbnail or a negative cache entry.
+    Picture(PictureId, Option<image::RgbaImage>),
     Found(u64, engine::search::Batch),
     SearchFinished(u64, Result<()>),
     Finished {

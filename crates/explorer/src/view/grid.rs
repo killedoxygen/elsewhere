@@ -85,11 +85,24 @@ fn tile(
     let faint = entry.hidden || mark.dim || look.stale;
     let shown = match picture {
         // The whole picture, however it is proportioned.
-        Some(image) => img(image)
-            .w(px(72.))
-            .h(px(46.))
-            .object_fit(ObjectFit::Contain)
-            .into_any_element(),
+        Some(image) => {
+            let size = image.size(0);
+            let (w, h) = (size.width.0 as f32, size.height.0 as f32);
+            let scale = (72. / w).min(46. / h);
+            flex()
+                .items_center()
+                .justify_center()
+                .w(px(72.))
+                .h(px(46.))
+                .overflow_hidden()
+                .child(
+                    img(image)
+                        .w(px(w * scale))
+                        .h(px(h * scale))
+                        .object_fit(ObjectFit::Contain),
+                )
+                .into_any_element()
+        }
         None => object(super::object_for(&entry.name, entry.kind, look.local))
             .size(px(46.))
             .into_any_element(),

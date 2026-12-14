@@ -21,6 +21,8 @@
 //! col().child(explorer::view::headings(self, key, cx))
 //!      .child(explorer::view::folder(self, key, cx))
 //! ```
+mod widths;
+pub use widths::{Edge, Resize, Widths};
 mod columns;
 mod drag;
 mod empty;
@@ -54,6 +56,7 @@ pub type Key = u64;
 /// The columns beside the name that a list can show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Details {
+    pub widths: Widths,
     pub size: bool,
     pub modified: bool,
     pub kind: bool,
@@ -63,31 +66,11 @@ pub struct Details {
 impl Default for Details {
     fn default() -> Self {
         Self {
+            widths: Widths::default(),
             size: true,
             modified: true,
             kind: false,
             permissions: false,
-        }
-    }
-}
-
-impl Details {
-    /// How wide each column is, for anything else that sets the same things under them.
-    pub const SIZE: f32 = 64.;
-    pub const MODIFIED: f32 = 108.;
-    pub const KIND: f32 = 104.;
-    pub const PERMISSIONS: f32 = 84.;
-    /// A list narrower than this keeps the name and the size and lets the rest go.
-    const ROOMY: f32 = 440.;
-
-    /// The columns there is room for at this width.
-    fn fitting(self, width: f32) -> Self {
-        let roomy = width >= Self::ROOMY;
-        Self {
-            size: self.size,
-            modified: self.modified && roomy,
-            kind: self.kind && width >= Self::ROOMY + Self::KIND,
-            permissions: self.permissions && width >= Self::ROOMY + Self::KIND + Self::PERMISSIONS,
         }
     }
 }
@@ -182,6 +165,7 @@ pub enum Target {
 /// What the user meant by something they did in a folder.
 #[derive(Clone, Debug)]
 pub enum Intent {
+    Resize(Resize),
     /// The pointer went down inside the folder.
     Focus,
     Select {
@@ -241,6 +225,7 @@ pub enum Intent {
 /// What the views of one folder keep between frames.
 #[derive(Default)]
 pub struct State {
+    pub widths: Widths,
     pub(crate) list: UniformListScrollHandle,
     /// How many tiles the icon layout fits across, as last drawn.
     pub(crate) across: Cell<usize>,

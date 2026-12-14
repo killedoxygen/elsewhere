@@ -54,11 +54,11 @@ Use Command in place of Ctrl on macOS.
 | Alt+1 to 9 | Bring a folder of this side forward |
 | Tab | Cross the seam |
 | Ctrl+B | Show or put away the shelf |
-| Ctrl+L | Go to a folder: the tab turns into a path to type |
+| Ctrl+L | Type a path or host address. Use the arrow keys to choose a folder and Tab to complete its name |
 | Alt+↑, Alt+←, Alt+→ | The folder above, back and forward |
 | Ctrl+1 to 4 | List, icons, tree or columns |
 | Ctrl+F | Filter the current listing |
-| Ctrl+Shift+F | Look below this folder with a pattern such as `*.jpg` |
+| Ctrl+Shift+F | Search below this folder. Enter reveals a result and Esc returns to the folder |
 | Ctrl+G | Find the selected name across the seam |
 | Ctrl+H | Toggle hidden files |
 | Letters | Jump to the name they spell |
@@ -82,6 +82,8 @@ Use Command in place of Ctrl on macOS.
 Drag between folders, onto a folder's row, or drop desktop files onto any folder. For the reverse trip, choose **Copy for the file manager** and keep Elsewhere open until you paste.
 
 A file in flight shows on its own row in the folder it is headed for: filling in, waiting its turn, or asking what to do. The list of transfers groups everything by where it is going.
+
+Drag the left edge of a column heading to adjust its width. In icon view, Elsewhere requests thumbnails for visible pictures up to 2 MiB on remote hosts and 24 MiB locally. Larger images keep their file icon.
 
 Remote edits use a local working copy. Keep Elsewhere running while you edit. After saving, choose **Upload changes** on the file’s row. If the remote file has changed, Elsewhere asks before replacing it. **Discard** stops watching and keeps your unsent working copy on this computer. **Settings → Files open in your editor** shows your working copies.
 

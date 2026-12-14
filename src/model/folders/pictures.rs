@@ -1,61 +1,79 @@
-//! Small pictures of the picture files on this computer, for layouts that show a file as
-//! itself. Each is read once, off the window thread, and only a bounded number are kept.
-use crate::model::{Event, Model};
-use std::{path::PathBuf, sync::Arc};
+//! Only request visible thumbnails. A slow server can occupy at most two reads,
+//! and a refreshed listing never reuses pixels from the previous generation.
+use crate::model::{Event, Model, TabId};
+use engine::{preview, transfer::Node};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+};
 
-/// The most pictures kept at once. Past it the oldest go, and are read again if wanted.
-const KEPT: usize = 600;
-/// A file larger than this is drawn as its object: decoding it would cost too much.
-pub const LARGEST: u64 = 24 * 1024 * 1024;
+const KEPT: usize = 480;
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
+pub struct PictureId {
+    pub tab: TabId,
+    pub generation: u64,
+    pub file: Node,
+}
 
 pub enum Picture {
     Reading,
     Ready(Arc<gpui::RenderImage>),
-    /// The file is not a picture that can be read.
     Unreadable,
 }
 
-/// Whether a name looks like a picture this build can decode.
-pub fn readable(name: &str) -> bool {
-    let extension = name
-        .rsplit_once('.')
-        .map(|(_, extension)| extension.to_ascii_lowercase())
-        .unwrap_or_default();
-    matches!(
-        extension.as_str(),
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp"
-    )
+#[derive(Default)]
+pub struct Pictures {
+    entries: HashMap<PictureId, Picture>,
+    completed: VecDeque<PictureId>,
+    reading: [usize; 2],
+}
+
+impl Pictures {
+    pub fn get(&self, key: &PictureId) -> Option<&Picture> {
+        self.entries.get(key)
+    }
+
+    fn begin(&mut self, key: &PictureId) -> bool {
+        let remote = usize::from(key.file.host().is_some());
+        if self.reading[remote] >= [4, 2][remote] || self.entries.contains_key(key) {
+            return false;
+        }
+        self.reading[remote] += 1;
+        self.entries.insert(key.clone(), Picture::Reading);
+        true
+    }
+
+    fn finish(&mut self, key: PictureId, result: Picture) {
+        self.reading[usize::from(key.file.host().is_some())] -= 1;
+        if self.completed.len() >= KEPT
+            && let Some(old) = self.completed.pop_front()
+        {
+            self.entries.remove(&old);
+        }
+        self.completed.push_back(key.clone());
+        self.entries.insert(key, result);
+    }
 }
 
 impl Model {
-    /// Start reading a small picture of a file, unless that is already under way.
-    pub fn want_picture(&mut self, path: PathBuf) {
-        if self.pictures.contains_key(&path) {
+    pub fn want_picture(&mut self, key: PictureId) {
+        if !self.pictures.begin(&key) {
             return;
         }
-        if self.pictures.len() >= KEPT {
-            // Simple and bounded: start over rather than track which was seen last.
-            self.pictures.clear();
-        }
-        self.pictures.insert(path.clone(), Picture::Reading);
         let send = self.send.clone();
-        self.runtime.spawn_blocking(move || {
-            let small = image::ImageReader::open(&path)
-                .ok()
-                .and_then(|reader| reader.with_guessed_format().ok())
-                .and_then(|reader| reader.decode().ok())
-                .map(|picture| picture.thumbnail(216, 138).to_rgba8());
-            send.send(Event::Picture(path, small));
+        let pool = self.pool.clone();
+        self.runtime.spawn(async move {
+            let small = preview::thumbnail(&key.file, &pool).await.ok();
+            send.send(Event::Picture(key, small));
         });
     }
 
-    pub(in crate::model) fn pictured(&mut self, path: PathBuf, small: Option<image::RgbaImage>) {
-        // A reply for a picture that was dropped in the meantime is not kept.
-        if let Some(slot) = self.pictures.get_mut(&path) {
-            *slot = match small {
-                Some(pixels) => Picture::Ready(kit::image_frame(pixels)),
-                None => Picture::Unreadable,
-            };
-        }
+    pub(in crate::model) fn pictured(&mut self, key: PictureId, small: Option<image::RgbaImage>) {
+        let result = match small {
+            Some(pixels) => Picture::Ready(kit::image_frame(pixels)),
+            None => Picture::Unreadable,
+        };
+        self.pictures.finish(key, result);
     }
 }

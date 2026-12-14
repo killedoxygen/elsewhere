@@ -13,7 +13,7 @@ pub enum Preview {
     #[default]
     Closed,
     Loading(u64, tokio::task::JoinHandle<()>),
-    Text(String, bool),
+    Text(u64, Arc<preview::Lines>, bool),
     Picture(Arc<gpui::RenderImage>),
     Details(String),
 }
@@ -77,7 +77,7 @@ impl Model {
         };
         *slot = match result {
             Ok(Content::Picture(img)) => Preview::Picture(kit::image_frame(img)),
-            Ok(Content::Text(words, more)) => Preview::Text(words, more),
+            Ok(Content::Text(words, more)) => Preview::Text(token, Arc::new(words.into()), more),
             Ok(Content::Details(text)) => Preview::Details(text),
             Err(error) => Preview::Details(format!("Couldn’t open preview. {error}")),
         }

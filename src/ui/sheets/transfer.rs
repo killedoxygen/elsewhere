@@ -174,7 +174,7 @@ impl Desktop {
                         .note(Some(size.into()))
                         .cell(
                             format::date(stamp.modified),
-                            explorer::view::Details::MODIFIED,
+                            explorer::view::Widths::default().get(explorer::view::Edge::Modified),
                             kit::Align::Start,
                         )
                         .into_row(),

@@ -101,7 +101,11 @@ fn cells(mut line: Line, entry: &Entry, mark: &Mark, details: Details, look: &Lo
     let p = look.palette;
     let live = if mark.moving { p.accent } else { p.ink_3 };
     if details.kind {
-        line = line.cell(entry.kind_label(), Details::KIND, Align::Start);
+        line = line.cell(
+            entry.kind_label(),
+            details.widths.get(super::Edge::Kind),
+            Align::Start,
+        );
     }
     // Without a date column, what it is doing is said where the size would be.
     let amount = mark
@@ -110,11 +114,18 @@ fn cells(mut line: Line, entry: &Entry, mark: &Mark, details: Details, look: &Lo
         .or_else(|| mark.when.clone().filter(|_| !details.modified));
     if details.size {
         line = match amount {
-            Some(amount) => line.cell_in(amount, Details::SIZE, Align::End, live),
-            None if entry.kind == Kind::File => {
-                line.cell(format::bytes(entry.size), Details::SIZE, Align::End)
-            }
-            None => line.cell("", Details::SIZE, Align::End),
+            Some(amount) => line.cell_in(
+                amount,
+                details.widths.get(super::Edge::Size),
+                Align::End,
+                live,
+            ),
+            None if entry.kind == Kind::File => line.cell(
+                format::bytes(entry.size),
+                details.widths.get(super::Edge::Size),
+                Align::End,
+            ),
+            None => line.cell("", details.widths.get(super::Edge::Size), Align::End),
         };
     }
     if details.modified {
@@ -127,11 +138,16 @@ fn cells(mut line: Line, entry: &Entry, mark: &Mark, details: Details, look: &Lo
                 } else {
                     p.ink
                 };
-                line.cell_in(when.clone(), Details::MODIFIED, Align::Start, ink)
+                line.cell_in(
+                    when.clone(),
+                    details.widths.get(super::Edge::Modified),
+                    Align::Start,
+                    ink,
+                )
             }
             None => line.cell(
                 format::date(entry.modified),
-                Details::MODIFIED,
+                details.widths.get(super::Edge::Modified),
                 Align::Start,
             ),
         };
@@ -139,7 +155,7 @@ fn cells(mut line: Line, entry: &Entry, mark: &Mark, details: Details, look: &Lo
     if details.permissions {
         line = line.cell(
             entry.permission_text().unwrap_or_default(),
-            Details::PERMISSIONS,
+            details.widths.get(super::Edge::Permissions),
             Align::Start,
         );
     }
@@ -389,7 +405,35 @@ fn receive<H: Host>(
     cx: &Context<H>,
 ) -> Stateful<Div> {
     let p = look.palette;
-    line.drag_over::<Dragged>(move |style, _, _, _| style.bg(p.selected))
+    let hint = div()
+        .rounded(px(5.))
+        .px(px(6.))
+        .bg(p.ink)
+        .text_color(p.surface)
+        .text_size(px(12.))
+        .line_height(px(20.))
+        .child("Copy here");
+    let mask = kit::row()
+        .absolute()
+        .inset_0()
+        .justify_end()
+        .items_start()
+        .pt(px(4.))
+        .pr(px(6.))
+        .opacity(0.)
+        .drag_over::<Dragged>(|s, _, _, _| s.opacity(1.))
+        .drag_over::<ExternalPaths>(|s, _, _, _| s.opacity(1.))
+        .child(
+            kit::row()
+                .w(px(look.details.widths.get(super::Edge::Modified) + 6.))
+                .max_w_full()
+                .bg(p.surface.blend(p.selected))
+                .justify_end()
+                .child(hint),
+        );
+    line.relative()
+        .child(mask)
+        .drag_over::<Dragged>(move |style, _, _, _| style.bg(p.selected))
         .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(p.selected))
         .on_drop(cx.listener(move |host, dragged: &Dragged, w, cx| {
             cx.stop_propagation();

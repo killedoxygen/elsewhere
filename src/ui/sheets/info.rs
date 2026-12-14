@@ -157,6 +157,12 @@ impl Desktop {
         if let Some(leads) = &info.leads {
             facts = facts.child(fact("Leads to", leads.clone()));
         }
+        if info.details.target_exists == Some(false) {
+            facts = facts.child(fact("Link", "Target missing".into()));
+        }
+        if info.details.readable == Some(false) {
+            facts = facts.child(fact("Access", "No permission to list this folder".into()));
+        }
         body = body.child(facts);
         if info.changeable {
             let bits = info.bits;

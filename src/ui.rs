@@ -104,7 +104,8 @@ pub struct Desktop {
     /// What is on its way into the folders in front, worked out once a frame.
     landing: HashMap<TabId, workspace::Landing>,
     /// Picture files a layout wanted to draw this frame and had no picture of yet.
-    pictures_wanted: std::cell::RefCell<Vec<std::path::PathBuf>>,
+    pictures_wanted: std::cell::RefCell<Vec<crate::model::PictureId>>,
+    text_lists: std::cell::RefCell<[Option<(u64, ListState)>; 2]>,
     /// What the open info sheet shows.
     info: Option<sheets::Info>,
     /// A side waiting for the system's folder picker, which needs the window to open.
@@ -121,6 +122,7 @@ pub struct Desktop {
     /// The window has no title bar from the system, so the rail stands in for it.
     chrome: Chrome,
     resizing: bool,
+    column_drag: Option<explorer::view::Resize>,
     wake: wake::Wake,
 }
 
@@ -223,6 +225,7 @@ impl Desktop {
             blank: Default::default(),
             landing: HashMap::new(),
             pictures_wanted: Default::default(),
+            text_lists: Default::default(),
             info: None,
             pending_browse: None,
             binned: None,
@@ -234,6 +237,7 @@ impl Desktop {
             text: None,
             chrome: Chrome::default(),
             resizing: false,
+            column_drag: None,
             wake: wake::Wake::default(),
         }
     }
@@ -586,17 +590,26 @@ impl Render for Desktop {
                 if this.chrome.moved(e, w) {
                     return;
                 }
-                if this.resizing && e.dragging() {
+                if let Some(drag) = this.column_drag
+                    && e.dragging()
+                {
+                    if let Some(state) = this.states.get_mut(&drag.key) {
+                        drag.update(&mut state.widths, e.position.x.into());
+                        cx.notify();
+                    }
+                } else if this.resizing && e.dragging() {
                     let layout = this.layout;
                     this.view.split = Some(layout.split_at(e.position.x.into()));
                     cx.notify();
                 } else {
+                    this.column_drag = None;
                     this.resizing = false;
                 }
             }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| {
+                    this.column_drag = None;
                     this.resizing = false;
                     this.chrome.released()
                 }),

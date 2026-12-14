@@ -18,20 +18,57 @@ impl Desktop {
     fn read(&self, side: Side, height: f32, key: &'static str) -> Div {
         let p = self.palette;
         match &self.app.preview[side as usize] {
-            Preview::Text(words, more) => col().max_h(px(height)).child(
-                div()
-                    .id(key)
-                    .overflow_y_scroll()
+            Preview::Text(token, lines, more) => {
+                let mut lists = self.text_lists.borrow_mut();
+                let state = &mut lists[side as usize];
+                if state.as_ref().is_none_or(|(id, _)| id != token) {
+                    *state = Some((
+                        *token,
+                        ListState::new(lines.count(), ListAlignment::Top, px(80.)),
+                    ));
+                }
+                let lines = lines.clone();
+                let width = 16. + 8. * lines.count().to_string().len() as f32;
+                let list = gpui::list(state.as_ref().unwrap().1.clone(), move |index, _, _| {
+                    row()
+                        .items_start()
+                        .min_h(px(21.))
+                        .line_height(px(21.))
+                        .w_full()
+                        .child(
+                            detail((index + 1).to_string(), p.ink_3)
+                                .w(px(width))
+                                .text_right()
+                                .pr(px(12.))
+                                .flex_none(),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(lines.get(index).unwrap_or_default().to_owned()),
+                        )
+                        .into_any_element()
+                })
+                .size_full()
+                .with_sizing_behavior(ListSizingBehavior::Infer);
+                col()
+                    .max_h(px(height))
                     .rounded(px(7.))
                     .bg(p.surface)
-                    .px(px(14.))
-                    .py(px(10.))
-                    .line_height(px(20.))
-                    .child(words.clone())
+                    .py(px(8.))
+                    .px(px(10.))
+                    .child(
+                        div()
+                            .id(key)
+                            .min_h(px(21.))
+                            .max_h(px(height - 42.))
+                            .child(list),
+                    )
                     .when(*more, |s| {
-                        s.child(caption("The file goes on from here.", p).mt(px(12.)))
-                    }),
-            ),
+                        s.child(caption("The file goes on from here.", p).mt(px(8.)))
+                    })
+            }
             Preview::Picture(image) => {
                 let native = image.size(0);
                 col()

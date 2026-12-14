@@ -187,6 +187,7 @@ impl Host for Desktop {
             local: tab.is_some_and(|tab| tab.is_here()),
             stale: self.app.stage(key) == Stage::Lost,
             details: Details {
+                widths: self.state(key).widths,
                 size: true,
                 modified: true,
                 kind: prefs.kind_column,
@@ -295,16 +296,17 @@ impl Host for Desktop {
     fn picture(&self, key: Key, row: usize, entry: &Entry) -> Option<Arc<RenderImage>> {
         use crate::model::Picture;
         let tab = self.app.folders.tab(key)?;
-        // Only what is on this computer: a picture elsewhere would have to be fetched.
-        if !tab.is_here()
-            || entry.kind != Kind::File
-            || entry.size > crate::model::LARGEST
-            || !crate::model::readable(&entry.name)
-        {
+        if entry.kind != Kind::File || !engine::preview::is_picture(&entry.name) {
             return None;
         }
-        let explorer::Location::Local(path) = tab.folder.location(row) else {
+        let file = self.node_of(key, row)?;
+        if entry.size > engine::preview::thumbnail_limit(&file) {
             return None;
+        }
+        let path = crate::model::PictureId {
+            tab: key,
+            generation: tab.folder.generation,
+            file,
         };
         match self.app.pictures.get(&path) {
             Some(Picture::Ready(picture)) => Some(picture.clone()),
@@ -425,6 +427,7 @@ impl Host for Desktop {
                     self.app.read_branches();
                 }
             }
+            Intent::Resize(drag) => self.column_drag = Some(drag),
             Intent::Sort(column) => self.apply(Action::Sort(side, column)),
             Intent::Order { at } => {
                 self.app.folders.active = side;
