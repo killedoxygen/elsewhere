@@ -17,7 +17,7 @@ xdotool windowfocus "$win"
 xdotool windowsize "$win" 1240 768
 sleep 1.5
 xdotool type fixture
-xdotool mousemove --window "$win" 417 415 click 1
+xdotool mousemove --window "$win" 693 299 click 1
 sleep .3
 xdotool key Return
 for _ in {1..100}; do
