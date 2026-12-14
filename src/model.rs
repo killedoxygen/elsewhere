@@ -13,8 +13,8 @@ mod transfers;
 pub use compare::{Comparison, Line, Table};
 pub use editing::EditSession;
 pub use folders::{
-    Ask, BatchEdit, Folders, LARGEST, MAX_RESULTS, Picture, Place, Preview, Search, Selection,
-    Stage, Tab, TabId, readable,
+    Ask, BatchEdit, Folders, LARGEST, Picture, Place, Preview, Search, Selection, Stage, Tab,
+    TabId, readable,
 };
 pub use preferences::Preferences;
 pub use rows::Rows;

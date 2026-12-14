@@ -10,7 +10,7 @@ mod preview;
 
 pub use change::{BatchEdit, Selection};
 pub(super) use clipboard::{Clipboard, Export};
-pub use find::{MAX_RESULTS, Search};
+pub use find::Search;
 pub use pictures::{LARGEST, Picture, readable};
 pub use preview::Preview;
 

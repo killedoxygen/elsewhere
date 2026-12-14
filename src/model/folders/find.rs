@@ -2,23 +2,27 @@
 use crate::model::{Event, Model};
 use anyhow::Result;
 use engine::{Side, search, transfer::Node};
-use explorer::Kind;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering::Relaxed},
+};
 
 pub struct Search {
     pub root: Node,
     pub pattern: String,
-    pub result: Option<Result<Vec<(Node, Kind)>>>,
+    pub result: Option<Result<()>>,
+    pub rows: Vec<(Node, explorer::Entry)>,
+    pub scanned: usize,
+    pub tab: super::TabId,
     pub(in crate::model) id: u64,
-    task: tokio::task::JoinHandle<()>,
+    cancel: Arc<AtomicBool>,
 }
 
 impl Drop for Search {
     fn drop(&mut self) {
-        self.task.abort();
+        self.cancel.store(true, Relaxed);
     }
 }
-
-pub const MAX_RESULTS: usize = 200;
 
 impl Model {
     pub fn find(&mut self, side: Side, pattern: glob::Pattern) {
@@ -29,29 +33,32 @@ impl Model {
         let hidden = self.pane(side).show_hidden;
         let id = fastrand::u64(..);
         let text = pattern.as_str().to_owned();
-        let task = self.runtime.spawn(async move {
-            let mut rows = Vec::new();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stopped = cancel.clone();
+        self.runtime.spawn(async move {
             let result = search::find(
                 path,
                 &pool,
                 pattern,
                 hidden,
-                |node, entry| {
-                    rows.push((node.clone(), entry.kind));
-                    rows.len() <= MAX_RESULTS
+                |batch| {
+                    send.send(Event::Found(id, batch));
+                    true
                 },
-                || false,
+                || stopped.load(Relaxed),
             )
-            .await
-            .map(|()| rows);
-            send.send(Event::Found(id, result));
+            .await;
+            send.send(Event::SearchFinished(id, result));
         });
         self.search = Some(Search {
             root,
             pattern: text,
             result: None,
             id,
-            task,
+            rows: Vec::new(),
+            scanned: 0,
+            tab: self.folders.front(side).id,
+            cancel,
         });
     }
 }

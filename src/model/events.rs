@@ -17,7 +17,8 @@ pub(super) enum Event {
     Edited(Node, Result<()>),
     /// A small picture of a file on this computer, when it could be read as one.
     Picture(PathBuf, Option<image::RgbaImage>),
-    Found(u64, Result<Vec<(Node, Kind)>>),
+    Found(u64, engine::search::Batch),
+    SearchFinished(u64, Result<()>),
     Finished {
         index: usize,
         id: u64,
@@ -108,7 +109,13 @@ impl Model {
                     self.finished(index, id, result, interrupted);
                     finished = true;
                 }
-                Event::Found(id, result) => {
+                Event::Found(id, batch) => {
+                    if let Some(search) = self.search.as_mut().filter(|s| s.id == id) {
+                        search.rows.extend(batch.hits);
+                        search.scanned = batch.folders;
+                    }
+                }
+                Event::SearchFinished(id, result) => {
                     if let Some(search) = self.search.as_mut().filter(|s| s.id == id) {
                         search.result = Some(result)
                     }

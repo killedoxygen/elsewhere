@@ -1,6 +1,6 @@
 //! Looking below a folder for names that match, and going to what was found.
 use super::*;
-use crate::model::MAX_RESULTS;
+use gpui::uniform_list;
 use kit::object;
 
 impl Desktop {
@@ -31,82 +31,89 @@ impl Desktop {
         let pattern = search.pattern.clone();
         let root = search.root.clone();
         let below = root.location().leaf();
-        let (say, qualify) = match &search.result {
-            None => (
-                format!("Looking below {below}"),
-                format!("for {pattern}. What is found shows here."),
-            ),
-            Some(Err(error)) => (
-                format!("Couldn’t look below {below}."),
-                format!("{error:#}"),
-            ),
-            Some(Ok(found)) if found.is_empty() => (
-                format!("Nothing below {below} matches {pattern}."),
-                String::new(),
-            ),
-            Some(Ok(found)) if found.len() > MAX_RESULTS => (
-                format!("More than {MAX_RESULTS} found below {below}."),
-                "These are the first. Say more of the name to narrow it down.".to_owned(),
-            ),
-            Some(Ok(found)) => (
-                format!("{} found below {below}.", found.len()),
-                String::new(),
-            ),
+        let count = search.rows.len();
+        let scanned = search.scanned;
+        let progress = match &search.result {
+            None => format!("Looking below {below}"),
+            Some(Ok(())) => format!("Searched below {below}"),
+            Some(Err(e)) => format!("Stopped looking below {below}. {e:#}"),
         };
-        let mut body = col().gap(px(10.)).child(self.sentence(say, qualify));
-        if let Some(Ok(found)) = &search.result
-            && !found.is_empty()
-        {
-            let mut rows = col();
-            for (i, (node, kind)) in found.iter().take(MAX_RESULTS).enumerate() {
-                let parent = node.parent();
-                let name = node.name().to_owned();
-                // Where it is, said from the folder that was searched.
-                let inside = match (parent.location().label(), root.location().label()) {
-                    (at, top) if at == top => String::new(),
-                    (at, top) => at
-                        .strip_prefix(&top)
-                        .map(|rest| format!("in {}", rest.trim_start_matches(['/', '\\'])))
-                        .unwrap_or(at),
-                };
-                let here = self.app.folders.front(side).is_here();
-                let icon = explorer::view::object_for(&name, *kind, here);
-                let host = root.host().map(str::to_owned);
-                rows = rows.child(
-                    row()
-                        .gap(px(8.))
-                        .h(px(metric::ROW))
-                        .flex_none()
-                        .px(px(4.))
-                        .rounded(px(6.))
-                        .hover(move |s| s.bg(p.hover))
-                        .child(object(icon))
-                        .child(label(name.clone()).flex_shrink_0().max_w_full())
-                        .child(label(inside).flex_1().text_color(p.ink_3))
-                        .tap(("found", i), cx, move |d: &mut Self| {
-                            let front = d.app.folders.front(side);
-                            if front.host().map(str::to_owned) != host {
-                                return d
+        let summary = format!(
+            "{count} found in {scanned} {}",
+            if scanned == 1 { "folder" } else { "folders" }
+        );
+        let mut body = col().gap(px(10.)).child(self.sentence(summary, progress));
+        if count > 0 {
+            let id = search.tab;
+            let rows = uniform_list(
+                "search-results",
+                count,
+                cx.processor(move |d, range: std::ops::Range<usize>, _, cx| {
+                    let Some(results) = d.app.search.as_ref().filter(|s| s.tab == id) else {
+                        return Vec::new();
+                    };
+                    range
+                        .filter_map(|i| {
+                            let (node, entry) = results.rows.get(i)?;
+                            let kind = entry.kind;
+                            let parent = node.parent();
+                            let name = node.name().to_owned();
+                            // Where it is, said from the folder that was searched.
+                            let inside = match (parent.location().label(), root.location().label())
+                            {
+                                (at, top) if at == top => String::new(),
+                                (at, top) => at
+                                    .strip_prefix(&top)
+                                    .map(|rest| {
+                                        format!("in {}", rest.trim_start_matches(['/', '\\']))
+                                    })
+                                    .unwrap_or(at),
+                            };
+                            let here = root.host().is_none();
+                            let icon = if kind == Kind::Folder && here {
+                                Icon::LocalFolder
+                            } else {
+                                explorer::view::object_for(&name, kind)
+                            };
+
+                            Some(
+                                row()
+                                    .gap(px(8.))
+                                    .h(px(metric::ROW))
+                                    .flex_none()
+                                    .px(px(4.))
+                                    .rounded(px(6.))
+                                    .hover(move |s| s.bg(p.hover))
+                                    .child(object(icon))
+                                    .child(label(name.clone()).flex_shrink_0().max_w_full())
+                                    .child(label(inside).flex_1().text_color(p.ink_3))
+                                    .tap(("found", i), cx, move |d: &mut Self| {
+                                        let front = d.app.folders.front(side);
+                                        if front.id != id {
+                                            return d
                                     .app
                                     .notice("The folder that was searched is no longer in front.");
-                            }
-                            d.dismiss();
-                            if d.view.filter == Some(side) {
-                                d.clear_filter(side);
-                            }
-                            d.app.folders.active = side;
-                            d.apply(Action::Reveal(side, parent.location(), name.clone()));
-                        }),
-                );
-            }
-            body = body.child(
-                div()
-                    .id("search-results")
-                    .mx(px(-4.))
-                    .max_h(px((self.layout.height - 210.).min(420.)))
-                    .overflow_y_scroll()
-                    .child(rows),
-            );
+                                        }
+                                        d.dismiss();
+                                        if d.view.filter == Some(side) {
+                                            d.clear_filter(side);
+                                        }
+                                        d.app.folders.active = side;
+                                        d.apply(Action::Reveal(
+                                            side,
+                                            parent.location(),
+                                            name.clone(),
+                                        ));
+                                    }),
+                            )
+                        })
+                        .collect()
+                }),
+            )
+            .w_full()
+            .h(px((count as f32 * metric::ROW)
+                .min((self.layout.height - 210.).clamp(metric::ROW, 420.))));
+            body = body.child(rows);
         }
         body.child(
             row()

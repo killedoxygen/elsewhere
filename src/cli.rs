@@ -156,12 +156,14 @@ impl Cli {
                     &session.engine.pool,
                     pattern,
                     hidden,
-                    |node, e| {
-                        options.event(
-                            "match",
-                            &node.label(),
-                            json!({"bytes":e.size,"kind":e.kind}),
-                        );
+                    |batch| {
+                        for (node, e) in batch.hits {
+                            options.event(
+                                "match",
+                                &node.label(),
+                                json!({"bytes":e.size,"kind":e.kind}),
+                            );
+                        }
                         true
                     },
                     || false,
