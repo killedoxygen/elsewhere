@@ -82,6 +82,8 @@ pub struct Look {
     pub width: f32,
     /// Selection is drawn in the accent here, and neutral in a folder that is not in use.
     pub active: bool,
+    /// The one visible row holding keyboard focus, independent of multi-selection.
+    pub focused_row: Option<usize>,
     /// Folders are drawn as this computer's, in paper, rather than as elsewhere's.
     pub local: bool,
     /// The listing is out of date and cannot be acted on: it is drawn fainter.
@@ -105,6 +107,7 @@ impl Look {
             palette,
             width,
             active: true,
+            focused_row: None,
             local: true,
             stale: false,
             details: Details::default(),

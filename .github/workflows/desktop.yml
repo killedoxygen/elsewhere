@@ -55,7 +55,8 @@ jobs:
           sudo apt-get install -y openssh-server openssh-sftp-server xvfb xauth xdotool \
             libgl1-mesa-dri libegl1 mesa-vulkan-drivers libvulkan1 libfontconfig1 \
             libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libxcursor1 libxi6 libxrandr2 \
-            desktop-file-utils rpm patchelf python3-pil
+            desktop-file-utils rpm patchelf python3-pil \
+            dbus at-spi2-core gir1.2-atspi-2.0 python3-gi libglib2.0-bin
           sudo mkdir -p /run/sshd
       - run: cargo +stable fmt --all --check
       - run: cargo +stable clippy --locked --target ${{ matrix.target }} --all-targets -- -D warnings
@@ -76,6 +77,7 @@ jobs:
           ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" tests/desktop-smoke.sh
           ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" tests/workspace-smoke.sh
           ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" /usr/bin/env PATH="/usr/bin:$PATH" tests/layout-smoke.sh
+          ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" tests/accessibility-smoke.sh
           ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" tests/builtin-smoke.sh
       - name: Build and package
         if: github.event_name != 'pull_request'

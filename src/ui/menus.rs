@@ -368,6 +368,21 @@ impl Desktop {
                 m.list
                     .id("menu-items")
                     .role(Role::Menu)
+                    .aria_label(match menu {
+                        Menu::Workspace(_) => "Workspace",
+                        Menu::Review(_) => "Review transfer",
+                        Menu::Transfers => "Transfers",
+                        Menu::Protocols => "Protocol",
+                        Menu::Tab(_) => "Tab",
+                        Menu::Tabs(_) => "Other tabs",
+                        Menu::Folder(_) => "Folder",
+                        Menu::File(..) => "Selection",
+                        Menu::Pair => "Both folders",
+                        Menu::RemovePair(_) => "Remove folder pair",
+                        Menu::Beside(..) => "Nearby folders",
+                        Menu::Past(_) => "History",
+                        Menu::Order(_) => "Sort by",
+                    })
                     .track_scroll(&self.navigation.scroll)
                     .max_h(px((self.layout.height - edge - 10.).max(80.)))
                     .overflow_y_scroll(),

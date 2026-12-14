@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Inspect AccessKit through the Linux accessibility bus used by assistive apps.
+set -euo pipefail
+
+if [[ ${1:-} != --private-session ]]; then
+    unset AT_SPI_BUS_ADDRESS NO_AT_BRIDGE SESSION_MANAGER
+    export GSETTINGS_BACKEND=memory LC_ALL=C.UTF-8
+    exec xvfb-run -a -s '-screen 0 1440x960x24' dbus-run-session -- bash "$0" --private-session
+fi
+
+source "$(dirname "$0")/workspace-fixture.sh"
+export XDG_RUNTIME_DIR="$root/run" XDG_DATA_HOME="$root/data"
+mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME"
+gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+    --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>'
+start_workspace "$local_dir" 'studio:~/sites/Atlas'
+click 270 116
+
+focus() {
+    timeout 10s /usr/bin/python3 - "$@" <<'PY'
+import sys
+import time
+
+import gi
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi
+
+Atspi.init()
+role, name, *states = sys.argv[1:]
+
+
+def descendants(parent):
+    for i in range(parent.get_child_count()):
+        child = parent.get_child_at_index(i)
+        if child:
+            yield child
+            yield from descendants(child)
+
+
+desktop = Atspi.get_desktop(0)
+for _ in range(20):
+    app = next((a for a in (desktop.get_child_at_index(i) for i in range(desktop.get_child_count()))
+                if a and a.get_name() == "elsewhere"), None)
+    if app:
+        for node in descendants(app):
+            if node.get_role_name() == role and node.get_name() == name:
+                actual = node.get_state_set()
+                if all(actual.contains(getattr(Atspi.StateType, s)) for s in ["FOCUSED", *states]):
+                    print("Focused", role, name)
+                    sys.exit(0)
+    time.sleep(.1)
+raise AssertionError(f"Missing focused {role} {name} with states {states}")
+PY
+}
+
+for mode in 1 2 3 4; do
+    key "ctrl+$mode"
+    focus "list item" "Home.txt" SELECTED
+done
+key ctrl+1
+key shift+F10
+key Home
+focus "menu item" "Upload to studio"
+key End
+focus "menu item" "Move to Trash"
+key Escape
+focus "list item" "Home.txt" SELECTED
+key ctrl+i
+key Home
+focus "check box" "Owner Read" CHECKED
+key Right Right
+focus "check box" "Owner Run"
+key space
+focus "check box" "Owner Run" CHECKED
+key Escape
+test "$(stat -c %a "$local_dir/Home.txt")" = 644

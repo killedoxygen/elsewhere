@@ -248,7 +248,10 @@ pub(super) fn react<H: Host>(
                 .id(("row", row))
                 .role(Role::ListBoxOption)
                 .aria_label(entry.name.clone())
-                .aria_selected(selected),
+                .aria_selected(selected)
+                .when(look.focused_row == Some(row), |r| {
+                    r.aria_active_descendant()
+                }),
             key,
             row,
             selected,

@@ -526,6 +526,11 @@ impl Render for Desktop {
         self.update_motion(w, cx);
         let p = self.palette;
         let mut root = base(p)
+            // Active menu items and grid cells need a focused ancestor
+            // in the accessibility tree as well as in GPUI's key dispatch.
+            .id("desktop")
+            .role(Role::Group)
+            .aria_label("Elsewhere")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
