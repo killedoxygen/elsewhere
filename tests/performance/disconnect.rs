@@ -69,6 +69,13 @@ fn interrupted_copies() -> Result<()> {
     let asking = app.folders.front(Side::Right).id;
     app.connect(asking, "fixture".into());
     wait(&mut app, |a| !a.pool.is_empty())?;
+    let second = app.folders.open(Side::Right, crate::model::Place::Asking);
+    app.connect(second, "fixture".into());
+    wait(&mut app, |a| {
+        a.folders.on_host("fixture").count() == 2
+            && a.folders.on_host("fixture").all(|tab| !tab.folder.loading)
+    })?;
+    ensure!(app.pool.len() == 1);
     let mut data = vec![0; 64 * 1024 * 1024 + 57];
     fastrand::Rng::with_seed(81).fill(&mut data);
     let src = root.join("payload");
@@ -95,6 +102,10 @@ fn interrupted_copies() -> Result<()> {
             a.jobs.last().unwrap().progress.bytes.load(Relaxed) >= 5 * 1024 * 1024
         })?;
         ensure!(!path.exists(), "partial was already visible");
+        if !upload {
+            app.close_tab(second);
+            ensure!(app.folders.front(Side::Right).id == asking && app.pool.len() == 1);
+        }
         if upload {
             ensure!(
                 app.jobs.last().unwrap().progress.striped.load(Relaxed),
@@ -131,6 +142,10 @@ fn interrupted_copies() -> Result<()> {
                 !job.progress.striped.load(Relaxed),
                 "Expected fallback to the primary session"
             );
+        }
+        if upload && !helper_only {
+            ensure!(app.folders.on_host("fixture").count() == 2);
+            ensure!(app.folders.on_host("fixture").all(|t| t.node().is_some()));
         }
         let reused = job.progress.reused.load(Relaxed);
         ensure!(reused > 0 && reused < data.len() as u64);
@@ -181,5 +196,7 @@ fn interrupted_copies() -> Result<()> {
     ensure!(matches!(app.jobs[index].status, Status::Done));
     ensure!(fs::read(server)? == data && !partial.exists());
     println!("changed source preserved original until explicit restart");
+    app.close_tab(asking);
+    ensure!(app.pool.is_empty(), "last closed tab kept a session alive");
     Ok(())
 }

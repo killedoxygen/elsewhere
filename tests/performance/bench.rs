@@ -28,7 +28,7 @@ fn time(name: &str, count: u32, mut run: impl FnMut()) {
 fn pane() {
     let path = Location::Remote("/".into());
     let mut pane = Folder::new(path.clone());
-    let entries = (0..25_000)
+    let entries: Vec<_> = (0..25_000)
         .map(|i| Entry {
             name: format!("Photo-{i:05}.jpg"),
             kind: Kind::File,
@@ -39,6 +39,9 @@ fn pane() {
             permissions: None,
         })
         .collect();
+    time("Order parent column, 25k", 4, || {
+        black_box(pane.ordered(black_box(&entries)));
+    });
     pane.loaded(Nav::Go, path, entries);
     time("Select 25k and total bytes", 40, || {
         let p = black_box(&mut pane);
