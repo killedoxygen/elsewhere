@@ -335,6 +335,7 @@ impl Desktop {
             Some(
                 Dialog::SiteAddress(_)
                 | Dialog::SiteName(..)
+                | Dialog::FileLimit
                 | Dialog::Bandwidth
                 | Dialog::Find(_)
                 | Dialog::Editor
@@ -394,6 +395,7 @@ impl Desktop {
                     Some(Dialog::Editor) => "System default",
                     Some(Dialog::SiteAddress(_)) => "Server address",
                     Some(Dialog::SiteName(..)) => "Site name",
+                    Some(Dialog::FileLimit) => "Files at once",
                     Some(Dialog::Bandwidth) => "KiB/s",
                     Some(Dialog::Find(_)) => "*.txt",
                     Some(Dialog::Rename(_)) => "Part of each name",

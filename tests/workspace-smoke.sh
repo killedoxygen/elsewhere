@@ -235,3 +235,29 @@ pid=
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 "$app" sites --json | grep -q '"production":true'
 echo "Recursive search, batch edits, saved sites and production labels verified"
+
+# Confirm a folder completion, then navigate to another host from the same field.
+echo portable > "$local_dir/assets/portable.txt"
+click 270 116
+key ctrl+l
+xdotool type 'ass'
+key Tab
+key Return
+sleep 0.4
+click 270 116
+key ctrl+Return
+expect_file "$remote/portable.txt" "$local_dir/assets/portable.txt"
+key ctrl+l
+xdotool type 'archive:~/'
+key Return
+sleep 0.6
+click 800 88
+key ctrl+Return
+expect_file "$root/archive/assets/nested.txt" "$local_dir/assets/nested.txt"
+key ctrl+comma
+click 540 438
+key ctrl+a
+xdotool type '3'
+key Return
+grep -q '"max_files":3' "$XDG_CONFIG_HOME/elsewhere/ui.json"
+echo "Folder completion, host navigation and saved file limits verified"
