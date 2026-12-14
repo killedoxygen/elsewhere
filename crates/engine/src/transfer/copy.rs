@@ -184,7 +184,8 @@ impl Transfer {
                 progress.publishing.store(true, Relaxed);
             }
             publishing = true;
-            temp.publish(&self.to, pool, &target).await?;
+            temp.publish(&self.to, pool, &target, progress.checkpoints.load(Relaxed))
+                .await?;
             if let Some(hash) = verified {
                 progress.record_verified(hash);
                 progress.published(self, &source, pool).await?;

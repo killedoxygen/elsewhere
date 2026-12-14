@@ -330,15 +330,7 @@ pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<(
                     );
                     let to = free(path(name)).await?;
                     return match remote.storage() {
-                        Some(provider) => {
-                            provider
-                                .rename(
-                                    &from,
-                                    &to,
-                                    &crate::transfer::publication::Revision::Missing,
-                                )
-                                .await
-                        }
+                        Some(provider) => provider.rename(&from, &to).await,
                         None => Ok(remote.sftp()?.rename(from, to).await?),
                     };
                 }
@@ -348,15 +340,7 @@ pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<(
             if let Some(provider) = remote.storage() {
                 return match op {
                     Edit::NewFolder(name) => provider.mkdir(&path(&name)).await,
-                    Edit::Rename(old, new) => {
-                        provider
-                            .rename(
-                                &path(&old),
-                                &path(&new),
-                                &crate::transfer::publication::Revision::Missing,
-                            )
-                            .await
-                    }
+                    Edit::Rename(old, new) => provider.rename(&path(&old), &path(&new)).await,
                     Edit::NewFile(name) => provider.create(&free(path(&name)).await?).await,
                     _ => unreachable!("handled above"),
                 };

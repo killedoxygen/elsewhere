@@ -91,9 +91,14 @@ class DavFaults:
     def __call__(self, env, start):
         method = env["REQUEST_METHOD"]
         self.methods.append(method)
+        if method == "DELETE" and self.fault:
+            assert env["HTTP_IF_MATCH"], "cleanup must be conditional"
+            if self.fault == "reused":
+                # A different writer now owns the staging name.
+                next(self.folder.glob(".elsewhere-*.part")).write_bytes(b"another writer")
         if method == "LOCK":
             assert env["HTTP_IF_MATCH"] and env["HTTP_DEPTH"] == "0"
-            if self.fault == "locked":
+            if self.fault in ("locked", "reused"):
                 start("423 Locked", [("Content-Length", "0")])
                 return [b""]
             if self.fault == "edit":
@@ -214,6 +219,12 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup:
     faults.fault = "no-space"
     cli(*replace, refusal="out of space")
     assert faults.methods[-2:].count("UNLOCK") and review.read_bytes() == b"edited"
+    assert not list(review.parent.glob(".elsewhere-*.part")), "rejected temporary uploads left behind"
+    faults.fault = "reused"
+    cli(*replace, refusal="locked")
+    foreign = next(review.parent.glob(".elsewhere-*.part"))
+    assert foreign.read_bytes() == b"another writer"
+    foreign.unlink()
     faults.fault = "lost"
     cli(*replace, "--resume", refusal="502")
     assert review.read_bytes() == file.read_bytes()

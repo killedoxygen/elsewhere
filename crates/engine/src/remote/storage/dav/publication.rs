@@ -57,47 +57,97 @@ impl Dav {
         Ok(value.to_owned())
     }
 
-    pub async fn rename(&self, from: &str, to: &str, target: &Revision) -> Result<()> {
+    pub async fn rename(
+        &self,
+        from: &str,
+        to: &str,
+        target: &Revision,
+        recoverable: bool,
+    ) -> Result<()> {
         let request = self
             .request("MOVE", from)?
             .header("Destination", self.url(to).as_str());
-        match target {
-            Revision::Missing => send(request.header("Overwrite", "F")).await,
+        // Only delete a disposable partial on a definite refusal, and only
+        // while it still has the revision we actually tried to publish.
+        let mut disposable = None;
+        let outcome = match target {
+            Revision::Missing => send(request.header("Overwrite", "F")).await?,
             Revision::Entity(tag) => {
-                let token = self.lock(to, tag).await?;
-                let result = async {
-                    ensure!(&self.revision(to).await? == tag, "{CHANGED}");
-                    let condition = format!("<{}> ({token} [{tag}])", self.url(to));
-                    send(request.header("Overwrite", "T").header("If", condition)).await
-                }
-                .await;
-                // MOVE can remove the destination lock. An UNLOCK failure
-                // must never turn a known successful MOVE into a second write.
-                let _ = self
-                    .request("UNLOCK", to)?
-                    .header("Lock-Token", token)
-                    .timeout(Duration::from_secs(5))
-                    .send()
-                    .await;
-                result
+                let staged = self.revision(from).await?;
+                let source = format!("<{}> ([{staged}])", self.url(from));
+                disposable = (!recoverable).then_some(staged);
+                self.replace(request, &source, to, tag).await?
             }
             _ => bail!("Cannot replace a WebDAV file without a revision"),
+        };
+        match outcome {
+            Outcome::Published => Ok(()),
+            Outcome::Refused(reason) => {
+                if let Some(tag) = disposable {
+                    let _ = self
+                        .request("DELETE", from)?
+                        .header("If-Match", tag)
+                        .timeout(Duration::from_secs(5))
+                        .send()
+                        .await;
+                }
+                Err(reason)
+            }
         }
+    }
+
+    async fn replace(
+        &self,
+        request: RequestBuilder,
+        source: &str,
+        to: &str,
+        tag: &str,
+    ) -> Result<Outcome> {
+        let token = match self.lock(to, tag).await {
+            Ok(token) => token,
+            Err(error) => return Ok(Outcome::Refused(error)),
+        };
+        let result = match self.revision(to).await {
+            Ok(current) if current == tag => {
+                let condition = format!("{source} <{}> ({token} [{tag}])", self.url(to));
+                send(request.header("Overwrite", "T").header("If", condition)).await
+            }
+            Ok(_) => Ok(Outcome::Refused(anyhow::anyhow!(CHANGED))),
+            Err(error) => Ok(Outcome::Refused(error)),
+        };
+        // MOVE can remove the destination lock. An UNLOCK failure
+        // must never turn a known successful MOVE into a second write.
+        let _ = self
+            .request("UNLOCK", to)?
+            .header("Lock-Token", token)
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await;
+        result
     }
 }
 
-async fn send(request: RequestBuilder) -> Result<()> {
+// A network failure or proxy error leaves the outcome unknown. In that case
+// the temporary name may already belong to another writer.
+enum Outcome {
+    Published,
+    Refused(anyhow::Error),
+}
+
+async fn send(request: RequestBuilder) -> Result<Outcome> {
     let response = request
         .send()
         .await
         .context("WebDAV did not confirm the move. Resume to check the destination.")?;
-    match response.status() {
-        StatusCode::CREATED | StatusCode::NO_CONTENT => Ok(()),
-        StatusCode::LOCKED => bail!("The destination is locked. Retry when it is available."),
-        StatusCode::PRECONDITION_FAILED => bail!(CHANGED),
-        StatusCode::INSUFFICIENT_STORAGE => {
-            bail!("The server is out of space. Free up space and retry.")
-        }
+    Ok(match response.status() {
+        StatusCode::CREATED | StatusCode::NO_CONTENT => Outcome::Published,
+        StatusCode::LOCKED => Outcome::Refused(anyhow::anyhow!(
+            "The destination is locked. Retry when it is available."
+        )),
+        StatusCode::PRECONDITION_FAILED => Outcome::Refused(anyhow::anyhow!(CHANGED)),
+        StatusCode::INSUFFICIENT_STORAGE => Outcome::Refused(anyhow::anyhow!(
+            "The server is out of space. Free up space and retry."
+        )),
         status => bail!("WebDAV move failed ({status})"),
-    }
+    })
 }

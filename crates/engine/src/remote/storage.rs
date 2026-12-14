@@ -217,7 +217,18 @@ impl Storage {
         }
     }
 
-    pub(crate) async fn rename(&self, from: &str, to: &str, target: &Revision) -> Result<()> {
+    /// A user rename must preserve the source on failure and never overwrite.
+    pub(crate) async fn rename(&self, from: &str, to: &str) -> Result<()> {
+        self.publish(from, to, &Revision::Missing, true).await
+    }
+
+    pub(crate) async fn publish(
+        &self,
+        from: &str,
+        to: &str,
+        target: &Revision,
+        recoverable: bool,
+    ) -> Result<()> {
         let replace = !matches!(target, Revision::Missing);
         let from = canonical(from)?;
         let to = canonical(to)?;
@@ -230,7 +241,7 @@ impl Storage {
         }
         match &self.provider {
             Provider::Ftp(f) => f.rename(&from, &to, replace).await,
-            Provider::Dav(d) => d.rename(&from, &to, target).await,
+            Provider::Dav(d) => d.rename(&from, &to, target, recoverable).await,
             Provider::S3(s) => s.rename(&from, &to, target).await,
         }
     }

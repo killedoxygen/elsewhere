@@ -58,7 +58,13 @@ impl Revision {
 
 impl Node {
     /// Only a reviewed replacement may overwrite an existing file.
-    pub(super) async fn publish(&self, to: &Self, pool: &Pool, target: &Revision) -> Result<()> {
+    pub(super) async fn publish(
+        &self,
+        to: &Self,
+        pool: &Pool,
+        target: &Revision,
+        recoverable: bool,
+    ) -> Result<()> {
         let replace = !matches!(target, Revision::Missing);
         match (self, to) {
             (Self::Local(temp), Self::Local(dest)) => {
@@ -72,7 +78,7 @@ impl Node {
             }
             (Self::Remote(_, temp), Self::Remote(_, dest)) => {
                 if let Some(provider) = self.storage(pool) {
-                    return provider.rename(temp, dest, target).await;
+                    return provider.publish(temp, dest, target, recoverable).await;
                 }
                 let fs = self.fs(pool)?;
                 if replace {
