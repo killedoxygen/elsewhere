@@ -6,6 +6,58 @@ impl Desktop {
     pub(in crate::ui) fn settings<'a, 'b>(&self, cx: &'a Context<'b, Self>) -> MenuList<'a, 'b> {
         let p = self.palette;
         let mut m = MenuList::new(cx, p, &self.navigation);
+        let updates = matches!(self.view.dialog, Some(Dialog::Updates));
+        if updates {
+            self.update_settings(&mut m);
+        } else {
+            self.preferences(&mut m);
+        }
+        let title = if updates {
+            "Software updates"
+        } else {
+            "Settings"
+        };
+        let mut header = row()
+            .flex_none()
+            .h(px(24.))
+            .px(px(4.))
+            .child(label(title).font_weight(STRONG).text_size(px(14.)).flex_1());
+        if updates {
+            header = header.child(detail(env!("CARGO_PKG_VERSION"), p.ink_2));
+        }
+        // Keep version and navigation visible even when the options scroll.
+        // Register the footer last so End and type-to-select can reach it.
+        let chrome = 36. + 2. * 16. + 24. + 13. + metric::ROW;
+        m.list = col()
+            .child(header)
+            .child(
+                m.list
+                    .p(px(metric::INSET))
+                    .id("settings-scroll")
+                    .track_scroll(&self.navigation.scroll)
+                    .overflow_y_scroll()
+                    .max_h(px((self.layout.height - chrome).max(60.)))
+                    .mx(px(-9.)),
+            )
+            .child(
+                div()
+                    .h(px(1.))
+                    .bg(Rgba { a: 0.095, ..p.ink })
+                    .my(px(6.))
+                    .flex_none(),
+            );
+        if updates {
+            m.run(Icon::Back, "Back to Settings", "Esc", |d| {
+                d.ask(Dialog::Settings, "")
+            });
+        } else {
+            self.updates_link(&mut m);
+        }
+        m
+    }
+
+    fn preferences(&self, m: &mut MenuList) {
+        let p = self.palette;
         let app = &self.app;
         let prefs = &app.preferences;
         m.heading("Looks");
@@ -148,6 +200,5 @@ impl Desktop {
         }
         m.gap();
         m.ask(Icon::Search, "Keys…", "?", Dialog::Keys, String::new());
-        m
     }
 }

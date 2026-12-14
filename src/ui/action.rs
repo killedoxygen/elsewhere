@@ -109,7 +109,9 @@ pub enum Action {
     /// Show a folder in the system file manager.
     ShowInSystem(PathBuf),
     /// Stop pending work and close the window after writers have settled.
-    Quit,
+    Quit {
+        restart: bool,
+    },
 }
 
 /// Make an element answer a click with an action.
@@ -409,7 +411,8 @@ impl Desktop {
                 app.reload_devices();
             }
             Action::ShowInSystem(path) => app.open_local(path),
-            Action::Quit => {
+            Action::Quit { restart } => {
+                app.updates.restart = restart;
                 app.quitting = true;
                 app.batch(Batch::Close);
             }

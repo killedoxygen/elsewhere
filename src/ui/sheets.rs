@@ -7,6 +7,7 @@ mod review;
 mod settings;
 mod sites;
 mod transfer;
+mod updates;
 
 pub(super) use info::Info;
 
@@ -63,27 +64,7 @@ impl Desktop {
                     ))
                     .child(form.view(p, cx)),
             ),
-            Dialog::Settings => (
-                318.,
-                col()
-                    .child(
-                        label("Settings")
-                            .font_weight(STRONG)
-                            .text_size(px(14.))
-                            .px(px(4.))
-                            .pb(px(4.)),
-                    )
-                    .child(
-                        self.settings(cx)
-                            .list
-                            .p(px(metric::INSET))
-                            .id("settings-scroll")
-                            .track_scroll(&self.navigation.scroll)
-                            .overflow_y_scroll()
-                            .max_h(px((self.layout.height - 98.).max(60.)))
-                            .mx(px(-9.)),
-                    ),
-            ),
+            Dialog::Settings | Dialog::Updates => (318., self.settings(cx).list),
             Dialog::Keys => (872., self.keys_sheet()),
             Dialog::Transfer(id) => (448., self.transfer_details(id, cx)),
             Dialog::Preview(side, node) => (760., self.preview(side, node, cx)),
@@ -156,7 +137,7 @@ impl Desktop {
         let mut body = col().gap(px(12.));
         let confirm = matches!(
             dialog,
-            Dialog::Quit | Dialog::Delete(..) | Dialog::ForgetSite(_) | Dialog::Leave(_)
+            Dialog::Quit { .. } | Dialog::Delete(..) | Dialog::ForgetSite(_) | Dialog::Leave(_)
         );
         let mut danger = false;
         let mut after = None;
@@ -292,7 +273,7 @@ impl Desktop {
                 ));
                 "Close".into()
             }
-            Dialog::Quit => {
+            Dialog::Quit { restart } => {
                 let qualify = match (app.busy(), app.edits.is_empty()) {
                     (true, _) if app.book.private => {
                         "Nothing is remembered between runs, so what is crossing will be stopped."
@@ -303,8 +284,13 @@ impl Desktop {
                     }
                     _ => "",
                 };
-                body = body.child(self.sentence("Close Elsewhere?", qualify));
-                "Close".into()
+                let (title, verb) = if *restart {
+                    ("Update and restart Elsewhere?", "Update and restart")
+                } else {
+                    ("Close Elsewhere?", "Close")
+                };
+                body = body.child(self.sentence(title, qualify));
+                verb.into()
             }
             Dialog::Editor => {
                 body = body.child(self.sentence(
@@ -421,7 +407,7 @@ impl Desktop {
                 self.close_fields();
                 return self.app.disconnect(&host);
             }
-            Dialog::Quit => Action::Quit,
+            Dialog::Quit { restart } => Action::Quit { restart },
             Dialog::Review { source, both } => Action::Sync(if both {
                 Scope::Both
             } else {
@@ -510,7 +496,7 @@ impl Desktop {
             // Nothing that removes or closes goes ahead on a key held down from before.
             (
                 "enter",
-                Dialog::Delete(..) | Dialog::ForgetSite(_) | Dialog::Quit | Dialog::Leave(_),
+                Dialog::Delete(..) | Dialog::ForgetSite(_) | Dialog::Quit { .. } | Dialog::Leave(_),
             ) if held => {}
             ("enter", _) if !held => self.submit(),
             _ => return false,

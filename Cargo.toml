@@ -6,6 +6,10 @@ rust-version = "1.100"
 description = "Native two-pane file manager with built-in SFTP"
 publish = false
 
+[features]
+# Only distribution builds should replace the running application.
+self-update = []
+
 [dependencies]
 engine = { workspace = true }
 explorer = { workspace = true, features = ["view"] }
@@ -22,6 +26,7 @@ futures-util = { workspace = true }
 glob = { workspace = true }
 gpui = { workspace = true }
 gpui_platform = { workspace = true }
+hex = "0.4"
 image = { workspace = true }
 keyring = { workspace = true }
 notify = { workspace = true }
@@ -39,6 +44,8 @@ russh = { workspace = true }
 russh-sftp = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+same-file = "1"
+semver = "1"
 sha2 = { workspace = true }
 shlex = { workspace = true }
 tempfile = { workspace = true }
@@ -50,9 +57,14 @@ zeroize = { workspace = true }
 
 [dev-dependencies]
 engine = { workspace = true, features = ["fixtures"] }
+http = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+self-replace = "1.5"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [build-dependencies]
 embed-resource = "3"

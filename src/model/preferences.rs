@@ -24,6 +24,8 @@ pub struct Preferences {
     pub welcomed: bool,
     pub reopen_tabs: bool,
     pub reduce_motion: bool,
+    /// Check for desktop updates in the background and install on close.
+    pub auto_update: bool,
     /// Only newly observed saves of remote working copies may opt into upload.
     pub auto_upload_edits: bool,
     pub verify_copies: bool,
@@ -52,6 +54,7 @@ impl Default for Preferences {
             welcomed: false,
             reopen_tabs: false,
             reduce_motion: false,
+            auto_update: true,
             auto_upload_edits: false,
             verify_copies: false,
             preserve_modified: false,

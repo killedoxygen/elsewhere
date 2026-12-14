@@ -96,8 +96,9 @@ jobs:
         if: github.event_name != 'pull_request'
         shell: bash
         run: |
-          cargo +stable build --release --locked --target "$TARGET"
+          cargo +stable build --release --locked --features self-update --target "$TARGET"
           bash packaging/package.sh "$TARGET"
+          cargo +stable test --locked --target "$TARGET" model::updates::install::replace_packaged_app -- --ignored --exact
       - name: Verify the packaged Mac app
         if: runner.os == 'macOS' && github.event_name != 'pull_request'
         run: |

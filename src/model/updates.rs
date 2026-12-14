@@ -1,0 +1,178 @@
+//! One update at a time. Workers may only prepare a replacement. The window
+//! authorizes installation once the normal close checks have passed.
+mod install;
+mod release;
+
+use super::{Event, Model};
+use anyhow::{Context, Result};
+use install::{Installation, Prepared};
+use release::Package;
+pub use release::RELEASES;
+use semver::Version;
+use std::{path::PathBuf, time::Duration};
+use tokio::task::{self, JoinHandle};
+
+pub use install::restart;
+
+#[derive(Default)]
+pub enum Update {
+    #[default]
+    Idle,
+    Checking,
+    Current,
+    Available(Package),
+    Downloading(Version),
+    Ready(Version, Prepared),
+    Failed(String),
+}
+
+impl Update {
+    // Redirects to release storage may include signed URLs. Keep those out of
+    // the UI, including when a download times out partway through.
+    fn failed(action: &str, error: anyhow::Error) -> Self {
+        let detail = match error.downcast_ref::<reqwest::Error>() {
+            Some(e) if e.is_timeout() => "The request timed out.".into(),
+            Some(e) => match e.status() {
+                Some(status) => format!("GitHub returned {status}."),
+                None => "Check your internet connection and try again.".into(),
+            },
+            None => error.to_string(),
+        };
+        Self::Failed(format!("Couldn’t {action}. {detail}"))
+    }
+}
+
+pub struct Updates {
+    pub state: Update,
+    target: Option<Installation>,
+    task: Option<JoinHandle<()>>,
+    pub restart: bool,
+}
+
+impl Updates {
+    pub(super) fn new() -> Self {
+        Self {
+            state: Update::Idle,
+            target: Installation::detect(),
+            task: None,
+            restart: false,
+        }
+    }
+
+    pub fn supported(&self) -> bool {
+        self.target.is_some()
+    }
+
+    pub fn ready(&self) -> bool {
+        matches!(self.state, Update::Ready(..))
+    }
+
+    fn cancel(&mut self) {
+        if let Some(task) = self.task.take() {
+            task.abort();
+            self.state = Update::Idle;
+        }
+    }
+
+    pub fn install_on_close(&mut self, automatic: bool) -> Result<Option<PathBuf>> {
+        if !self.restart && (!automatic || !self.ready()) {
+            return Ok(None);
+        }
+        let Update::Ready(_, prepared) = std::mem::take(&mut self.state) else {
+            anyhow::bail!("The update is no longer ready");
+        };
+        let target = self
+            .target
+            .as_ref()
+            .context("Update this installation manually")?;
+        let exe = target.install(prepared)?;
+        Ok(std::mem::take(&mut self.restart).then_some(exe))
+    }
+}
+
+impl Model {
+    pub(super) fn start_updates(&mut self) {
+        if !self.updates.supported() {
+            return;
+        }
+        self.auto_check();
+        let send = self.send.clone();
+        self.runtime.spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(6 * 60 * 60)).await;
+                send.send(Event::CheckUpdates);
+            }
+        });
+    }
+
+    pub(super) fn auto_check(&mut self) {
+        if self.preferences.auto_update && self.updates.supported() {
+            self.check_updates();
+        }
+    }
+
+    pub fn toggle_updates(&mut self) {
+        self.preferences.auto_update = !self.preferences.auto_update;
+        self.preferences.save();
+        if self.preferences.auto_update {
+            self.auto_check();
+        } else {
+            self.updates.cancel();
+        }
+    }
+
+    pub fn check_updates(&mut self) {
+        if self.quitting || self.updates.task.is_some() || self.updates.ready() {
+            return;
+        }
+        self.updates.state = Update::Checking;
+        let send = self.send.clone();
+        self.updates.task = Some(self.runtime.spawn(async move {
+            let state = match release::check().await {
+                Ok(Some(package)) => Update::Available(package),
+                Ok(None) => Update::Current,
+                Err(err) => Update::failed("check for updates", err),
+            };
+            send.send(Event::Update(task::id(), state));
+        }));
+    }
+
+    pub fn download_update(&mut self) {
+        let (Some(target), Update::Available(package)) =
+            (&self.updates.target, &self.updates.state)
+        else {
+            return;
+        };
+        if self.quitting {
+            return;
+        }
+        let package = package.clone();
+        self.updates.state = Update::Downloading(package.version.clone());
+        let stage = target.stage();
+        let send = self.send.clone();
+        self.updates.task = Some(self.runtime.spawn(async move {
+            let prepare = async {
+                let stage = stage?;
+                package.download(&stage.path().join("download")).await?;
+                task::spawn_blocking(move || Prepared::new(stage, package.digest)).await?
+            };
+            let state = match prepare.await {
+                Ok(payload) => Update::Ready(package.version, payload),
+                Err(err) => Update::failed("prepare the update", err),
+            };
+            send.send(Event::Update(task::id(), state));
+        }));
+    }
+
+    pub(super) fn update_result(&mut self, id: task::Id, state: Update) {
+        // A cancelled worker may already have put its result in the queue.
+        if self.updates.task.as_ref().map(JoinHandle::id) != Some(id) {
+            return;
+        }
+        self.updates.task = None;
+        self.updates.state = state;
+        if matches!(self.updates.state, Update::Available(_)) && self.preferences.auto_update {
+            self.download_update();
+        }
+    }
+}

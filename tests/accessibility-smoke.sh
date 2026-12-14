@@ -64,6 +64,21 @@ accessible "button" "Up one folder"
 accessible "button" "View, List"
 accessible "button" "More actions"
 accessible "button" "New tab"
+# Updates stays in the Settings footer at the minimum window width.
+# Open and return without contacting the release feed.
+xdotool windowsize "$win" 390 435
+key ctrl+comma
+key End
+focus "menu item" "Updates"
+key Return
+key Home
+focus "menu item" "Check for updates"
+key Escape
+key End
+focus "menu item" "Updates"
+key Escape
+xdotool windowsize "$win" 1240 768
+sleep .4
 for mode in 1 2 3 4; do
     key "ctrl+$mode"
     focus "list item" "Home.txt" SELECTED

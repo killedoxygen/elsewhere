@@ -6,6 +6,8 @@ type Compared = Result<Box<(engine::compare::Plan, Table)>>;
 type Listed = Result<(Location, Option<Box<Listing>>)>;
 
 pub(super) enum Event {
+    CheckUpdates,
+    Update(tokio::task::Id, updates::Update),
     Hosts(u64, Vec<hosts::Host>),
     Tailnet(Devices),
     SignIn(u64, engine::remote::native::Challenge),
@@ -60,6 +62,8 @@ impl Model {
         let mut finished = false;
         while let Ok(event) = self.events.try_recv() {
             match event {
+                Event::CheckUpdates => self.auto_check(),
+                Event::Update(id, state) => self.update_result(id, state),
                 Event::SignIn(id, challenge) => {
                     if self.attempts.values().any(|attempt| attempt.id == id)
                         && !challenge.respond.is_closed()

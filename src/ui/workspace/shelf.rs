@@ -69,11 +69,11 @@ impl Desktop {
                 .into_row()
                 .tap("all-transfers", cx, |d: &mut Self| d.view.transfers = true),
         )
-        .child(entry(Icon::Sliders, "Settings", false, p).into_row().tap(
-            "settings",
-            cx,
-            |d: &mut Self| d.ask(Dialog::Settings, ""),
-        ))
+        .child(
+            self.settings_entry(entry(Icon::Sliders, "Settings", false, p))
+                .into_row()
+                .tap("settings", cx, |d: &mut Self| d.ask(Dialog::Settings, "")),
+        )
     }
 
     /// Go somewhere on this computer from the shelf: in the tab already showing it, or in

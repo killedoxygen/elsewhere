@@ -9,7 +9,7 @@ A native file manager for folders here and elsewhere, with built-in SFTP, FTP, e
 
 ## Open a workspace
 
-Download a [desktop build](https://github.com/killedoxygen/elsewhere/actions/workflows/desktop.yml) or run `cargo run --release --locked` with Rust 1.100 or newer. Direct connections work without installing OpenSSH.
+Download a [desktop release](https://github.com/killedoxygen/elsewhere/releases) or run `cargo run --release --locked` with Rust 1.100 or newer. Direct connections work without installing OpenSSH.
 
 The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, install `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig1 libvulkan1` and your graphics driver. For a software renderer, install `mesa-vulkan-drivers`.
 
@@ -33,6 +33,16 @@ To start with the current local folder and a specific remote folder, run `elsewh
 | S3-compatible | `s3+https://ACCESS_KEY_ID@studio:9000/bucket/work` | Custom path-style endpoint |
 
 Use **Settings → Sites** to add an address or bring sites from FileZilla XML and Cyberduck XML bookmarks. Imports use the account, host, port and name. Passwords and unsupported protocols are skipped. Ticking **Live** marks a production account on its tab and on delete confirmations. A host's tab menu can also keep it as a site.
+
+## Update Elsewhere
+
+The Windows ZIP, macOS app and Linux AppImage check GitHub Releases at startup and every six hours. Elsewhere downloads a newer build in the background and verifies its size and SHA-256 against the GitHub release metadata. Stable builds stay on stable releases. Prerelease builds also see newer prereleases.
+
+Open **Settings → Updates** at the bottom of the sheet to see the installed version and check for a new build. When an update is ready, close Elsewhere normally to install it, choose **Restart now** in the notification, or use **Update and restart** in Settings. The usual prompts for active transfers and files in your editor still apply. Closing during a download discards the incomplete update.
+
+Turn off **Install updates on close** for manual updates. Choose **Check for updates**, then **Download update** and **Update and restart** when you’re ready. The app needs write access to its installation folder.
+
+For Linux DEB, RPM and tarball installations or source builds, Settings offers manual checks and a link to the releases. Upgrade using your package manager, a new archive or a rebuild. The desktop release workflow enables self-updating with `--features self-update`. Headless commands never check for updates.
 
 ## Sign in
 

@@ -15,6 +15,7 @@ mod tabs;
 mod tiles;
 pub use tiles::{Axis, PaneId, Tile};
 mod transfers;
+pub mod updates;
 
 pub use compare::{Comparison, Line, Table};
 pub use editing::EditSession;
@@ -93,6 +94,7 @@ pub struct Model {
     file_limit: Arc<engine::transfer::FileLimit>,
     bandwidth: Option<Arc<Bandwidth>>,
     pub preferences: Preferences,
+    pub updates: updates::Updates,
     /// A sentence to show for a few seconds.
     pub notice: Option<(String, Instant)>,
     /// What was last moved to the trash, while it can still be put back.
@@ -152,12 +154,14 @@ impl Model {
             file_limit: engine::transfer::FileLimit::new(preferences.max_files),
             bandwidth: Bandwidth::new(preferences.bandwidth_kib),
             preferences,
+            updates: updates::Updates::new(),
             notice: None,
             binned: Vec::new(),
             quitting: false,
             send,
         };
         app.reload_hosts();
+        app.start_updates();
         if app.preferences.tailnet {
             app.reload_devices();
         }

@@ -147,20 +147,78 @@ impl Desktop {
         Reveal::Inline.show("pending-review", body)
     }
 
+    /// One short offer after background preparation. Settings keeps the action
+    /// available after it expires or the user dismisses it.
+    fn update_notice(&mut self, w: &Window, cx: &Context<Self>) -> Option<Div> {
+        let crate::model::updates::Update::Ready(version, _) = &self.app.updates.state else {
+            self.update_notice_until = None;
+            return None;
+        };
+        let now = Instant::now();
+        let until = *self.update_notice_until.get_or_insert(now + OFFER);
+        if now >= until {
+            return None;
+        }
+        let left = until - now;
+        let p = self.palette;
+        let title = format!("Elsewhere {version}");
+        let message = if self.app.preferences.auto_update {
+            "Installs when you quit"
+        } else {
+            "Ready to install"
+        };
+        let body = surface(p, kit::Layer::Popover)
+            .id("update-status")
+            .role(Role::Status)
+            .aria_label(format!("{title} is ready. {message}"))
+            .flex_row()
+            .items_center()
+            .gap(px(8.))
+            .h(px(54.))
+            .pl(px(14.))
+            .pr(px(6.))
+            .max_w(px(self.layout.width - 32.))
+            .child(
+                col()
+                    .mr(px(6.))
+                    .child(label(title).font_weight(STRONG))
+                    .child(detail(message, p.ink_2)),
+            )
+            .child(
+                kit::secondary("Restart now", p)
+                    .tap("restart-update", cx, Self::update_and_restart)
+                    .role(Role::Button)
+                    .aria_label("Update and restart"),
+            )
+            .child(
+                control(Icon::Close, p)
+                    .tap("hide-update", cx, |d: &mut Self| {
+                        d.update_notice_until = Some(Instant::now())
+                    })
+                    .role(Role::Button)
+                    .aria_label("Dismiss update notification")
+                    .tooltip(hint("Dismiss and keep in Settings", p)),
+            );
+        Some(self.timed_notice(body, OFFER - left, left, w, cx))
+    }
+
     pub(super) fn notices(&mut self, w: &Window, cx: &Context<Self>) -> Option<Div> {
         let pending = self.pending();
         if self.dismissed_review != pending {
             self.dismissed_review = None;
         }
         let status = self.notice(w, cx);
-        let review = pending.filter(|_| {
-            self.dismissed_review.is_none()
-                && !self.view.transfers
-                && self.view.dialog.is_none()
-                && self.menu.is_none()
-                && self.shown_login().is_none()
-        });
-        if status.is_none() && review.is_none() {
+        let unobstructed = !self.view.transfers
+            && self.view.dialog.is_none()
+            && self.menu.is_none()
+            && self.shown_login().is_none();
+        let review = pending.filter(|_| self.dismissed_review.is_none() && unobstructed);
+        let update = if unobstructed && !self.app.quitting && review.is_none() && status.is_none() {
+            self.update_notice(w, cx)
+        } else {
+            None
+        };
+        if status.is_none() && review.is_none() && update.is_none() {
             return None;
         }
         Some(
@@ -172,6 +230,7 @@ impl Desktop {
                 .items_center()
                 .gap(px(8.))
                 .children(status)
+                .children(update)
                 .children(review.map(|item| self.review_notice(item, cx))),
         )
     }
@@ -202,19 +261,28 @@ impl Desktop {
             (*at, MESSAGE, body.into_any_element())
         };
         let age = now.duration_since(start);
-        let (alpha, sleep) = visibility(age, duration - age, cx.reduce_motion());
+        Some(self.timed_notice(body, age, duration - age, w, cx))
+    }
+
+    fn timed_notice(
+        &mut self,
+        body: impl IntoElement,
+        age: Duration,
+        left: Duration,
+        w: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
+        let (alpha, sleep) = visibility(age, left, cx.reduce_motion());
         match sleep {
             Some(left) => self.wake.within(left, cx),
             None => w.request_animation_frame(),
         }
-        Some(
-            row()
-                .relative()
-                .top(px((7. * (1. - alpha)).round()))
-                .opacity(alpha)
-                .justify_center()
-                .child(body),
-        )
+        row()
+            .relative()
+            .top(px((7. * (1. - alpha)).round()))
+            .opacity(alpha)
+            .justify_center()
+            .child(body)
     }
 
     fn trash_offer(&self, cx: &Context<Self>) -> Div {

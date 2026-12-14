@@ -26,6 +26,7 @@ pub enum Dialog {
     Versions(crate::model::Versions, engine::Side),
     Info(Arc<Selection>),
     Settings,
+    Updates,
     Keys,
     Review {
         source: engine::Side,
@@ -47,7 +48,9 @@ pub enum Dialog {
     /// A host still has files crossing, and its last tab is being closed.
     Leave(String),
     /// Closing the window would stop what is crossing.
-    Quit,
+    Quit {
+        restart: bool,
+    },
 }
 
 /// What a name being typed is the name of.

@@ -23,13 +23,7 @@ impl Desktop {
             d.view.transfers = true;
         });
         if !self.view.shelf {
-            m.ask(
-                Icon::Sliders,
-                "Settings…",
-                "Ctrl ,",
-                Dialog::Settings,
-                String::new(),
-            );
+            self.settings_command(m);
         }
     }
 

@@ -49,7 +49,9 @@ impl Desktop {
                 "enter" if !e.is_held && self.login_field.is_some() => self.send_secret(id, cx),
                 _ => return,
             }
-        } else if self.menu.is_some() || matches!(self.view.dialog, Some(Dialog::Settings)) {
+        } else if self.menu.is_some()
+            || matches!(self.view.dialog, Some(Dialog::Settings | Dialog::Updates))
+        {
             self.menu_key(e, w, cx);
         } else if command && key == "q" {
             self.close(w, cx);

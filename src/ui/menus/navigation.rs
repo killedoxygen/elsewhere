@@ -81,7 +81,11 @@ impl Desktop {
         let modifiers = e.keystroke.modifiers;
         if key == "escape" {
             if self.menu.take().is_none() {
-                self.dismiss()
+                if matches!(self.view.dialog, Some(Dialog::Updates)) {
+                    self.ask(Dialog::Settings, "");
+                } else {
+                    self.dismiss();
+                }
             }
             return;
         }

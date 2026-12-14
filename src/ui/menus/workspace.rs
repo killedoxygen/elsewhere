@@ -3,6 +3,13 @@ use super::*;
 use crate::model::{Answer, Group};
 
 impl Desktop {
+    pub(super) fn settings_command(&self, m: &mut MenuList) {
+        let item = self
+            .settings_entry(m.item(Icon::Sliders, "Settings…", ""))
+            .trail(caps("Ctrl ,", self.palette));
+        m.add(item, |d| d.ask(Dialog::Settings, ""));
+    }
+
     pub(in crate::ui) fn review_next(&mut self) {
         let next = [Group::Review, Group::Failed]
             .into_iter()
@@ -123,12 +130,6 @@ impl Desktop {
                 d.open_menu(Menu::Transfers, at)
             });
         }
-        m.ask(
-            Icon::Sliders,
-            "Settings…",
-            "Ctrl ,",
-            Dialog::Settings,
-            String::new(),
-        );
+        self.settings_command(m);
     }
 }

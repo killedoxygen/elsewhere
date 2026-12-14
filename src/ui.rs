@@ -62,6 +62,7 @@ pub struct Desktop {
     /// When something was last moved to the trash, while putting it back is on offer.
     binned: Option<std::time::Instant>,
     dismissed_review: Option<notices::Pending>,
+    update_notice_until: Option<std::time::Instant>,
     comparison: UniformListScrollHandle,
     suggestions: Option<crate::model::Suggestions>,
     matches: UniformListScrollHandle,
@@ -135,20 +136,23 @@ impl Desktop {
         .detach();
         let entity = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| {
-            entity
-                .update(cx, |this, cx| {
-                    if this.app.busy() || !this.app.edits.is_empty() {
-                        if !this.app.quitting {
-                            this.ask(Dialog::Quit, "");
-                            cx.notify();
-                        }
-                        false
-                    } else {
-                        true
-                    }
-                })
-                .unwrap_or(true)
+            entity.update(cx, Self::can_close).unwrap_or(true)
         });
+        // A platform quit can arrive without a window close request. This
+        // callback only runs while the window still exists and cannot prompt.
+        cx.on_app_quit(|this, _| {
+            if this.app.preferences.auto_update
+                && this.app.updates.ready()
+                && !this.app.quitting
+                && !this.app.busy()
+                && this.app.edits.is_empty()
+                && let Err(err) = this.app.updates.install_on_close(true)
+            {
+                eprintln!("Couldn’t install the update. {err:#}");
+            }
+            std::future::ready(())
+        })
+        .detach();
         cx.spawn(async move |entity, cx| {
             while updates.recv().await.is_ok() {
                 if entity
@@ -187,6 +191,7 @@ impl Desktop {
             pending_browse: None,
             binned: None,
             dismissed_review: None,
+            update_notice_until: None,
             comparison: Default::default(),
             choices: Default::default(),
             suggestions: None,
@@ -200,6 +205,56 @@ impl Desktop {
             rails: Default::default(),
             wake: wake::Wake::default(),
         }
+    }
+
+    fn update_and_restart(&mut self) {
+        if self.app.quitting || !self.app.updates.ready() {
+            return;
+        }
+        if self.app.busy() || !self.app.edits.is_empty() {
+            self.ask(Dialog::Quit { restart: true }, "");
+        } else {
+            self.dismiss();
+            self.apply(Action::Quit { restart: true });
+        }
+    }
+
+    // The system close button, window controls and confirmed quits all pass
+    // through here. A cancelled prompt must never arm a later restart.
+    fn can_close(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.app.busy() || (!self.app.quitting && !self.app.edits.is_empty()) {
+            if !self.app.quitting {
+                self.ask(Dialog::Quit { restart: false }, "");
+                cx.notify();
+            }
+            return false;
+        }
+        let automatic = self.app.preferences.auto_update;
+        match self.app.updates.install_on_close(automatic) {
+            Ok(Some(exe)) => {
+                // GPUI polls quit futures after dropping the window, so the
+                // replacement can recover the flushed tabs and transfer queue.
+                gpui::App::on_app_quit(cx, move |_| {
+                    let exe = exe.clone();
+                    async move {
+                        if let Err(err) = crate::model::updates::restart(exe) {
+                            eprintln!("Couldn’t restart Elsewhere. {err}");
+                        }
+                    }
+                })
+                .detach();
+            }
+            Ok(None) => {}
+            Err(err) if self.app.updates.restart => {
+                self.app.updates.restart = false;
+                self.app.quitting = false;
+                self.app
+                    .notice(format!("Couldn’t install the update. {err}"));
+                return false;
+            }
+            Err(err) => eprintln!("Couldn’t install the update. {err:#}"),
+        }
+        true
     }
 
     fn ask(&mut self, dialog: Dialog, prompt: impl Into<String>) {
@@ -414,11 +469,7 @@ impl Framed for Desktop {
     }
 
     fn close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        // The same question the system's own button would lead to.
-        if self.app.busy() || !self.app.edits.is_empty() {
-            self.ask(Dialog::Quit, "");
-            cx.notify()
-        } else {
+        if self.can_close(cx) {
             w.remove_window()
         }
     }
@@ -426,7 +477,7 @@ impl Framed for Desktop {
 
 impl Render for Desktop {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.app.quitting && !self.app.busy() {
+        if self.app.quitting && self.can_close(cx) {
             w.remove_window();
         }
         self.dark = self.app.preferences.dark.unwrap_or_else(|| system_dark(w));
