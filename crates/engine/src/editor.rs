@@ -14,6 +14,7 @@ pub struct WorkingCopy {
     pub file: PathBuf,
     pub original: Node,
     pub saved: Fingerprint,
+    pub route: Fingerprint,
     pub directory: tempfile::TempDir,
 }
 
@@ -48,7 +49,15 @@ impl WorkingCopy {
         explorer::validate_name(original.name())?;
         let file = directory.path().join(original.name());
         tokio::fs::write(&file, bytes).await?;
+        let route = crate::transfer::Transfer::new(
+            Node::Local(file.clone()),
+            original.clone(),
+            explorer::Kind::File,
+        )
+        .route(pool)
+        .context("The original host disconnected.")?;
         Ok(Self {
+            route,
             file,
             original,
             saved,

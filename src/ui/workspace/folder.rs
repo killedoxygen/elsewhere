@@ -73,6 +73,14 @@ impl Desktop {
             .then(|| Node::from_location(&tab.folder.location(row), tab.host().unwrap_or_default()))
     }
 
+    fn edit_answer(&mut self, id: u64, choice: usize) {
+        match choice {
+            0 => self.app.discard_edit(id),
+            1 => self.app.upload_edit(id),
+            _ => (),
+        }
+    }
+
     pub(in crate::ui) fn clear_filter(&mut self, side: Side) {
         self.view.filter = None;
         self.view.filter_text.clear();
@@ -319,10 +327,36 @@ impl Host for Desktop {
     }
 
     fn asking(&self, key: Key) -> Vec<Ghost> {
-        self.landing
+        let mut asking = self
+            .landing
             .get(&key)
             .map(|landing| landing.asking.clone())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let Some(tab) = self.app.folders.tab(key) else {
+            return asking;
+        };
+        for (&id, edit) in &self.app.edits {
+            if edit.pending.is_none() || edit.uploading.is_some() {
+                continue;
+            }
+            let Some(row) = tab.folder.find(edit.copy.original.name()) else {
+                continue;
+            };
+            if self.node_of(key, row).as_ref() != Some(&edit.copy.original) {
+                continue;
+            }
+            let entry = tab.folder.at(row);
+            let mark = self.mark(key, row, entry);
+            if !mark.answers.is_empty() && !asking.iter().any(|g| g.entry.name == entry.name) {
+                asking.push(Ghost {
+                    id,
+                    entry: entry.clone(),
+                    mark,
+                    under: None,
+                });
+            }
+        }
+        asking
     }
 
     fn ghosts(&self, key: Key) -> Vec<Ghost> {
@@ -457,7 +491,11 @@ impl Host for Desktop {
                         Some(self.landing.get(&key)?.rows.get(relative.as_ref())?.id)
                     }),
                 };
-                if let Some(id) = id {
+                if let Some(id) = id
+                    && self.app.edits.contains_key(&id)
+                {
+                    self.edit_answer(id, choice);
+                } else if let Some(id) = id {
                     self.reply(key, id, choice);
                 } else if let Target::Row(row) = target
                     && let Some(file) = self.node_of(key, row)
@@ -466,14 +504,11 @@ impl Host for Desktop {
                             (session.copy.original == file).then_some(id)
                         })
                 {
-                    match choice {
-                        0 => self.app.discard_edit(id),
-                        1 => self.app.upload_edit(id),
-                        _ => (),
-                    }
+                    self.edit_answer(id, choice);
                 }
             }
             Intent::Ghost(NAMING) => (),
+            Intent::Ghost(id) if self.app.edits.contains_key(&id) => self.ask(Dialog::Edits, ""),
             Intent::Ghost(id) => self.ask(Dialog::Transfer(id), ""),
             Intent::Drop {
                 from,

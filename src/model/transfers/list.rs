@@ -182,10 +182,6 @@ impl Jobs {
             self.push(job);
         }
     }
-    pub(in crate::model) fn remove(&mut self, i: usize) {
-        self.items.remove(i);
-        self.rebuild();
-    }
     pub fn retain(&mut self, keep: impl FnMut(&Job) -> bool) {
         let n = self.items.len();
         self.items.retain(keep);

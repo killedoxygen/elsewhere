@@ -108,12 +108,14 @@ impl Model {
         // upload is still crossing. Only its eventual reply says what is live.
         session.pending =
             (session.uploading.is_some() || hash != session.copy.saved).then_some(hash);
-        if let Some(id) = session.uploading
-            && let Some((i, job)) = self.jobs.find(id)
-            && matches!(job.status, Status::Failed(_))
+        // A pending decision covers one version. A later save must get its own
+        // approval, including while a retry or a conflict is on screen.
+        if let Some(task) = session.uploading
+            && let Some((index, job)) = self.jobs.find(task)
+            && !matches!(job.status, Status::Running)
         {
-            self.jobs.edit(i).unwrap().status = Status::Canceled;
-            session.uploading = None;
+            session.pending = (hash != session.copy.saved).then_some(hash);
+            self.cancel(index);
         }
     }
 
@@ -137,6 +139,12 @@ impl Model {
             session.copy.original.clone(),
             Kind::File,
         );
+        if task.route(&self.pool) != Some(session.copy.route) {
+            self.notice(
+                "This connection has changed. Reconnect to the original site before uploading.",
+            );
+            return;
+        }
         task.guard = Some(Guard {
             source: Some(hash),
             destination: Some(session.copy.saved),
@@ -145,6 +153,7 @@ impl Model {
         task.policy = Policy::Replace;
         session.uploading = Some(task.id);
         let mut job = Job::new(task);
+        job.route = Some(session.copy.route);
         job.edit = Some(id);
         self.jobs.push(job);
         self.start_next();
@@ -157,14 +166,17 @@ impl Model {
         };
         if matches!(job.status, Status::Canceled) {
             session.uploading = None;
-            self.notice("Save skipped. Your local copy is still available under Open edits.");
+            self.notice(
+                "Upload canceled. Your local copy is available under Files open in your editor.",
+            );
             return;
         }
-        if matches!(job.status, Status::Failed(_))
+        if !matches!(job.status, Status::Done | Status::Running)
             && job.task.guard.as_ref().and_then(|g| g.source) != session.pending
         {
             session.uploading = None;
-            self.jobs.remove(index);
+            session.pending = session.pending.filter(|next| *next != session.copy.saved);
+            self.cancel(index);
             return;
         }
         if matches!(job.status, Status::Done)

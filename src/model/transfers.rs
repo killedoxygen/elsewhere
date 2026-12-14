@@ -252,11 +252,6 @@ impl Model {
             job.task.resume = false;
         }
         if let Some(session) = job.edit.and_then(|id| self.edits.get_mut(&id)) {
-            if let Some(hash) = session.pending
-                && let Some(guard) = &mut job.task.guard
-            {
-                guard.source = Some(hash);
-            }
             session.uploading = Some(job.task.id);
         }
         job.reset();

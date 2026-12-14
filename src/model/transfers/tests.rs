@@ -32,7 +32,6 @@ fn edits_and_removals_keep_worker_ids_groups_and_badges_current() {
         job.task.to = Node::Remote("second".into(), "/copy".into());
     }
     assert!(list.find(old).is_none());
-    list.remove(1);
     list.retain(|job| !matches!(job.status, Status::Done));
     assert_eq!(list.badge(), 119);
     assert_eq!(list.running().len(), 39);
@@ -105,7 +104,8 @@ fn snapshot_keeps_older_recoverable_jobs_and_skips_editor_copies() {
     }
     list.edit(1).unwrap().status = Status::Waiting;
     list.edit(17).unwrap().status = Status::Canceled;
-    list.remove(2);
+    let dropped = list[2].task.id;
+    list.retain(|job| job.task.id != dropped);
     let mut expected: Vec<_> = list
         .iter()
         .rev()
@@ -227,7 +227,8 @@ fn arrivals_are_bounded_cached_and_invalidated_by_routing_changes() {
     assert!(std::sync::Arc::ptr_eq(&first, &list.incoming(&root, 3)));
     list.edit(1).unwrap().task.to = Node::Remote("other".into(), "/file".into());
     assert_eq!(&*list.incoming(&root, 3), &[0, 2, 3, 95]);
-    list.remove(95);
+    let dropped = list[95].task.id;
+    list.retain(|job| job.task.id != dropped);
     assert_eq!(&*list.incoming(&root, 3), &[0, 2, 3]);
 }
 
