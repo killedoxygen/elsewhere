@@ -168,13 +168,11 @@ impl Model {
         let job = &mut *change;
         job.progress.cancel.store(true, Relaxed);
         if !matches!(job.status, Status::Running) {
-            if job.task.resume
-                && job.same_route(&self.pool)
-                && let Ok(temp) = job.task.partial()
-            {
+            if job.task.resume && job.same_route(&self.pool) {
+                let task = job.task.clone();
                 let pool = self.pool.clone();
                 self.runtime.spawn(async move {
-                    let _ = temp.remove_file(&pool).await;
+                    let _ = task.discard_partial(&pool).await;
                 });
             }
             job.task.resume = false;
@@ -236,13 +234,11 @@ impl Model {
             return;
         }
         if restart {
-            if job.task.resume
-                && job.same_route(&self.pool)
-                && let Ok(temp) = job.task.partial()
-            {
+            if job.task.resume && job.same_route(&self.pool) {
+                let task = job.task.clone();
                 let pool = self.pool.clone();
                 self.runtime.spawn(async move {
-                    let _ = temp.remove_file(&pool).await;
+                    let _ = task.discard_partial(&pool).await;
                 });
             }
             job.task.id = fastrand::u64(..);

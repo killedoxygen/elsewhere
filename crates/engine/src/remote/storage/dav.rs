@@ -193,6 +193,9 @@ impl Dav {
             .body(reqwest::Body::wrap_stream(ReaderStream::new(reader)));
         let send = async {
             let response = upload.send().await?;
+            if response.status() == StatusCode::INSUFFICIENT_STORAGE {
+                bail!("The server is out of space. Free up space and retry.")
+            }
             ensure!(
                 response.status().is_success(),
                 "WebDAV upload failed ({})",
@@ -228,18 +231,6 @@ impl Dav {
         );
         Ok(())
     }
-    pub async fn rename(&self, from: &str, to: &str, replace: bool) -> Result<()> {
-        let response = self
-            .request("MOVE", from)?
-            .header("Destination", self.url(to).as_str())
-            .header("Overwrite", if replace { "T" } else { "F" })
-            .send()
-            .await?;
-        ensure!(
-            matches!(response.status().as_u16(), 201 | 204),
-            "WebDAV move failed ({})",
-            response.status()
-        );
-        Ok(())
-    }
 }
+
+mod publication;

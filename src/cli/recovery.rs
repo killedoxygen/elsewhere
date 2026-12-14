@@ -85,7 +85,7 @@ impl Recovery {
                     // A crash after publication may leave a stale checkpoint.
                     // Accept only a byte-for-byte match, never a new replacement.
                     ensure!(
-                        old.is_some() && job.partial()?.stamp(pool).await?.is_none(),
+                        old.is_some(),
                         "The destination changed after interruption. Review before copying."
                     );
                     job.publish_pending = true;

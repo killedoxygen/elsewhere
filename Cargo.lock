@@ -1757,6 +1757,7 @@ dependencies = [
  "fastrand",
  "futures-util",
  "glob",
+ "http",
  "image",
  "keyring",
  "nix",

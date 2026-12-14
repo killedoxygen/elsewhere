@@ -41,6 +41,9 @@ impl Model {
                 job.route = current;
             }
             let progress = job.progress.clone();
+            if !self.book.private && job.edit.is_none() {
+                progress.enable_checkpoints()
+            }
             progress.configure(self.preferences.verify_copies, self.bandwidth.clone());
             progress.file_options(self.file_limit.clone(), self.preferences.preserve_modified);
             let moving = std::mem::take(&mut job.moving);

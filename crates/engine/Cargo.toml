@@ -19,6 +19,7 @@ dunce = { workspace = true }
 fastrand = { workspace = true }
 futures-util = { workspace = true }
 glob = { workspace = true }
+http = { workspace = true }
 image = { workspace = true }
 keyring = { workspace = true }
 opendal = { workspace = true }

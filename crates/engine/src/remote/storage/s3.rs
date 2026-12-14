@@ -2,7 +2,9 @@ use super::*;
 use opendal::{ErrorKind, Metadata, Operator, services::S3};
 use tokio_util::compat::FuturesAsyncReadCompatExt;
 
-pub(super) struct Bucket(Operator);
+mod multipart;
+mod parts;
+pub(super) struct Bucket(Operator, Box<parts::Parts>);
 fn folder(path: &str) -> String {
     format!("{}/", path.trim_end_matches('/'))
 }
@@ -26,7 +28,10 @@ impl Bucket {
             .disable_ec2_metadata()
             .access_key_id(&a.user)
             .secret_access_key(secret);
-        Ok(Self(Operator::new(builder)?))
+        Ok(Self(
+            Operator::new(builder)?,
+            Box::new(parts::Parts::new(a, secret)?),
+        ))
     }
     pub async fn list(&self, path: &str) -> Result<Vec<Entry>> {
         let prefix = folder(path);
@@ -72,7 +77,16 @@ impl Bucket {
             .await?;
         Ok(Box::new(r.compat()))
     }
-    pub async fn fill(&self, path: &str, input: &mut Reader, progress: &Progress) -> Result<u64> {
+    pub async fn fill(
+        &self,
+        path: &str,
+        input: &mut Reader,
+        size: u64,
+        progress: &Progress,
+    ) -> Result<u64> {
+        if parts::Parts::enabled(size, progress) {
+            return self.1.upload(path, input, size, progress).await;
+        }
         let mut writer = self
             .0
             .writer_with(path)
@@ -105,6 +119,9 @@ impl Bucket {
         }
         result
     }
+    pub async fn discard_upload(&self, path: &str) -> Result<()> {
+        self.1.discard(path).await
+    }
     pub async fn mkdir(&self, path: &str) -> Result<()> {
         self.0.create_dir(&folder(path)).await?;
         Ok(())
@@ -117,7 +134,16 @@ impl Bucket {
         }
         Ok(())
     }
-    pub async fn rename(&self, from: &str, to: &str, replace: bool) -> Result<()> {
+    pub async fn revision(&self, path: &str) -> Result<String> {
+        Ok(self
+            .0
+            .stat(path)
+            .await?
+            .etag()
+            .context("Missing destination revision")?
+            .to_owned())
+    }
+    pub async fn rename(&self, from: &str, to: &str, target: &Revision) -> Result<()> {
         let source = self
             .0
             .stat(from)
@@ -125,13 +151,11 @@ impl Bucket {
             .context("S3 can move individual objects only")?;
         let etag = source.etag().context("Missing object revision")?.to_owned();
         let copy = self.0.copy_with(from, to);
-        if replace {
-            let dest = self.0.stat(to).await?;
-            copy.if_match(dest.etag().context("Missing destination revision")?)
-                .await?;
-        } else {
-            copy.if_not_exists(true).await?;
-        }
+        match target {
+            Revision::Entity(tag) => copy.if_match(tag).await?,
+            Revision::Missing => copy.if_not_exists(true).await?,
+            _ => bail!("Cannot replace an S3 object without a revision"),
+        };
         let written = self.0.stat(to).await?;
         ensure!(
             written.content_length() == source.content_length(),

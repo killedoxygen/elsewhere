@@ -176,6 +176,7 @@ fn running_upload_snapshot_preserves_confirmed_boundary_and_source() -> Result<(
     let job = &restored[0];
     assert!(matches!(job.status, Status::Paused));
     assert!(job.task.resume);
+    assert!(job.task.publish_pending);
     assert_eq!(job.task.confirmed, Some(8192));
     assert_eq!(job.task.interrupted_source, Some(stamp));
     Ok(())

@@ -238,7 +238,9 @@ impl Cli {
                     resume && !options.dry_run,
                 )
                 .await?;
-                options.execute_job(&session, job).await?;
+                options
+                    .execute_job(&session, job, checkpoint.is_some())
+                    .await?;
                 if let Some(checkpoint) = checkpoint {
                     checkpoint.finish()?;
                 }
@@ -277,7 +279,7 @@ impl Options {
             println!("{prefix}{action}  {path}{details}");
         }
     }
-    async fn execute_job(&self, session: &Session, job: Transfer) -> Result<()> {
+    async fn execute_job(&self, session: &Session, job: Transfer, checkpoint: bool) -> Result<()> {
         let source = job.from.label();
         let target = job.to.label();
         let action = if job.policy == Policy::Replace {
@@ -290,6 +292,9 @@ impl Options {
             return Ok(());
         }
         let progress = Arc::new(Progress::default());
+        if checkpoint {
+            progress.enable_checkpoints()
+        }
         progress.configure(self.verify, session.budget.clone());
         progress.file_options(session.files.clone(), self.preserve_times);
         let start = Instant::now();

@@ -131,6 +131,9 @@ pub(in crate::model) fn restore(list: &mut [Job]) {
             // A waiting file may have started since the last checkpoint. Its
             // private partial must pass the same prefix check as a paused copy.
             job.task.resume |= job.task.kind == Kind::File;
+            // A crash can also happen after publication but before the next
+            // history snapshot. Reconcile existing files before writing again.
+            job.task.publish_pending |= job.task.kind == Kind::File;
             job.status = Status::Paused;
         }
         job.progress.bytes.store(job.transferred, Relaxed);

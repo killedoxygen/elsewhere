@@ -1,10 +1,24 @@
+use super::publication::Revision;
 use super::{Conflict, Node, Policy, Pool, Progress, Stamp, Transfer};
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, ensure};
 use explorer::Kind;
 use sha2::{Digest, Sha256};
 use std::sync::atomic::Ordering::Relaxed;
 
 impl Transfer {
+    /// Abandon any unfinished provider upload before discarding its staging key.
+    pub async fn discard_partial(&self, pool: &Pool) -> Result<()> {
+        let temp = self.partial()?;
+        if let Node::Remote(_, path) = &temp
+            && let Some(s) = temp.storage(pool)
+        {
+            s.discard_upload(path).await?;
+        }
+        if temp.stamp(pool).await?.is_some() {
+            temp.remove_file(pool).await?;
+        }
+        Ok(())
+    }
     pub fn partial(&self) -> Result<Node> {
         let digest = Sha256::digest(self.to.label().as_bytes());
         let hash = u64::from_be_bytes(digest[..8].try_into().unwrap());
@@ -30,7 +44,7 @@ impl Transfer {
             };
             // A successful rename may have lost its reply. Never issue a
             // second replacement just because the prior transfer timed out.
-            if self.resume && self.publish_pending && self.partial()?.stamp(pool).await?.is_none() {
+            if self.resume && self.publish_pending {
                 if self.already_published(pool, &source, old, progress).await? {
                     return Ok(());
                 }
@@ -56,9 +70,11 @@ impl Transfer {
                 _ => return Err(conflict().into()),
             }
         }
+        let target = Revision::capture(&self.to, pool, existing.is_some()).await?;
         let temp = self.partial()?;
         let mut owned = false;
         let mut filled = false;
+        let mut publishing = false;
         let result = async {
             let mode = existing.as_ref().and_then(|m| m.mode);
             let (size, saved) = self
@@ -158,15 +174,17 @@ impl Transfer {
             }
             if existing.is_some() {
                 ensure!(
-                    self.to.stamp(pool).await? == existing,
+                    self.to.stamp(pool).await? == existing
+                        && Revision::capture(&self.to, pool, true).await? == target,
                     "The destination changed during transfer. Review before retrying."
                 );
             }
             progress.check()?;
-            if self.upload() && self.kind == Kind::File {
+            if self.kind == Kind::File {
                 progress.publishing.store(true, Relaxed);
             }
-            temp.publish(&self.to, pool, existing.is_some()).await?;
+            publishing = true;
+            temp.publish(&self.to, pool, &target).await?;
             if let Some(hash) = verified {
                 progress.record_verified(hash);
                 progress.published(self, &source, pool).await?;
@@ -175,44 +193,24 @@ impl Transfer {
         }
         .await;
         if result.is_err()
+            // After a lost reply the staging name may have been reused.
+            // Never clean up that name blindly.
+            && !publishing
             && owned
             && (progress.cancel.load(Relaxed) || (filled && !progress.pause.load(Relaxed)))
         {
             let _ = temp.remove_file(pool).await;
         }
-        result
-    }
-}
-
-impl Node {
-    /// Only a reviewed replacement may overwrite an existing file.
-    async fn publish(&self, to: &Self, pool: &Pool, replace: bool) -> Result<()> {
-        match (self, to) {
-            (Self::Local(temp), Self::Local(dest)) => {
-                if replace {
-                    tokio::fs::rename(temp, dest).await?
-                } else {
-                    let (temp, dest) = (temp.clone(), dest.clone());
-                    tokio::task::spawn_blocking(move || renamore::rename_exclusive(temp, dest))
-                        .await??;
-                }
+        result.map_err(|error| {
+            if let Some(io) = error.downcast_ref::<std::io::Error>()
+                && matches!(
+                    io.kind(),
+                    std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded
+                )
+            {
+                return error.context("Out of space at the destination. Free up space and retry.");
             }
-            (Self::Remote(_, temp), Self::Remote(_, dest)) => {
-                if let Some(provider) = self.storage(pool) {
-                    return provider.rename(temp, dest, replace).await;
-                }
-                let fs = self.fs(pool)?;
-                if replace {
-                    ensure!(
-                        fs.posix_rename(temp.as_str(), dest.as_str()).await?,
-                        "This server doesn’t support atomic replacement. Choose Keep both."
-                    );
-                } else {
-                    fs.rename(temp.as_str(), dest.as_str()).await?
-                }
-            }
-            _ => bail!("Temporary files must be on the destination volume"),
-        }
-        Ok(())
+            error
+        })
     }
 }

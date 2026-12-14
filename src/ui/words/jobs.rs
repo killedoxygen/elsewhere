@@ -96,6 +96,18 @@ pub fn arriving(jobs: &Jobs, folder: &Node) -> Option<f32> {
 
 /// A failure said in a few words, for a row. The full text stays in the transfer's sheet.
 pub fn short_reason(error: &str) -> String {
+    let reason = error.to_lowercase();
+    if [
+        "out of space",
+        "no space left",
+        "disk full",
+        "quota exceeded",
+    ]
+    .iter()
+    .any(|s| reason.contains(s))
+    {
+        return "out of space at the destination".into();
+    }
     let line = error.lines().next().unwrap_or(error);
     let last = line.rsplit(": ").next().unwrap_or(line).trim();
     let mut words = last.trim_end_matches('.').to_owned();

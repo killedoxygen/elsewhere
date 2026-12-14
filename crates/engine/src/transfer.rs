@@ -11,6 +11,7 @@ pub use options::Bandwidth;
 mod parallel;
 mod parents;
 pub mod permissions;
+pub(crate) mod publication;
 #[cfg(test)]
 mod recovery_tests;
 mod slots;
@@ -44,6 +45,7 @@ pub struct Progress {
     pub reused: AtomicU64,
     pub checking: AtomicU64,
     pub publishing: AtomicBool,
+    pub(crate) checkpoints: AtomicBool,
     pub cancel: AtomicBool,
     pub pause: AtomicBool,
     pub skipped: AtomicU64,
@@ -54,6 +56,11 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// Only persist provider state when the caller can recover the parent job.
+    pub fn enable_checkpoints(&self) {
+        self.checkpoints.store(true, Relaxed);
+    }
+
     pub fn lost_channel(&self) -> bool {
         self.channel_failure
             .get()
@@ -112,7 +119,7 @@ pub struct Transfer {
     pub confirmed: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interrupted_source: Option<Stamp>,
-    /// SSH disappeared while the final rename could already have succeeded.
+    /// Publication started but its outcome was not confirmed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub publish_pending: bool,
 }

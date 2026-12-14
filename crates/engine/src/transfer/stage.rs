@@ -42,6 +42,9 @@ impl Node {
                     out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(mode))
                         .await?;
                 }
+                // A flush only drains Tokio's buffers. Delayed allocation may
+                // still fail on disk and must fail before replacing anything.
+                out.sync_all().await?;
                 Ok(pos + n)
             }
             Self::Remote(_, path) => {

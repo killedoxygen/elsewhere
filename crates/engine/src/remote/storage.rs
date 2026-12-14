@@ -1,5 +1,6 @@
 //! Storage operations keep each protocol's path and publication semantics.
 //! All providers share the same transfer jobs, guards and progress reporting.
+use crate::transfer::publication::Revision;
 use explorer::{Entry, Kind};
 mod dav;
 mod ftp;
@@ -186,6 +187,12 @@ impl Storage {
         .await
         .map(drop)
     }
+    pub(crate) async fn discard_upload(&self, path: &str) -> Result<()> {
+        if let Provider::S3(s) = &self.provider {
+            s.discard_upload(&canonical(path)?).await?;
+        }
+        Ok(())
+    }
     pub async fn remove(&self, path: &str, folder: bool) -> Result<()> {
         let path = canonical(path)?;
         ensure!(path != "/", "Cannot remove the server root");
@@ -201,7 +208,17 @@ impl Storage {
             Provider::S3(s) => s.remove(&path, folder).await,
         }
     }
-    pub async fn rename(&self, from: &str, to: &str, replace: bool) -> Result<()> {
+    pub(crate) async fn revision(&self, path: &str) -> Result<Revision> {
+        let path = canonical(path)?;
+        match &self.provider {
+            Provider::Ftp(_) => Ok(Revision::Present),
+            Provider::Dav(d) => d.revision(&path).await.map(Revision::Entity),
+            Provider::S3(s) => s.revision(&path).await.map(Revision::Entity),
+        }
+    }
+
+    pub(crate) async fn rename(&self, from: &str, to: &str, target: &Revision) -> Result<()> {
+        let replace = !matches!(target, Revision::Missing);
         let from = canonical(from)?;
         let to = canonical(to)?;
         ensure!(from != "/" && to != "/" && from != to, "Invalid rename");
@@ -213,8 +230,8 @@ impl Storage {
         }
         match &self.provider {
             Provider::Ftp(f) => f.rename(&from, &to, replace).await,
-            Provider::Dav(d) => d.rename(&from, &to, replace).await,
-            Provider::S3(s) => s.rename(&from, &to, replace).await,
+            Provider::Dav(d) => d.rename(&from, &to, target).await,
+            Provider::S3(s) => s.rename(&from, &to, target).await,
         }
     }
     pub async fn fill(
@@ -239,7 +256,7 @@ impl Storage {
         let result = match &self.provider {
             Provider::Ftp(f) => f.fill(&path, input, pos, progress, owned).await,
             Provider::Dav(d) if offset.is_none() => d.fill(&path, input, size, progress).await,
-            Provider::S3(s) if offset.is_none() => s.fill(&path, input, progress).await,
+            Provider::S3(s) if offset.is_none() => s.fill(&path, input, size, progress).await,
             _ if offset.is_some()
                 && progress
                     .source

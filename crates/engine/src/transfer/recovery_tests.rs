@@ -220,3 +220,51 @@ async fn lost_rename_reply_requires_matching_contents_before_reporting_success()
     assert!(error.is::<Conflict>());
     Ok(())
 }
+
+#[tokio::test]
+async fn a_retained_stage_does_not_authorize_republishing_after_a_lost_reply() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let src = dir.path().join("input");
+    let dst = dir.path().join("output");
+    fs::write(&src, b"sent")?;
+    fs::write(&dst, b"edit")?;
+    let mut task = Transfer::new(Node::Local(src), Node::Local(dst.clone()), Kind::File);
+    task.policy = Policy::Replace;
+    task.publish_pending = true;
+    task.resume = true;
+    let Node::Local(part) = task.partial()? else {
+        unreachable!()
+    };
+    fs::write(&part, b"sent")?;
+    let error = task.run(engine(), Arc::default()).await.unwrap_err();
+    assert!(error.is::<Conflict>());
+    assert_eq!(fs::read(&dst)?, b"edit");
+    assert_eq!(fs::read(&part)?, b"sent");
+
+    fs::write(&dst, b"sent")?;
+    let progress = Arc::<Progress>::default();
+    task.run(engine(), progress.clone()).await?;
+    assert_eq!(progress.reused.load(Relaxed), 4);
+    assert!(!progress.publishing.load(Relaxed));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn same_size_replacement_with_restored_mtime_invalidates_the_revision() -> Result<()> {
+    use super::publication::Revision;
+    let dir = tempfile::tempdir()?;
+    let dst = dir.path().join("output");
+    let other = dir.path().join("other");
+    fs::write(&dst, b"old")?;
+    let node = Node::Local(dst.clone());
+    let pool = Pool::new();
+    let stamp = node.file(&pool).await?;
+    let original = Revision::capture(&node, &pool, true).await?;
+    fs::write(&other, b"new")?;
+    fs::File::open(&other)?.set_modified(stamp.modified.unwrap())?;
+    fs::rename(other, &dst)?;
+    assert_eq!(stamp, node.file(&pool).await?);
+    assert_ne!(original, Revision::capture(&node, &pool, true).await?);
+    Ok(())
+}

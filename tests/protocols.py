@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from cheroot.wsgi import Server
 
 import boto3
@@ -79,17 +80,62 @@ def ftp(root, tls):
     return f'{folder.name}://alice@{HOST}:{server.socket.getsockname()[1]}'
 
 
+class DavFaults:
+    """Exercise the client at the last request before and after a real MOVE."""
+
+    def __init__(self, app, folder):
+        self.app, self.folder = app, folder
+        self.fault = None
+        self.methods = []
+
+    def __call__(self, env, start):
+        method = env["REQUEST_METHOD"]
+        self.methods.append(method)
+        if method == "LOCK":
+            assert env["HTTP_IF_MATCH"] and env["HTTP_DEPTH"] == "0"
+            if self.fault == "locked":
+                start("423 Locked", [("Content-Length", "0")])
+                return [b""]
+            if self.fault == "edit":
+                path = self.folder / "review.txt"
+                previous = path.stat()
+                other = path.with_suffix(".new")
+                other.write_bytes(b"edited")
+                os.utime(other, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+                other.replace(path)
+        if method == "MOVE" and env["HTTP_OVERWRITE"] == "T":
+            assert env["HTTP_DESTINATION"] in env["HTTP_IF"]
+            assert "opaquelocktoken:" in env["HTTP_IF"]
+            if self.fault == "no-space":
+                start("507 Insufficient Storage", [("Content-Length", "0")])
+                return [b""]
+            if self.fault == "lost":
+                # Discard the success after the server committed the bytes.
+                response = []
+                body = self.app(env, lambda status, headers, *args: response.append(status))
+                try:
+                    list(body)
+                finally:
+                    if hasattr(body, "close"):
+                        body.close()
+                assert response[0].startswith("2"), response
+                start("502 Bad Gateway", [("Content-Length", "0")])
+                return [b""]
+        return self.app(env, start)
+
+
 def dav(root):
     folder = root / 'dav'
     folder.mkdir()
     app = WsgiDAVApp({'provider_mapping': {'/': str(folder)}, 'verbose': 0,
                       'http_authenticator': {'accept_basic': True, 'default_to_digest': False},
                       'simple_dc': {'user_mapping': {'*': {'alice': {'password': 'fixture'}}}}})
-    server = Server((HOST, 0), app)
+    faults = DavFaults(app, folder)
+    server = Server((HOST, 0), faults)
     server.prepare()
     cleanup.callback(server.stop)
     serve(server.serve)
-    return f'webdav+http://alice@{HOST}:{server.bind_addr[1]}'
+    return f'webdav+http://alice@{HOST}:{server.bind_addr[1]}', faults
 
 
 def s3():
@@ -100,13 +146,15 @@ def s3():
     client = boto3.client('s3', region_name='us-east-1', endpoint_url=f'http://{host}:{port}',
                           aws_access_key_id='alice', aws_secret_access_key='fixture')
     client.create_bucket(Bucket='studio')
-    return f's3+http://alice@{host}:{port}/studio'
+    return f's3+http://alice@{host}:{port}/studio', client
 
 
 with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup:
     root = Path(tmp).resolve()
     certificates(root)
-    addresses = [ftp(root, False), ftp(root, True), dav(root), s3()]
+    web, faults = dav(root)
+    bucket, client = s3()
+    addresses = [ftp(root, False), ftp(root, True), web, bucket]
     env = dict(os.environ, SSL_CERT_FILE=str(root / 'root.pem'), NO_PROXY=HOST,
                ELSEWHERE_PROTOCOL_FIXTURES=' '.join(addresses))
     build = subprocess.check_output(['cargo', 'test', '--locked', '--no-run', '--message-format=json'])
@@ -153,6 +201,58 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup:
         cli("copy", remote, output, "--allow-insecure", "--replace", "--verify")
         assert output.read_bytes() == file.read_bytes()
     print("Native CLI round trips and cleartext / untrusted FTPS refusal passed")
+    file.write_bytes(b"upload")
+    review = root / "dav" / "review.txt"
+    review.write_bytes(b"before")
+    replace = ("copy", file, web + "/review.txt", "--allow-insecure", "--replace")
+    faults.fault = "locked"
+    cli(*replace, refusal="locked")
+    assert review.read_bytes() == b"before"
+    faults.fault = "edit"
+    cli(*replace, refusal="changed")
+    assert review.read_bytes() == b"edited"
+    faults.fault = "no-space"
+    cli(*replace, refusal="out of space")
+    assert faults.methods[-2:].count("UNLOCK") and review.read_bytes() == b"edited"
+    faults.fault = "lost"
+    cli(*replace, "--resume", refusal="502")
+    assert review.read_bytes() == file.read_bytes()
+    faults.fault = None
+    faults.methods.clear()
+    recovered = cli(*replace, "--resume", "--verify")
+    assert recovered[-1]["reused_bytes"] == 6 and "MOVE" not in faults.methods
+    print("WebDAV lock contention, same-size edits, full server and lost MOVE reply passed")
+
+    file.write_bytes(bytes(range(256)) * (17 * 4096))
+    remote = bucket + "/large%20file.bin"
+    upload = ("copy", file, remote, "--allow-insecure", "--resume", "--verify")
+    with subprocess.Popen([binary, *upload, "--password-stdin", "--limit-kib", "4096"],
+                          env=env, stdin=subprocess.PIPE, text=True) as proc:
+        try:
+            proc.stdin.write("fixture\n")
+            proc.stdin.close()
+            for _ in range(300):
+                if proc.poll() is not None:
+                    raise AssertionError("Upload stopped before a part was checkpointed")
+                records = list(root.rglob("elsewhere/multipart/*.json"))
+                if records and json.loads(records[0].read_text())["confirmed"]:
+                    break
+                time.sleep(.05)
+            else:
+                raise AssertionError("No S3 part confirmed")
+        finally:
+            proc.kill()
+    pending = client.list_multipart_uploads(Bucket="studio")["Uploads"]
+    assert len(pending) == 1
+    parts = client.list_parts(Bucket="studio", Key=pending[0]["Key"], UploadId=pending[0]["UploadId"])
+    saved = sum(part["Size"] for part in parts["Parts"])
+    assert 0 < saved < file.stat().st_size
+    recovered = cli(*upload)
+    assert recovered[-1]["reused_bytes"] == saved and recovered[-1]["verified_files"] == 1
+    assert client.get_object(Bucket="studio", Key="large file.bin")["Body"].read() == file.read_bytes()
+    assert not client.list_multipart_uploads(Bucket="studio").get("Uploads")
+    assert not list(root.rglob("elsewhere/multipart/*.json"))
+    print(f"S3 process restart reused {saved} confirmed bytes")
     if "--desktop" in sys.argv:
         isolated = {"PATH": os.environ["PATH"], "LIBGL_ALWAYS_SOFTWARE": "1",
                     "SSL_CERT_FILE": env["SSL_CERT_FILE"]}
