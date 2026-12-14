@@ -371,6 +371,8 @@ impl Desktop {
                     .aria_label(match menu {
                         Menu::Workspace(_) => "Workspace",
                         Menu::Review(_) => "Review transfer",
+                        Menu::SavedEdit(_) => "Review saved edit",
+                        Menu::Ancestors(_) => "Enclosing folders",
                         Menu::Transfers => "Transfers",
                         Menu::Protocols => "Protocol",
                         Menu::Tab(_) => "Tab",

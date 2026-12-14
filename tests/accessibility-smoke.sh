@@ -16,7 +16,7 @@ gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 click 270 116
 
-focus() {
+accessible() {
     timeout 10s /usr/bin/python3 - "$@" <<'PY'
 import sys
 import time
@@ -45,12 +45,16 @@ for _ in range(20):
         for node in descendants(app):
             if node.get_role_name() == role and node.get_name() == name:
                 actual = node.get_state_set()
-                if all(actual.contains(getattr(Atspi.StateType, s)) for s in ["FOCUSED", *states]):
-                    print("Focused", role, name)
+                if all(actual.contains(getattr(Atspi.StateType, s)) for s in states):
+                    print(role, name, *states)
                     sys.exit(0)
     time.sleep(.1)
-raise AssertionError(f"Missing focused {role} {name} with states {states}")
+raise AssertionError(f"Missing accessible {role} {name} with states {states}")
 PY
+}
+
+focus() {
+    accessible "$@" FOCUSED
 }
 
 for mode in 1 2 3 4; do
@@ -74,3 +78,14 @@ key space
 focus "check box" "Owner Run" CHECKED
 key Escape
 test "$(stat -c %a "$local_dir/Home.txt")" = 644
+
+# A conflict reports its name without moving keyboard focus out of the list.
+click 270 144
+key ctrl+Return
+accessible "status bar" "Conflict in README.md"
+focus "list item" "README.md" SELECTED
+key ctrl+shift+j
+key k
+focus "menu item" "Keep both"
+key Escape
+grep -qx revised "$remote/README.md"

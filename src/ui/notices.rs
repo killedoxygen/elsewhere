@@ -101,6 +101,7 @@ impl Desktop {
                     .and_then(|(id, _)| self.app.edits.get(&id).map(|e| e.copy.original.name()))
             })
             .unwrap_or_default();
+        let message = pending.message(name);
         let action = primary("Review", p)
             .tap("review-pending", cx, move |d: &mut Self| {
                 if d.pending() != Some(pending) {
@@ -114,6 +115,7 @@ impl Desktop {
             })
             .role(Role::Button)
             .aria_label("Review pending changes")
+            .aria_description(message.clone())
             .tooltip(hint(self.keys("Review next", "⇧ J"), p));
         let close = control(Icon::Close, p)
             .tap("hide-pending", cx, move |d: &mut Self| {
@@ -128,6 +130,9 @@ impl Desktop {
             Icon::Transfers
         };
         let body = surface(p)
+            .id("review-status")
+            .role(Role::Status)
+            .aria_label(message.clone())
             .flex_row()
             .items_center()
             .gap(px(8.))
@@ -136,7 +141,7 @@ impl Desktop {
             .pr(px(6.))
             .max_w(px((self.layout.width - 32.).min(480.)))
             .child(glyph(icon, p.accent).size(px(21.)).flex_none())
-            .child(label(pending.message(name)).text_size(px(12.5)).mr(px(4.)))
+            .child(label(message).text_size(px(12.5)).mr(px(4.)))
             .child(action)
             .child(close);
         Reveal::Inline.show("pending-review", body)
