@@ -21,24 +21,50 @@ pub enum BatchEdit {
 /// The items a prompt is about, fixed when the prompt opened.
 pub struct Selection {
     pub root: Node,
+    /// Each item's path under the root. In a tree that can be several names deep.
     pub names: Vec<String>,
+    /// What each item is, in the same order.
+    pub kinds: Vec<explorer::Kind>,
+}
+
+/// The folder part and the name part of a path under a root.
+fn split(path: &str) -> (&str, &str) {
+    path.rsplit_once('/').unwrap_or(("", path))
 }
 
 impl Selection {
-    /// What each name would become, for the ones that would change.
+    /// The folder an item is listed in: the root, or a folder under it.
+    fn container(&self, path: &str) -> Result<Node> {
+        match split(path).0 {
+            "" => Ok(self.root.clone()),
+            folder => self.root.descend(folder),
+        }
+    }
+
+    /// What each path would become, for the ones whose own name would change. Only the
+    /// name is rewritten, never the folders above it.
     pub fn renamed(&self, find: &str, with: &str) -> Vec<(String, String)> {
         if find.is_empty() {
             return Vec::new();
         }
         self.names
             .iter()
-            .filter(|name| name.contains(find))
-            .map(|name| (name.clone(), name.replace(find, with)))
+            .filter_map(|path| {
+                let (folder, name) = split(path);
+                name.contains(find).then(|| {
+                    let new = name.replace(find, with);
+                    let new = if folder.is_empty() {
+                        new
+                    } else {
+                        format!("{folder}/{new}")
+                    };
+                    (path.clone(), new)
+                })
+            })
             .collect()
     }
 
     async fn apply(&self, op: BatchEdit, pool: &Pool) -> Result<()> {
-        let path = self.root.location();
         let remote = self
             .root
             .host()
@@ -55,14 +81,14 @@ impl Selection {
         };
         // Preflight every intended change before making the first edit.
         for (old, new) in &renames {
-            let dest = self.root.child(new)?;
+            let dest = self.container(new)?.child(split(new).1)?;
             ensure!(
                 dest.stamp(pool).await?.is_none(),
                 "{} already exists",
                 dest.name()
             );
             ensure!(
-                self.root.child(old)?.stamp(pool).await?.is_some(),
+                self.root.descend(old)?.stamp(pool).await?.is_some(),
                 "{old} no longer exists"
             );
         }
@@ -77,7 +103,7 @@ impl Selection {
         );
         if let BatchEdit::Permissions(_) = op {
             for name in &self.names {
-                self.root.child(name)?.check_permissions(pool).await?;
+                self.root.descend(name)?.check_permissions(pool).await?;
             }
         }
         let stopped = |name: &str, index: usize, total: usize| {
@@ -86,7 +112,9 @@ impl Selection {
         match op {
             BatchEdit::Rename { .. } => {
                 for (index, (old, new)) in renames.iter().enumerate() {
-                    files::edit(&path, remote, Edit::Rename(old.clone(), new.clone()))
+                    let folder = self.container(old)?.location();
+                    let rename = Edit::Rename(split(old).1.to_owned(), split(new).1.to_owned());
+                    files::edit(&folder, remote, rename)
                         .await
                         .with_context(|| stopped(old, index, renames.len()))?;
                 }
@@ -94,7 +122,7 @@ impl Selection {
             BatchEdit::Permissions(mode) => {
                 for (index, name) in self.names.iter().enumerate() {
                     self.root
-                        .child(name)?
+                        .descend(name)?
                         .chmod(pool, mode)
                         .await
                         .with_context(|| stopped(name, index, self.names.len()))?;
@@ -106,15 +134,19 @@ impl Selection {
 }
 
 impl Model {
-    /// The selection of the folder in front, as a prompt will act on it.
+    /// The selection of the folder in front, as a prompt will act on it. Each item is
+    /// named by its path under that folder, so one chosen deep in a tree stays itself.
     pub fn selected_items(&self, side: Side) -> Option<Arc<Selection>> {
+        let (names, kinds) = self
+            .pane(side)
+            .selected_paths()
+            .into_iter()
+            .map(|(path, entry)| (path, entry.kind))
+            .unzip();
         Some(Arc::new(Selection {
             root: self.node(side)?,
-            names: self
-                .pane(side)
-                .selection()
-                .map(|e| e.name.clone())
-                .collect(),
+            names,
+            kinds,
         }))
     }
 
@@ -130,25 +162,31 @@ impl Model {
 
     /// Remove the items: to the trash when they are here and `trash` is asked for,
     /// otherwise for good.
-    pub fn remove(&mut self, items: &Selection, kinds: &[explorer::Kind], trash: bool) {
+    pub fn remove(&mut self, items: &Selection, trash: bool) {
         let here = items.root.host().is_none();
         if here && trash {
             self.binned = items
                 .names
                 .iter()
-                .filter_map(|name| match items.root.child(name).ok()? {
+                .filter_map(|path| match items.root.descend(path).ok()? {
                     Node::Local(path) => Some(path),
                     Node::Remote(..) => None,
                 })
                 .collect();
         }
-        for (name, kind) in items.names.iter().zip(kinds) {
-            let edit = if here && trash {
-                Edit::Trash(name.clone())
-            } else {
-                Edit::Delete(name.clone(), *kind)
+        for (path, kind) in items.names.iter().zip(&items.kinds) {
+            // The change is made in the folder the item is listed in, by its own name.
+            let folder = match items.container(path) {
+                Ok(folder) => folder,
+                Err(e) => return self.notice(e.to_string()),
             };
-            self.edit(items.root.clone(), edit);
+            let name = split(path).1.to_owned();
+            let edit = if here && trash {
+                Edit::Trash(name)
+            } else {
+                Edit::Delete(name, *kind)
+            };
+            self.edit(folder, edit);
         }
     }
 
@@ -205,6 +243,7 @@ mod tests {
         let items = Selection {
             root: Node::Local(dir.path().into()),
             names: vec!["launch-a".into(), "launch-b".into(), "other".into()],
+            kinds: vec![explorer::Kind::File; 3],
         };
         assert_eq!(items.renamed("launch-", "new-").len(), 2);
         assert!(
@@ -218,6 +257,32 @@ mod tests {
         items.apply(rename("launch-", "ok-"), &Pool::new()).await?;
         assert_eq!(std::fs::read(dir.path().join("ok-b"))?, b"launch-b");
         assert!(dir.path().join("other").exists());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_item_chosen_deep_in_a_tree_is_changed_where_it_is() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::create_dir(dir.path().join("src"))?;
+        // The same name at the top must be left alone.
+        std::fs::write(dir.path().join("main.ts"), "top")?;
+        std::fs::write(dir.path().join("src/main.ts"), "deep")?;
+        let items = Selection {
+            root: Node::Local(dir.path().into()),
+            names: vec!["src/main.ts".into()],
+            kinds: vec![explorer::Kind::File],
+        };
+        assert_eq!(
+            items.renamed("main", "index"),
+            [("src/main.ts".to_owned(), "src/index.ts".to_owned())]
+        );
+        items.apply(rename("main", "index"), &Pool::new()).await?;
+        assert_eq!(std::fs::read(dir.path().join("src/index.ts"))?, b"deep");
+        assert_eq!(std::fs::read(dir.path().join("main.ts"))?, b"top");
+        assert_eq!(
+            items.container("src/main.ts")?,
+            Node::Local(dir.path().join("src"))
+        );
         Ok(())
     }
 }

@@ -176,7 +176,11 @@ impl Model {
         let showing: Vec<TabId> = self
             .folders
             .iter()
-            .filter(|tab| tab.node().as_ref() == Some(folder))
+            // A tree can be showing the folder under the one it is on.
+            .filter(|tab| {
+                tab.node()
+                    .is_some_and(|shown| &shown == folder || folder.within(&shown))
+            })
             .map(|tab| tab.id)
             .collect();
         for id in showing {

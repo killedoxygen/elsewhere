@@ -37,25 +37,6 @@ fn counted(kinds: &[Kind]) -> String {
 }
 
 impl Desktop {
-    /// The kinds of the items a prompt is about, read from the folder that lists them.
-    fn kinds_of(&self, items: &Selection) -> Vec<Kind> {
-        let listed = self
-            .app
-            .folders
-            .iter()
-            .find(|tab| tab.node().as_ref() == Some(&items.root))
-            .map(|tab| &tab.folder.entries);
-        items
-            .names
-            .iter()
-            .map(|name| {
-                listed
-                    .and_then(|entries| entries.iter().find(|entry| &entry.name == name))
-                    .map_or(Kind::File, |entry| entry.kind)
-            })
-            .collect()
-    }
-
     pub(super) fn sheet(&self, dialog: Dialog, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let (width, body): (f32, Div) = match dialog {
@@ -241,8 +222,7 @@ impl Desktop {
             }
             Dialog::Delete(items) => {
                 danger = true;
-                let kinds = self.kinds_of(items);
-                let what = counted(&kinds);
+                let what = counted(&items.kinds);
                 let (from, qualify) = match items.root.host() {
                     Some(host) => (
                         format!(" from {}", words::paths::host_label(&app.book, host)),
@@ -376,7 +356,7 @@ impl Desktop {
                 if items
                     .renamed(&find, &with)
                     .iter()
-                    .any(|(_, new)| items.root.child(new).is_err())
+                    .any(|(_, new)| items.root.descend(new).is_err())
                 {
                     return self
                         .app
@@ -405,8 +385,7 @@ impl Desktop {
             Dialog::Editor => Action::SetEditor(value),
             Dialog::Pin => Action::Pin(value),
             Dialog::Delete(items) => {
-                let kinds = self.kinds_of(&items);
-                self.app.remove(&items, &kinds, false);
+                self.app.remove(&items, false);
                 return self.dismiss();
             }
             Dialog::Leave(host) => {

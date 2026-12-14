@@ -313,7 +313,7 @@ impl Desktop {
             }
             "delete" if chosen > 0 => {
                 if let Some(items) = self.chosen(s) {
-                    self.remove(s, items);
+                    self.remove(items);
                 }
                 return true;
             }

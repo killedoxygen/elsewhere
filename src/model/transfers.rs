@@ -375,12 +375,19 @@ impl Model {
             }
         };
         let landed = matches!(job.status, Status::Done).then(|| job.task.to.name().to_owned());
-        // What was moved leaves where it came from, now that it is safely across.
-        let moved =
-            (landed.is_some() && job.moving).then(|| (job.task.from.clone(), job.task.kind));
+        // What was moved leaves where it came from, now that it is safely across. Anything
+        // skipped on the way, or left because a folder was merged into one already there,
+        // exists only in the original: then the original stays.
+        let whole = job.skipped == 0 && job.task.policy != Policy::SkipExisting;
+        let arrived_whole = landed.is_some() && job.moving && whole;
+        let left_behind = landed.is_some() && job.moving && !whole;
+        let moved = arrived_whole.then(|| (job.task.from.clone(), job.task.kind));
         let changed = landed.is_some() || job.task.kind == Kind::Folder || root.is_some();
         drop(change);
         self.uploaded_edit(index);
+        if left_behind {
+            self.notice("Not everything could be moved. The original stays where it was.");
+        }
         if let Some((from, kind)) = moved {
             self.edit(
                 from.parent(),

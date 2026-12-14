@@ -770,7 +770,7 @@ impl Desktop {
                 (false, false) => ("Delete…".to_owned(), "Del"),
             };
             let remove = m.item(Icon::Trash, name, keys);
-            m.add(remove, move |d| d.remove(side, items.clone()));
+            m.add(remove, move |d| d.remove(items.clone()));
         }
     }
 
@@ -800,11 +800,10 @@ impl Desktop {
     }
 
     /// Remove the selection: to the trash when it can go there, otherwise after asking.
-    pub(super) fn remove(&mut self, side: Side, items: std::sync::Arc<crate::model::Selection>) {
+    pub(super) fn remove(&mut self, items: std::sync::Arc<crate::model::Selection>) {
         let here = items.root.host().is_none();
         if here && self.app.preferences.trash {
-            let kinds: Vec<Kind> = self.app.pane(side).selection().map(|e| e.kind).collect();
-            self.app.remove(&items, &kinds, true);
+            self.app.remove(&items, true);
             self.app.notice = None;
             self.binned = Some(std::time::Instant::now());
         } else {
