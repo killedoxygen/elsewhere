@@ -443,3 +443,36 @@ fn typing_jumps_to_the_next_name_that_starts_that_way() {
     assert_eq!(folder.jump("s", 1), Some(0));
     assert_eq!(folder.jump("zz", 0), None);
 }
+
+#[test]
+fn parent_order_is_reused_and_only_new_listings_and_sort_changes_invalidate_it() {
+    let mut folder = tree();
+    let at = Location::Remote("/site/src".into());
+    let mut hidden = named(".hidden", Kind::File, 5);
+    hidden.hidden = true;
+    folder.supply(
+        at.clone(),
+        Ok(vec![
+            named("b", Kind::File, 4),
+            named("dir", Kind::Folder, 0),
+            named("a", Kind::File, 7),
+            hidden,
+        ]),
+    );
+    let original = folder.branch_order(&at).unwrap();
+    assert_eq!(&*original, &[1, 2, 0]);
+    folder.search = "s".into();
+    folder.filter();
+    folder.supply(Location::Remote("/site/tests".into()), Ok(vec![]));
+    assert!(Arc::ptr_eq(&original, &folder.branch_order(&at).unwrap()));
+    folder.set_descending(true);
+    assert_eq!(&*folder.branch_order(&at).unwrap(), &[1, 0, 2]);
+    assert_eq!(&*original, &[1, 2, 0]);
+    folder.show_hidden = true;
+    folder.filter();
+    assert_eq!(&*folder.branch_order(&at).unwrap(), &[1, 0, 2, 3]);
+    folder.supply(at.clone(), Ok(vec![named("c", Kind::File, 1)]));
+    assert_eq!(&*folder.branch_order(&at).unwrap(), &[0]);
+    folder.supply(at.clone(), Err("disconnected".into()));
+    assert!(folder.branch_order(&at).is_none());
+}

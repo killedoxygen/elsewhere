@@ -80,7 +80,7 @@ pub struct Folder {
     tree: Tree,
     branches: HashMap<Location, Branch>,
     /// Each read branch in this folder's order, worked out when either changes.
-    orders: HashMap<Location, Arc<Vec<usize>>>,
+    orders: order::Branches,
     /// The branches on show were read before the folder was last read.
     stale: bool,
 }
@@ -123,7 +123,7 @@ impl Folder {
             scroll_to: None,
             tree: Tree::default(),
             branches: HashMap::new(),
-            orders: HashMap::new(),
+            orders: Default::default(),
             stale: false,
         }
     }
@@ -170,7 +170,7 @@ impl Folder {
             // A parent read for one folder is still the parent of its neighbour.
             let near = self.ancestors(ANCESTORS);
             self.branches.retain(|at, _| near.contains(at));
-            self.orders.retain(|at, _| near.contains(at));
+            self.orders.keep(&near);
         }
         self.index = listing.index;
         self.entries = listing.entries;
@@ -566,7 +566,7 @@ impl Folder {
     /// A read branch's entries as positions in this folder's order. Kept between frames:
     /// a parent listing can be long, and a column scrolls through it.
     pub fn branch_order(&self, at: &Location) -> Option<Arc<Vec<usize>>> {
-        self.orders.get(at).cloned()
+        self.orders.get(at)
     }
 
     /// Whether one entry is shown before another among the entries of one folder.
@@ -605,29 +605,15 @@ impl Folder {
         Some((after, depth))
     }
 
-    /// Positions of some other folder's entries, in this folder's order. Worked out
-    /// once per change and kept: see [`Folder::branch_order`].
-    fn ordered(&self, entries: &[Entry]) -> Vec<usize> {
-        order::ordered(
-            entries,
-            self.column,
-            self.descending,
-            self.folders_first,
-            self.show_hidden,
-        )
-    }
-
     /// Lay the tree's rows out again after anything that changes them.
     fn reflow(&mut self) {
-        // Whatever changed the rows may have changed the order branches are shown in.
-        self.orders = self
-            .branches
-            .iter()
-            .filter_map(|(at, branch)| match branch {
-                Branch::Ready(entries) => Some((at.clone(), Arc::new(self.ordered(entries)))),
-                _ => None,
-            })
-            .collect();
+        self.orders.sync(
+            &self.branches,
+            self.column,
+            self.folders_first,
+            self.show_hidden,
+            self.descending,
+        );
         self.tree.rows.clear();
         self.tree.bytes.clear();
         self.tree.lists.clear();
@@ -690,7 +676,7 @@ impl Folder {
         };
         let list = lists.len() as u32;
         lists.push((at.clone(), entries.clone()));
-        let order = self.orders.get(&at).cloned().unwrap_or_default();
+        let order = self.orders.get(&at).unwrap_or_default();
         for &index in order.iter() {
             let row = rows.len() as u32;
             rows.push(Twig {
@@ -771,6 +757,7 @@ impl Folder {
             Ok(entries) => Branch::Ready(Arc::new(entries)),
             Err(why) => Branch::Failed(why),
         };
+        self.orders.forget(&at);
         self.branches.insert(at, branch);
         if !self.nested() {
             // Only the order of the new branch is needed: no rows move.
