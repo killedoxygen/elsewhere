@@ -1,5 +1,5 @@
-//! Files opened in the user's own editor. A save stays local until the user
-//! approves a guarded upload of that exact version.
+//! Manual and automatic saves use one guarded upload path. Each edit has at
+//! most one active upload and remembers the latest save that followed it.
 use super::*;
 use engine::{
     editor::{self, WorkingCopy},
@@ -83,10 +83,12 @@ impl Model {
                 .spawn(editor::watch(copy.file.clone(), copy.saved, move |hash| {
                     send.send(Event::Saved(id, hash))
                 }));
-        self.notice(format!(
-            "Editing {}. Choose Upload changes after you save.",
-            copy.original.name()
-        ));
+        let behavior = if self.preferences.auto_upload_edits {
+            "Saves upload automatically."
+        } else {
+            "Review your changes after saving."
+        };
+        self.notice(format!("Editing {}. {behavior}", copy.original.name()));
         self.edits.insert(
             id,
             EditSession {
@@ -97,6 +99,19 @@ impl Model {
             },
         );
     }
+
+    // Changing the preference is not approval for previously held edits.
+    pub fn toggle_auto_upload(&mut self) {
+        self.preferences.auto_upload_edits = !self.preferences.auto_upload_edits;
+        self.preferences.save();
+    }
+
+    fn upload_if_enabled(&mut self, id: u64) {
+        if self.preferences.auto_upload_edits && !self.quitting {
+            self.upload_edit(id);
+        }
+    }
+
     pub(super) fn saved(&mut self, id: u64, hash: Fingerprint) {
         if self.quitting {
             return;
@@ -108,15 +123,24 @@ impl Model {
         // upload is still crossing. Only its eventual reply says what is live.
         session.pending =
             (session.uploading.is_some() || hash != session.copy.saved).then_some(hash);
-        // A pending decision covers one version. A later save must get its own
-        // approval, including while a retry or a conflict is on screen.
-        if let Some(task) = session.uploading
-            && let Some((index, job)) = self.jobs.find(task)
-            && !matches!(job.status, Status::Running)
-        {
+        if let Some(task) = session.uploading {
+            let Some((index, job)) = self.jobs.find(task) else {
+                return;
+            };
+            if matches!(job.status, Status::Running) {
+                return;
+            }
+            // Never reuse an earlier decision for changed bytes. A paused or
+            // failed upload stays under the user's control on the next save.
+            let waiting = matches!(job.status, Status::Waiting);
             session.pending = (hash != session.copy.saved).then_some(hash);
+            session.uploading = None;
             self.cancel(index);
+            if !waiting {
+                return;
+            }
         }
+        self.upload_if_enabled(id);
     }
 
     pub fn upload_edit(&mut self, id: u64) {
@@ -164,6 +188,9 @@ impl Model {
         let Some(session) = self.edits.get_mut(&id) else {
             return;
         };
+        if session.uploading != Some(job.task.id) {
+            return;
+        }
         if matches!(job.status, Status::Canceled) {
             session.uploading = None;
             self.notice(
@@ -176,7 +203,11 @@ impl Model {
         {
             session.uploading = None;
             session.pending = session.pending.filter(|next| *next != session.copy.saved);
+            let retry_new_save = !matches!(job.status, Status::Paused | Status::Conflict(_));
             self.cancel(index);
+            if retry_new_save {
+                self.upload_if_enabled(id);
+            }
             return;
         }
         if matches!(job.status, Status::Done)
@@ -186,6 +217,8 @@ impl Model {
             session.pending = session.pending.filter(|next| *next != hash);
             session.copy.original = job.task.to.clone();
             session.uploading = None;
+            // A save during upload is compared against what actually landed.
+            self.upload_if_enabled(id);
         }
     }
 
@@ -220,7 +253,7 @@ impl Model {
             if let Some(file) = session.close() {
                 self.notice(format!("Unsynced changes kept at {}", file.display()));
                 if let Some(folder) = file.parent() {
-                    let _ = open::that_detached(folder);
+                    self.open_local(folder.to_path_buf());
                 }
             } else {
                 self.notice("Stopped watching for saves.");

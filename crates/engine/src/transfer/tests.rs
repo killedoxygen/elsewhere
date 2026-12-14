@@ -13,6 +13,42 @@ async fn cancellation_stops_before_writing() {
     assert!(out.is_empty());
 }
 
+#[tokio::test]
+async fn single_file_comparison_does_not_replace_after_either_file_changed() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let from = dir.path().join("from");
+    let to = dir.path().join("to");
+    std::fs::write(&from, "original")?;
+    std::fs::write(&to, "existing")?;
+    let engine = Engine {
+        pool: Pool::default(),
+        slots: Arc::new(Semaphore::new(PARALLEL_FILES)),
+    };
+    let mut task = Transfer::new(
+        Node::Local(from.clone()),
+        Node::Local(to.clone()),
+        Kind::File,
+    );
+    task.policy = Policy::Replace;
+    let reviewed = task.from.file(&engine.pool).await?;
+    task.guard = Some(Guard {
+        source_info: Some((reviewed.size, reviewed.modified)),
+        approved: task.to.stamp(&engine.pool).await?,
+        ..Default::default()
+    });
+    std::fs::write(&to, "concurrent edit")?;
+    let error = task.run(engine.clone(), Arc::default()).await.unwrap_err();
+    assert!(error.is::<Conflict>());
+    assert_eq!(std::fs::read_to_string(&to)?, "concurrent edit");
+
+    task.guard.as_mut().unwrap().approved = task.to.stamp(&engine.pool).await?;
+    std::fs::write(&from, "changed since comparison")?;
+    let error = task.run(engine, Arc::default()).await.unwrap_err();
+    assert!(error.to_string().contains("source changed"));
+    assert_eq!(std::fs::read_to_string(to)?, "concurrent edit");
+    Ok(())
+}
+
 // Exercises a real OpenSSH subsystem over pipes without logging in to a host.
 #[tokio::test]
 #[ignore = "requires openssh-sftp-server"]

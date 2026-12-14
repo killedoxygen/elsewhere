@@ -44,7 +44,11 @@ Simple SSH aliases with a literal `HostName` and optional `User` and `Port` can 
 
 ## Work with files
 
-Each tab shows the current folder and, for remote folders, the host. Click its name to edit the path. Use the chevron to copy the path or jump to an enclosing folder. The folder menu includes **Both folders** for comparing, pairing and swapping sides.
+Use the **Up** arrow in either pane to go to its parent folder. Elsewhere highlights the folder you left. The tab chevron opens Back, Forward and the full trail up to the root. Click the tab name to edit its path.
+
+The **View** button beside Up switches between List, Icons, Tree and Columns. The folder menu includes **Both folders** for comparing, pairing and swapping sides.
+
+Double-click or press Enter to enter a folder, open a local file in its default app or preview a remote file. Opening a remote file never writes to the other pane. Use **Edit** to work on text, or choose **Download** to save a copy. Space opens a preview on either side. Scroll with the wheel, Up and Down, Page Up and Page Down, Home or End. Left and Right step between files.
 
 Drag files from either pane to the other, onto a subfolder, or straight onto a tab. You can start a download while an upload is running. Each drop copies only to the destination under the pointer. Esc cancels the drag and keeps your selection. In narrow windows, the other pane stays visible as a tab.
 
@@ -61,7 +65,9 @@ Use Command in place of Ctrl on macOS.
 | Tab | Cross the seam. On the first connection, Tab focuses a decision and Space confirms it. Enter never accepts a host key |
 | Ctrl+B | Show or put away the shelf |
 | Ctrl+L | Type a path or host address. Use the arrow keys to choose a folder and Tab to complete its name |
-| Alt+↑, Alt+←, Alt+→ | The folder above, back and forward |
+| Backspace or Alt+↑ | Up one folder (also Command+↑ on macOS) |
+| Alt+←, Alt+→ | Back and forward (also Command+[ and Command+] on macOS) |
+| Enter | Open the selected item (also Command+↓ on macOS) |
 | Ctrl+1 to 4 | List, icons, tree or columns |
 | Ctrl+F | Filter the current listing |
 | Ctrl+Shift+F | Search below this folder. Enter reveals a result and Esc returns to the folder |
@@ -72,7 +78,7 @@ Use Command in place of Ctrl on macOS.
 | Shift+Space | See both versions of a file that is on both sides |
 | Ctrl+E | Edit a text file in your preferred editor |
 | Ctrl+Enter | Send the selection across the seam |
-| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut and paste, including from another connected host |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut and paste, including from another connected host. Esc cancels a cut and leaves a copy on the clipboard |
 | Ctrl+D | Duplicate |
 | F2 | Rename in the row, or part of several names at once |
 | Ctrl+N, Ctrl+Shift+N | New file, new folder |
@@ -94,7 +100,9 @@ You can follow progress in the destination folder. A notification collects confl
 
 Drag the left edge of a column heading to adjust its width. In icon view, Elsewhere requests thumbnails for visible pictures up to 2 MiB on remote hosts and 24 MiB locally. Larger images keep their file icon.
 
-Remote edits use a local working copy. Keep Elsewhere running while you edit. After saving, choose **Review** and then **Upload changes**. If the remote file has changed, Elsewhere asks before replacing it. **Discard** stops watching and keeps your unsent working copy on this computer. **Settings → Files open in your editor** shows your working copies.
+Remote edits use a local working copy. Keep Elsewhere running while you edit. By default, choose **Review** and then **Upload changes** after saving. **Discard** stops watching and keeps the unsent working copy on this computer. **Settings → Files open in your editor** shows your working copies.
+
+Turn on **Upload remote files on save** in the review window or Settings to send future saves automatically for all remote edits. Pending changes still need approval. Both modes check the working copy and original connection and ask before replacing a changed remote file.
 
 If a file already exists, you can compare the two versions before choosing **Skip**, **Replace** or **Keep both**. In the Transfers popover you can apply one decision to a group of conflicts in the same folder. New conflicts still need a separate decision.
 

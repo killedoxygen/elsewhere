@@ -39,6 +39,7 @@ impl Model {
             .filter_map(|tab| tab.node())
             .collect();
         if targets.is_empty() {
+            self.notice("Choose a different destination folder.");
             return;
         }
         let tab = self.folders.front(side);
@@ -114,40 +115,37 @@ impl Model {
         self.send_to(entries, &[to]);
     }
 
-    /// Copy one item into a folder under another name.
-    pub fn send_as(&mut self, from: Node, folder: Node, name: &str) {
-        match folder.child(name) {
-            Ok(to) => self.add_tasks(vec![Transfer::new(from, to, Kind::File)]),
-            Err(e) => self.notice(e.to_string()),
-        }
-    }
-
-    /// Copy one file into a folder over the one of its name there, without asking again.
-    pub fn replace(&mut self, from: Node, folder: Node) {
-        match folder.child(from.name()) {
-            Ok(to) => {
-                let mut task = Transfer::new(from, to, Kind::File);
-                task.policy = Policy::Replace;
-                self.add_tasks(vec![task])
-            }
-            Err(e) => self.notice(e.to_string()),
-        }
-    }
-
-    /// Copy an item beside itself under a new name.
     pub fn duplicate(&mut self, side: Side) {
-        let tasks = self
-            .selection(side)
-            .into_iter()
-            .filter_map(|(from, kind)| {
-                let to = from.parent().child(&copy_name(from.name())).ok()?;
-                Some(Transfer::new(from, to, kind))
-            })
-            .collect();
-        self.add_tasks(tasks);
+        self.paste_copies(self.selection(side), None);
     }
 
-    pub(super) fn add_tasks(&mut self, tasks: Vec<Transfer>) {
+    /// Paste beside the original is Duplicate, never Replace. Without an
+    /// explicit destination each item stays in its own parent folder.
+    pub(super) fn paste_copies(&mut self, items: Vec<(Node, Kind)>, folder: Option<&Node>) {
+        let tasks = items
+            .into_iter()
+            .map(|(from, kind)| {
+                let parent = from.parent();
+                let dest = folder.unwrap_or(&parent);
+                let to = if dest == &parent {
+                    dest.child(&copy_name(from.name()))?
+                } else {
+                    dest.child(from.name())?
+                };
+                Ok(Transfer::new(from, to, kind))
+            })
+            .collect::<Result<Vec<_>>>();
+        match tasks {
+            Ok(tasks) => self.add_tasks(tasks),
+            Err(error) => self.notice(error.to_string()),
+        }
+    }
+
+    pub(super) fn add_tasks(&mut self, mut tasks: Vec<Transfer>) {
+        tasks.retain(|task| task.from != task.to);
+        if tasks.is_empty() {
+            return;
+        }
         self.jobs.extend(tasks.into_iter().map(|task| {
             let mut job = Job::new(task);
             job.route = job.task.route(&self.pool);

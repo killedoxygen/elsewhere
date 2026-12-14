@@ -100,9 +100,14 @@ pub fn of_pair(app: &Model, pair: &engine::book::Pair) -> (Place, Place) {
 /// A folder as a few words: `~/sites/atlas on studio`, or just the path when it is here.
 pub fn sentence(app: &Model, node: &Node) -> String {
     let place = of(app, node);
+    let path = if place.path == "~" {
+        "Home".to_owned()
+    } else {
+        place.path
+    };
     match place.host {
-        Some(host) => format!("{} on {}", place.path, host_label(&app.book, &host)),
-        None => place.path,
+        Some(host) => format!("{path} on {}", host_label(&app.book, &host)),
+        None => path,
     }
 }
 

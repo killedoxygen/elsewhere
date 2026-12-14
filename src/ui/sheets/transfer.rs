@@ -6,26 +6,15 @@ use std::sync::atomic::Ordering::Relaxed;
 use words::jobs;
 
 impl Desktop {
-    /// A place as two quiet words and a path: "From  studio, ~/sites/atlas".
+    /// Keep a short location next to its preposition, even for Home.
     fn place_line(&self, title: &'static str, node: &engine::transfer::Node) -> Div {
-        let p = self.palette;
-        row()
-            .min_h(px(24.))
-            .gap(px(10.))
-            .items_start()
-            .child(detail(title, p.ink_3).w(px(44.)).flex_none().pt(px(2.)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(words::paths::sentence(&self.app, node)),
-            )
+        self.sentence(title, words::paths::sentence(&self.app, node))
     }
 
     pub(super) fn edits(&self, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let mut rows = col()
-            .max_h(px(self.layout.height - 170.))
+            .max_h(px((self.layout.height - 216.).max(metric::ROW)))
             .id("open-edits")
             .overflow_y_scroll();
         for (&id, edit) in &self.app.edits {
@@ -99,15 +88,32 @@ impl Desktop {
             1 => "1 file is open in your editor.".to_owned(),
             n => format!("{n} files are open in your editor."),
         };
+        let auto = self.app.preferences.auto_upload_edits;
+        let option = kit::line(p)
+            .check(tick(auto, false, p))
+            .name("Upload remote files on save")
+            .into_row()
+            .tap("auto-upload-edits", cx, |d: &mut Self| {
+                d.app.toggle_auto_upload()
+            })
+            .role(Role::CheckBox)
+            .aria_label("Upload remote files on save")
+            .aria_toggled(if auto { Toggled::True } else { Toggled::False });
+        let note = if auto {
+            "Future saves upload automatically. Changes already held here still need approval."
+        } else {
+            "Review changes before uploading them."
+        };
         col()
             .gap(px(10.))
-            .child(self.sentence(say, "Choose which saved changes to upload."))
+            .child(self.sentence(say, note))
             .child(rows)
-            .child(row().justify_end().child(primary("Done", p).tap(
-                "done-edits",
-                cx,
-                Self::dismiss,
-            )))
+            .child(
+                row()
+                    .gap(px(8.))
+                    .child(div().flex_1().min_w_0().child(option))
+                    .child(primary("Done", p).tap("done-edits", cx, Self::dismiss)),
+            )
     }
 
     pub(super) fn transfer_details(&self, id: u64, cx: &Context<Self>) -> Div {

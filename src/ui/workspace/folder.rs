@@ -234,10 +234,11 @@ impl Host for Desktop {
             mark.flash = self.motion.arrival(*landed);
             mark.when = Some("Just now".into());
         }
-        if !self.view.cut.is_empty()
+        let cut = self.app.cut_files();
+        if !cut.is_empty()
             && self
                 .node_of(key, row)
-                .is_some_and(|node| self.view.cut.contains(&node))
+                .is_some_and(|node| cut.contains(&node))
         {
             mark.dim = true;
         }

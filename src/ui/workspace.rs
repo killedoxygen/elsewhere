@@ -51,13 +51,29 @@ impl Desktop {
                 );
                 continue;
             }
-            let area = col()
+            let mut area = col()
                 .id(("side", side as usize))
                 .w(px(width))
                 .flex_none()
                 .overflow_hidden()
                 .bg(p.surface);
             let stage = self.app.stage(id);
+            if stage == Stage::Open && !self.searching(id) && self.editing.is_none() {
+                for (button, nav) in [
+                    (NavigationDirection::Back, explorer::folder::Nav::Back),
+                    (NavigationDirection::Forward, explorer::folder::Nav::Forward),
+                ] {
+                    area = area.on_mouse_down(
+                        MouseButton::Navigate(button),
+                        cx.listener(move |d, _, w, cx| {
+                            cx.stop_propagation();
+                            d.focus.focus(w, cx);
+                            d.apply(Action::History(side, nav));
+                            cx.notify();
+                        }),
+                    );
+                }
+            }
             let area = area.when(matches!(stage, Stage::Asking | Stage::Opening), |area| {
                 area.relative().child(kit::halftone_corner(
                     ("connection-paper", id),

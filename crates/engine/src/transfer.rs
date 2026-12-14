@@ -252,6 +252,12 @@ impl Transfer {
             );
         }
         let _ = progress.source.set(meta.clone());
+        if let Some(reviewed) = self.guard.as_ref().and_then(|g| g.source_info) {
+            ensure!(
+                meta.kind == self.kind && reviewed == (meta.size, meta.modified),
+                "The source changed since review. Compare again."
+            );
+        }
         if let Some(under) = &self.under {
             self.ensure_parents(under, &engine.pool).await?;
         }
@@ -260,12 +266,6 @@ impl Transfer {
                 meta.kind == self.kind,
                 "The source type changed since review."
             );
-            if let Some(reviewed) = self.guard.as_ref().and_then(|g| g.source_info) {
-                ensure!(
-                    reviewed == (meta.size, meta.modified),
-                    "The source changed since review. Compare again."
-                );
-            }
             self.ensure_parents(root, &engine.pool).await?;
             if self.kind == Kind::Folder {
                 return self.to.create_dir(&engine.pool).await;

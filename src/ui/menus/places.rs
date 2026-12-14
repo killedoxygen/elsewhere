@@ -6,6 +6,22 @@ impl Desktop {
     /// Resolve the full trail only on demand. Put the nearest parent first.
     pub(super) fn ancestors_menu(&self, m: &mut MenuList, side: Side) {
         let pane = self.app.pane(side);
+        if !pane.back.is_empty() {
+            m.action(
+                Icon::Back,
+                "Back",
+                "Alt ←",
+                Action::History(side, explorer::folder::Nav::Back),
+            );
+        }
+        if !pane.forward.is_empty() {
+            m.action(
+                Icon::Forward,
+                "Forward",
+                "Alt →",
+                Action::History(side, explorer::folder::Nav::Forward),
+            );
+        }
         m.run(Icon::GoTo, "Edit path", "Ctrl L", move |d| {
             d.open_path(side)
         });
@@ -14,11 +30,11 @@ impl Desktop {
         if parents.len() > 1 {
             m.gap();
             m.heading("Enclosing folders");
-            for parent in parents.into_iter().rev().skip(1) {
+            for (i, parent) in parents.into_iter().rev().skip(1).enumerate() {
                 m.action(
-                    Icon::Folder,
+                    if i == 0 { Icon::Up } else { Icon::Folder },
                     parent.name,
-                    "",
+                    if i == 0 { "Alt ↑" } else { "" },
                     Action::Navigate(side, parent.location),
                 );
             }

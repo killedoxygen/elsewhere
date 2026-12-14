@@ -276,7 +276,13 @@ fn interact<H: Host>(
                 cx.stop_propagation();
                 host.act(key, Intent::Focus, w, cx);
                 let (extend, toggle) = (event.modifiers.shift, event.modifiers.secondary(cx));
-                if event.click_count == 2 {
+                if event.click_count == 2
+                    && !extend
+                    && !toggle
+                    && host
+                        .folder(key)
+                        .is_some_and(|f| f.generation == generation && f.focus == Some(row))
+                {
                     host.act(key, Intent::Open(row), w, cx);
                 } else if !selected || extend || toggle {
                     host.act(key, select(extend, toggle), w, cx);

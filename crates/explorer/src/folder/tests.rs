@@ -29,6 +29,25 @@ fn focus_follows_selected_files_when_the_listing_refreshes() {
 }
 
 #[test]
+fn returning_to_parent_reveals_the_previous_folder_in_every_view() {
+    for mode in Mode::ALL {
+        let home = Location::Remote("/home/demo".into());
+        let mut pane = Folder::new(home.clone());
+        pane.set_mode(mode);
+        let children = || vec![named("aaa", Kind::Folder, 0), named("src", Kind::Folder, 0)];
+        pane.loaded(Nav::Go, home.child("src"), vec![]);
+        pane.loaded(Nav::Back, home.clone(), children());
+        assert_eq!(pane.focus, Some(1));
+        assert_eq!(pane.scroll_to, Some(1));
+        assert_eq!(pane.forward.last(), Some(&home.child("src")));
+        pane.loaded(Nav::Forward, home.child("src"), vec![]);
+        assert!(pane.selected.is_empty());
+        pane.loaded(Nav::Go, home, children());
+        assert_eq!(pane.selection().next().unwrap().name, "src");
+    }
+}
+
+#[test]
 fn folders_stay_first_and_filter_resets_selection() {
     let mut p = Folder::new(Location::Remote("/".into()));
     let files = ["z", "A", "b", ".dot"]

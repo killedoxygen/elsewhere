@@ -141,7 +141,11 @@ impl Desktop {
             return None;
         }
         let source = app.folders.front(from);
-        let target = app.folders.front(from.opposite());
+        let target = app
+            .folders
+            .targets(from)
+            .into_iter()
+            .find(|tab| app.stage(tab.id) == Stage::Open)?;
         Some(verb(source.is_here(), target.is_here()))
     }
 }

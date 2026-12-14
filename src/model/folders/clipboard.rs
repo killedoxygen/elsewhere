@@ -7,6 +7,7 @@ use engine::{
 };
 use explorer::Kind;
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::{Arc, atomic::Ordering::Relaxed},
 };
@@ -20,8 +21,8 @@ pub struct Export {
 pub struct Clipboard {
     system: Option<arboard::Clipboard>,
     references: Vec<(Node, Kind)>,
-    /// The references were cut: pasting them moves them.
-    cut: bool,
+    /// The same set drives both row dimming and the next paste's move intent.
+    cut: HashSet<Node>,
     /// Retire the copy confirmation on paste without clearing newer messages.
     feedback: Option<std::time::Instant>,
     export: Option<Export>,
@@ -45,7 +46,7 @@ impl Clipboard {
     fn set(&mut self, items: Vec<(Node, Kind)>) -> Result<()> {
         ensure!(!items.is_empty(), "Choose files to copy.");
         self.serial = self.serial.wrapping_add(1);
-        self.cut = false;
+        self.cut.clear();
         self.references = items;
         self.export = None;
         let paths: Vec<_> = self
@@ -172,16 +173,27 @@ impl Model {
             Err(e) => e.to_string(),
         });
     }
-    /// Copy the selection so that pasting it moves it. Returns what was cut.
-    pub fn cut(&mut self, side: Side) -> Vec<Node> {
-        let items = self.selection(side);
-        if let Err(error) = self.clipboard.set(items.clone()) {
+    pub fn cut(&mut self, side: Side) {
+        if let Err(error) = self.clipboard.set(self.selection(side)) {
             self.notice(error.to_string());
-            return Vec::new();
+            return;
         }
-        self.clipboard.cut = true;
+        let clipboard = &mut self.clipboard;
+        clipboard.cut = clipboard
+            .references
+            .iter()
+            .map(|(node, _)| node.clone())
+            .collect();
         self.clipboard_notice("Cut. Paste somewhere to move it there.");
-        items.into_iter().map(|(node, _)| node).collect()
+    }
+
+    pub fn cut_files(&self) -> &HashSet<Node> {
+        &self.clipboard.cut
+    }
+
+    pub fn cancel_cut(&mut self) {
+        self.clipboard.cut.clear();
+        self.clipboard_notice("Cut canceled. Paste will copy the files.");
     }
 
     /// How many files a paste would bring, when the clipboard holds any of ours.
@@ -195,7 +207,7 @@ impl Model {
         {
             self.notice = None;
         }
-        let cut = std::mem::take(&mut self.clipboard.cut);
+        let cut = !std::mem::take(&mut self.clipboard.cut).is_empty();
         match self.clipboard.read() {
             Ok(items) => {
                 if let Some(host) = items
@@ -224,7 +236,7 @@ impl Model {
                     return self.notice("Choose a destination outside the folder you’re pasting.");
                 }
                 if !moving {
-                    return self.send_to(items, &[folder]);
+                    return self.paste_copies(items, Some(&folder));
                 }
                 // Within one place a move is a rename. Across places, or across disks of
                 // this computer, it is a copy that removes what it copied once it has

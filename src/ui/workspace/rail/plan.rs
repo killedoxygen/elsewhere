@@ -84,8 +84,18 @@ pub(super) fn plan(m: &Measured) -> Plan {
             available += m.after[last] + offset(last == 0);
         }
     }
-    while available < minimum && spare < m.spare.len() {
-        available += m.spare[spare];
+    // Dropping the new-tab shortcut buys room for the label. Only drop
+    // further actions when even a short name and its path menu would not fit.
+    for &width in &m.spare {
+        let required = if spare == 0 {
+            minimum
+        } else {
+            minimum.min(82.)
+        };
+        if available >= required {
+            break;
+        }
+        available += width;
         spare += 1;
     }
     let front_width = desired.min(available.max(0.));
@@ -152,8 +162,8 @@ mod tests {
                 }
                 for editing in [true, false] {
                     let m = Measured {
-                        room: width - chrome - 56.,
-                        spare: vec![28., 28.],
+                        room: width - chrome - 4. * metric::CONTROL,
+                        spare: vec![metric::CONTROL; 3],
                         before: vec![62., 154.],
                         after: vec![69., 100.],
                         face: 246.,
@@ -161,8 +171,8 @@ mod tests {
                     };
                     let p = plan(&m);
                     let more = if p.hidden() > 0 { MORE } else { 0. };
-                    let used =
-                        p.width + more + chrome + 56. - m.spare[..p.spared].iter().sum::<f32>();
+                    let used = p.width + more + chrome + 4. * metric::CONTROL
+                        - m.spare[..p.spared].iter().sum::<f32>();
                     assert!(used <= width + 0.001, "{width}, {chrome}, {p:?}");
                     assert!(p.front_width >= 50. && p.front_width <= FIELD, "{p:?}");
                     assert!(p.dropped.0.abs_diff(p.dropped.1) <= 1);

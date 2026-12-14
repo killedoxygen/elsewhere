@@ -2,6 +2,7 @@
 //! All measurements include the actual margin of each non-shrinking control.
 mod front;
 mod plan;
+mod tools;
 
 use super::*;
 use crate::model::{Place, Tab};
@@ -27,7 +28,7 @@ const RIM: f32 = 2.;
 const GAP: f32 = 7.;
 const EDGE: f32 = 8.;
 /// Keep the far pane within reach even if the current pane has many tabs.
-const OTHER_MAX: f32 = 108.;
+const OTHER_MAX: f32 = 96.;
 // Only the area above the rim belongs to the tab label.
 const CENTRE: f32 = RAIL - (FRONT + RIM) / 2.;
 pub(super) const LIFT: f32 = RAIL - CENTRE - metric::CONTROL / 2.;
@@ -253,6 +254,10 @@ impl Desktop {
             Piece::new(0., kit::window::grip(("grip", side as usize), cx)),
         ];
         if listing && !editing {
+            let id = self.app.folders.front(side).id;
+            if self.app.listing(side) && !self.comparing() && !self.searching(id) {
+                pieces.extend(self.folder_tools(side, cx));
+            }
             pieces.push(
                 Piece::new(
                     metric::CONTROL,
@@ -263,7 +268,7 @@ impl Desktop {
                         cx,
                     )
                     .mb(px(LIFT))
-                    .tooltip(hint("This folder", p)),
+                    .when(self.menu.is_none(), |b| b.tooltip(hint("This folder", p))),
                 )
                 .spare(),
             );

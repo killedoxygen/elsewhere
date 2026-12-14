@@ -7,7 +7,7 @@ const MOVING: &[(&str, &str)] = &[
     ("⇧ ↑", "Extend the selection"),
     ("Ctrl A", "Select everything"),
     ("↵", "Open"),
-    ("Alt ↑", "The folder above"),
+    ("Alt ↑", "Up one folder (also Backspace)"),
     ("Alt ←", "Back, and → forward"),
     ("Alt ↓", "The folders beside this one"),
     ("Tab", "Cross the seam"),

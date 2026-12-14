@@ -20,9 +20,9 @@ pub enum Dialog {
     Transfer(u64),
     /// Name the two folders in front as a pair.
     Pin,
-    Preview(Side, usize, Node),
+    Preview(Side, Node),
     /// The same name on both sides, and which of the two is being looked at.
-    Versions(String, Side),
+    Versions(crate::model::Versions, Side),
     Info(Arc<Selection>),
     Settings,
     Keys,
@@ -111,7 +111,9 @@ pub enum Menu {
     Tab(TabId),
     /// The tabs that did not fit on one side's rail.
     Tabs(Side),
-    /// The folder in front on one side: new things, layout, what is shown.
+    /// Layout and visibility options for one pane.
+    View(Side),
+    /// Commands for the folder in front on one side.
     Folder(Side),
     /// The selection of one side, from the row that was clicked.
     File(Side, usize),
@@ -157,8 +159,6 @@ pub struct View {
     pub places: Vec<places::Place>,
     /// The shelf is on show this frame.
     pub shelf: bool,
-    /// The files on the clipboard were cut: they are drawn fainter until pasted.
-    pub cut: Vec<Node>,
 }
 
 impl View {

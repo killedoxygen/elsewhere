@@ -85,8 +85,8 @@ impl Desktop {
             ),
             Dialog::Keys => (872., self.keys_sheet()),
             Dialog::Transfer(id) => (448., self.transfer_details(id, cx)),
-            Dialog::Preview(side, _, node) => (760., self.preview(side, node, cx)),
-            Dialog::Versions(name, shown) => (1080., self.versions(&name, shown, cx)),
+            Dialog::Preview(side, node) => (760., self.preview(side, node, cx)),
+            Dialog::Versions(files, shown) => (1080., self.versions(files, shown, cx)),
             Dialog::Info(items) => (322., self.info(&items, cx)),
             Dialog::Edits => (480., self.edits(cx)),
             Dialog::Review { source, both } => (458., self.review(source, both, cx)),
@@ -480,21 +480,40 @@ impl Desktop {
                 self.view.on_second = !self.view.on_second;
                 self.view.focus_prompt = Focus::TakeAndSelect;
             }
-            ("tab" | "left" | "right", Dialog::Versions(name, side)) => {
+            ("tab" | "left" | "right", Dialog::Versions(files, side)) => {
                 let next = match key {
                     "left" => Side::Left,
                     "right" => Side::Right,
                     _ => side.opposite(),
                 };
-                self.view.dialog = Some(Dialog::Versions(name, next));
+                self.view.dialog = Some(Dialog::Versions(files, next));
             }
+            (
+                "up" | "down" | "pageup" | "pagedown" | "home" | "end",
+                Dialog::Preview(side, ..) | Dialog::Versions(_, side),
+            ) => self.scroll_preview(side, key),
             (_, Dialog::Versions(..)) => return false,
-            ("up" | "down" | "left" | "right", Dialog::Preview(side, index, _)) => {
-                if let Some(next) =
-                    index.checked_add_signed(if matches!(key, "up" | "left") { -1 } else { 1 })
-                {
+            ("left" | "right", Dialog::Preview(side, _)) => {
+                let pane = self.app.pane(side);
+                let step = if key == "left" { -1 } else { 1 };
+                let next = std::iter::successors(pane.focus, |i| i.checked_add_signed(step))
+                    .skip(1)
+                    .take_while(|&i| i < pane.rows())
+                    .find(|&i| pane.at(i).kind == Kind::File);
+                if let Some(next) = next {
                     self.apply(Action::Preview(side, next))
                 }
+            }
+            ("e", Dialog::Preview(side, file))
+                if m.secondary(cx)
+                    && !held
+                    && matches!(
+                        self.app.preview[side as usize],
+                        crate::model::Preview::Text(..)
+                    ) =>
+            {
+                self.dismiss();
+                self.apply(Action::EditFile(file))
             }
             // Nothing that removes or closes goes ahead on a key held down from before.
             (

@@ -6,7 +6,7 @@ pub struct Crumb {
     pub location: Location,
 }
 
-/// Steps from `home` or the root down to `path`.
+/// Reach the root even when the path passes through Home.
 pub fn trail(path: &Location, home: &Location) -> Vec<Crumb> {
     let mut steps = Vec::new();
     let mut next = Some(path.clone());
@@ -24,11 +24,7 @@ pub fn trail(path: &Location, home: &Location) -> Vec<Crumb> {
                 Location::Remote(p) => p.rsplit('/').next().unwrap_or(p).to_owned(),
             }
         };
-        next = if &location == home {
-            None
-        } else {
-            location.parent()
-        };
+        next = location.parent();
         steps.push(Crumb { name, location });
     }
     steps.reverse();
@@ -40,7 +36,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn trails_start_at_home_when_inside_it() {
+    fn home_is_a_waypoint_not_a_navigation_boundary() {
         let home = Location::Remote("/home/demo".into());
         let names = |path: &str| {
             trail(&Location::Remote(path.into()), &home)
@@ -48,8 +44,11 @@ mod tests {
                 .map(|c| c.name)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(names("/home/demo/sites/atlas"), ["Home", "sites", "atlas"]);
+        assert_eq!(
+            names("/home/demo/sites/atlas"),
+            ["Root", "home", "Home", "sites", "atlas"]
+        );
         assert_eq!(names("/var/www"), ["Root", "var", "www"]);
-        assert_eq!(names("/home/demo"), ["Home"]);
+        assert_eq!(names("/home/demo"), ["Root", "home", "Home"]);
     }
 }

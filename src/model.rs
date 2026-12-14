@@ -17,7 +17,7 @@ pub use compare::{Comparison, Line, Table};
 pub use editing::EditSession;
 pub use folders::{
     Ask, BatchEdit, Folders, Picture, PictureId, Place, Preview, Review, Search, Selection, Stage,
-    Tab, TabId,
+    Tab, TabId, Versions,
 };
 pub use preferences::Preferences;
 pub use rows::Rows;

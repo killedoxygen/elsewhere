@@ -1,6 +1,5 @@
 //! The menus. Each has one scope: a file, a folder, several things, the folder in front,
-//! its order, a tab, or both folders. Anything that is on or off carries a tick box, and
-//! the action that sends is always first.
+//! its order, a tab, or both folders. Anything that is on or off carries a tick box.
 mod files;
 mod navigation;
 mod places;
@@ -97,7 +96,7 @@ impl<'a, 'b> MenuList<'a, 'b> {
         }
     }
 
-    /// The first item of a menu that sends: drawn stronger than the rest.
+    /// An explicit transfer always names its destination.
     pub fn send(&mut self, icon: Icon, name: impl Into<SharedString>, action: Action) {
         let item = self.item(icon, name, "Ctrl ↵").strong(true);
         self.add(item, move |d| d.apply(action.clone()))
@@ -223,6 +222,12 @@ impl<'a, 'b> MenuList<'a, 'b> {
         })
     }
 
+    pub fn auto_upload(&mut self, on: bool) {
+        self.toggle("Upload remote files on save", "", on, |d| {
+            d.app.toggle_auto_upload()
+        });
+    }
+
     /// Something that is on or off. The menu stays open, so several can be changed.
     pub fn toggle(
         &mut self,
@@ -246,7 +251,7 @@ impl<'a, 'b> MenuList<'a, 'b> {
 fn width_of(menu: Menu) -> f32 {
     match menu {
         Menu::Protocols => 174.,
-        Menu::Tabs(_) | Menu::Beside(..) | Menu::Past(_) | Menu::Order(_) => 232.,
+        Menu::Tabs(_) | Menu::Beside(..) | Menu::Past(_) | Menu::Order(_) | Menu::View(_) => 232.,
         _ => 262.,
     }
 }
@@ -339,6 +344,7 @@ impl Desktop {
                 }
             }
             Menu::File(side, row) => self.file_menu(&mut m, side, row),
+            Menu::View(side) => self.view_menu(&mut m, side),
             Menu::Folder(side) => self.folder_menu(&mut m, side),
         }
         m
@@ -348,7 +354,10 @@ impl Desktop {
         let p = self.palette;
         let width = width_of(menu);
         let m = self.menu_items(menu, cx);
-        let rightward = matches!(menu, Menu::Folder(_) | Menu::Tabs(_) | Menu::Transfers);
+        let rightward = matches!(
+            menu,
+            Menu::Folder(_) | Menu::View(_) | Menu::Tabs(_) | Menu::Transfers
+        );
         let x = (f32::from(pos.x) - if rightward { width - 20. } else { 12. })
             .clamp(8., (self.layout.width - width - 8.).max(8.));
         let y = f32::from(pos.y);
@@ -377,6 +386,7 @@ impl Desktop {
                         Menu::Protocols => "Protocol",
                         Menu::Tab(_) => "Tab",
                         Menu::Tabs(_) => "Other tabs",
+                        Menu::View(_) => "View",
                         Menu::Folder(_) => "Folder",
                         Menu::File(..) => "Selection",
                         Menu::Pair => "Both folders",

@@ -15,6 +15,9 @@ key ctrl+shift+d
 key Return
 key ctrl+shift+s
 sleep 0.6
+# Select the upload side explicitly. Opening the remote tab may finish
+# after the first mouse click on a slow runner.
+key Left
 key Return
 # Opening the summary must not enqueue anything until confirmed.
 test ! -e "$remote/Home.txt"
@@ -55,8 +58,16 @@ echo saved > "$working"
 sleep 2
 if cmp -s "$remote/README.md" "$working"; then echo "Save uploaded without confirmation" >&2; exit 1; fi
 key ctrl+shift+j
-key u
-key Return
+# Turning the preference on must not send an edit already held for review.
+key End Return
+grep -q '"auto_upload_edits":true' "$XDG_CONFIG_HOME/elsewhere/ui.json"
+sleep .7
+grep -qx local "$remote/README.md"
+key Home Return
+expect_file "$remote/README.md" "$working"
+# An atomic save should be picked up without another review.
+echo automatic > "$working.next"
+mv "$working.next" "$working"
 expect_file "$remote/README.md" "$working"
 
 # A competing edit must survive saving the working copy. Resolve the conflict
@@ -65,15 +76,22 @@ sleep 0.5
 echo concurrent > "$remote/README.md"
 echo mine > "$working"
 sleep 2
-key ctrl+shift+j
-key u
-key Return
-sleep .8
+grep -qx concurrent "$remote/README.md"
 key ctrl+shift+j
 key k
 key Return
 expect_file "$remote/README copy.md" "$working"
 grep -qx concurrent "$remote/README.md"
+key ctrl+comma
+xdotool type 'upload'
+key Return Escape
+grep -q '"auto_upload_edits":false' "$XDG_CONFIG_HOME/elsewhere/ui.json"
+echo held > "$working"
+sleep 1.8
+grep -qx mine "$remote/README copy.md"
+key ctrl+shift+j
+key u Return
+expect_file "$remote/README copy.md" "$working"
 # Local file lists have no text representation on X11. Ctrl+V must still work.
 sleep 0.4
 echo clipboard > "$local_dir/clipboard.txt"
@@ -81,10 +99,20 @@ click 270 431
 key ctrl+r
 sleep 0.5
 click 270 116
-key ctrl+c
+# Canceling a cut must clear the move intent as well as the dimmed row.
+key ctrl+x
+key Escape
 click 800 431
 key ctrl+v
 expect_file "$remote/clipboard.txt" "$local_dir/clipboard.txt"
+sleep .5
+grep -qx clipboard "$local_dir/clipboard.txt"
+# Pasting in the same folder duplicates instead of asking to overwrite itself.
+click 270 431
+key ctrl+v
+expect_file "$local_dir/clipboard copy.txt" "$local_dir/clipboard.txt"
+# Restore the fixture's original row positions for the permissions test.
+rm "$local_dir/clipboard copy.txt"
 
 # Two files that are already there ask together in the list of transfers. One answer
 # keeps both beside the originals, in a window narrow enough to show one folder's width.

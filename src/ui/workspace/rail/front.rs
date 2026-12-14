@@ -37,13 +37,15 @@ impl Front {
 
 /// Keep the host identifiable even when both names are long. A very short
 /// secondary label leaves all its unused space to the host, and vice versa.
-fn split(width: f32, name: f32, leaf: f32) -> (f32, f32) {
-    let available = (width - NAME_GAP).max(0.);
+fn split(width: f32, name: f32, leaf: f32) -> (f32, f32, f32) {
+    // Tighten the gap before abbreviating either name in a compact pane.
+    let gap = (width - name - leaf).clamp(6., NAME_GAP);
+    let available = (width - gap).max(0.);
     if leaf == 0. || available < name.min(36.) + leaf.min(36.) {
-        return (width, 0.);
+        return (width, 0., 0.);
     }
     let first = (available * 0.52).round().min(name).max(available - leaf);
-    (first, available - first)
+    (first, gap, available - first)
 }
 
 pub(super) fn folder_name(tab: &Tab) -> String {
@@ -115,7 +117,7 @@ impl Desktop {
         let name_space =
             (width - START - if show_icon { ICON } else { 0. } - if show_menu { MENU } else { 5. })
                 .max(0.);
-        let (first, last) = split(name_space, face.name_width, face.leaf_width);
+        let (first, gap, last) = split(name_space, face.name_width, face.leaf_width);
         let mut tab = tab.pl(px(START)).overflow_hidden();
         if show_icon {
             let handle = row()
@@ -158,7 +160,7 @@ impl Desktop {
                     label(leaf)
                         .w(px(last))
                         .flex_none()
-                        .ml(px(NAME_GAP))
+                        .ml(px(gap))
                         .text_color(mix(tone.ink, tone.fill, 0.12)),
                 )
             });
@@ -267,11 +269,15 @@ mod tests {
     #[test]
     fn both_labels_share_available_space() {
         for width in 0..400 {
-            for name in [12., 64., 1500.] {
-                for leaf in [0., 20., 1200.] {
-                    let (a, b) = split(width as f32, name, leaf);
+            for name in [12., 40., 64., 1500.] {
+                for leaf in [0., 20., 32., 1200.] {
+                    let (a, gap, b) = split(width as f32, name, leaf);
                     assert!(a >= 0. && b >= 0.);
-                    assert_eq!(a + b + if b > 0. { NAME_GAP } else { 0. }, width as f32);
+                    assert_eq!(a + gap + b, width as f32);
+                    assert!(gap <= NAME_GAP);
+                    if leaf > 0. && width as f32 >= name + leaf + 6. {
+                        assert!(a >= name && b >= leaf);
+                    }
                 }
             }
         }

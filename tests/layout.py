@@ -19,6 +19,19 @@ dark = theme == "dark"
 def inspect(frame):
     # The surface at the end of the last row identifies the actual theme.
     r, g, b = frame.getpixel((w - int(14 * scale), h - int(20 * scale)))
+    if state.startswith("preview"):
+        def ink(x1, y1, x2, y2):
+            area = frame.crop(tuple(round(v * scale) for v in (x1, y1, x2, y2)))
+            return sum(n for n, rgb in area.getcolors(area.width * area.height)
+                       if min(rgb) > 160)
+
+        # The line numbers stay visible. Long lines only enter the viewport
+        # after scrolling. No preview text can bleed below the sheet.
+        assert ink(265, 120, 330, 405) > 50 * scale ** 2, name
+        wide = ink(390, 185, 555, 395)
+        assert wide == 0 if state == "preview" else wide > 200 * scale ** 2, (name, wide)
+        assert ink(265, 473, 550, 500) == 0, name
+        return
     if state == "review":
         # The area behind the sheet is dim, the actual decision stays legible.
         assert 140 < min(r, g, b) < 210, (name, r, g, b)

@@ -43,7 +43,10 @@ for _ in range(20):
                 if a and a.get_name() == "elsewhere"), None)
     if app:
         for node in descendants(app):
-            if node.get_role_name() == role and " ".join((node.get_name() or "").split()) == name:
+            # AT-SPI names this role "push button" or "button" depending
+            # on the desktop version. Its numeric role is stable.
+            matches = node.get_role() == Atspi.Role.PUSH_BUTTON if role == "button" else node.get_role_name() == role
+            if matches and " ".join((node.get_name() or "").split()) == name:
                 actual = node.get_state_set()
                 if all(actual.contains(getattr(Atspi.StateType, s)) for s in states):
                     print(role, name, *states)
@@ -57,6 +60,8 @@ focus() {
     accessible "$@" FOCUSED
 }
 
+accessible "button" "Up one folder"
+accessible "button" "View, List"
 for mode in 1 2 3 4; do
     key "ctrl+$mode"
     focus "list item" "Home.txt" SELECTED
@@ -64,6 +69,8 @@ done
 key ctrl+1
 key shift+F10
 key Home
+focus "menu item" "Open"
+key Down
 focus "menu item" "Upload to studio Atlas"
 key End
 focus "menu item" "Move to Trash"

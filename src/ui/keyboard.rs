@@ -258,10 +258,7 @@ impl Desktop {
             }
             "c" if command => Action::Copy(s, false),
             "insert" if cfg!(windows) && m.control => Action::Copy(s, false),
-            "x" if command => {
-                self.cut(s);
-                return true;
-            }
+            "x" if command => Action::Cut(s),
             "d" if command && m.shift => {
                 if let Some(pair) = self.app.pair() {
                     self.ask(Dialog::Pin, pair.name)
@@ -327,9 +324,12 @@ impl Desktop {
                 let mode = Mode::ALL[usize::from(key.as_bytes()[0] - b'1')];
                 Action::Layout(s, mode)
             }
+            "[" if m.platform => Action::History(s, Nav::Back),
+            "]" if m.platform => Action::History(s, Nav::Forward),
             "left" if m.alt => Action::History(s, Nav::Back),
             "right" if m.alt => Action::History(s, Nav::Forward),
             "up" if m.alt || command => Action::History(s, Nav::Go),
+            "down" if command && !e.is_held && focus.is_some() => Action::Open(s, focus.unwrap()),
             "down" if m.alt => {
                 let steps = words::crumbs::trail(&pane.path, &pane.home).len();
                 let at = point(px(self.layout.left_of(s) + 60.), px(workspace::RAIL - 6.));
@@ -341,8 +341,8 @@ impl Desktop {
                 self.clear_filter(s);
                 return true;
             }
-            "escape" if !self.view.cut.is_empty() => {
-                self.view.cut.clear();
+            "escape" if !self.app.cut_files().is_empty() => {
+                self.app.cancel_cut();
                 return true;
             }
             "escape" => Action::Deselect(s),
@@ -411,26 +411,9 @@ impl Desktop {
     /// Show the selected file beside the one with its name across the seam.
     pub(super) fn view_both(&mut self) {
         let source = self.app.folders.active;
-        let Some(name) = self
-            .app
-            .pane(source)
-            .selection()
-            .next()
-            .filter(|entry| entry.kind == Kind::File)
-            .map(|entry| entry.name.clone())
-        else {
-            return;
-        };
-        let twin = self
-            .app
-            .pane(source.opposite())
-            .entries
-            .iter()
-            .any(|entry| entry.name == name && entry.kind == Kind::File);
-        if twin && self.app.preview_versions(&name) {
-            self.view.ask(Dialog::Versions(name, source), String::new());
-        } else {
-            self.app.notice("Nothing across the seam has that name.");
+        if let Some(files) = self.app.preview_versions(source) {
+            self.view
+                .ask(Dialog::Versions(files, source), String::new());
         }
     }
 }

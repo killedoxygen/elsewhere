@@ -48,6 +48,7 @@ pub enum Action {
     Drop(Vec<PathBuf>, Node),
     Duplicate(Side),
     Copy(Side, bool),
+    Cut(Side),
     Paste(Side),
     Cancel(usize),
     Pause(usize),
@@ -143,7 +144,10 @@ impl Desktop {
         let app = &mut self.app;
         match action {
             Action::Focus(side) => app.folders.active = side,
-            Action::Navigate(side, to) => app.navigate(side, Nav::Go, to),
+            Action::Navigate(side, to) => {
+                app.folders.active = side;
+                app.navigate(side, Nav::Go, to)
+            }
             Action::Reveal(side, to, name) => {
                 let pane = app.pane_mut(side);
                 if pane.path == to {
@@ -156,9 +160,11 @@ impl Desktop {
                     app.navigate(side, Nav::Go, to);
                 }
             }
-            Action::History(side, nav) => app.history(side, nav),
+            Action::History(side, nav) => {
+                app.folders.active = side;
+                app.history(side, nav)
+            }
             Action::Refresh(side) => app.refresh(side),
-            Action::Open(side, row) => app.open_row(side, row),
             Action::SelectAll(side) => app.pane_mut(side).select_all(),
             Action::Deselect(side) => app.pane_mut(side).clear_selection(),
             Action::Sort(side, column) => app.pane_mut(side).sort_by(column),
@@ -169,7 +175,10 @@ impl Desktop {
                 pane.filter();
                 pane.scroll_to = Some(0);
             }
-            Action::Layout(side, mode) => app.pane_mut(side).set_mode(mode),
+            Action::Layout(side, mode) => {
+                app.folders.active = side;
+                app.pane_mut(side).set_mode(mode)
+            }
             Action::FoldersFirst(side, on) => app.pane_mut(side).set_folders_first(on),
             Action::ToggleHidden(side) => {
                 app.pane_mut(side).toggle_hidden();
@@ -190,14 +199,9 @@ impl Desktop {
             Action::SendTo(items, folder) => app.send_to(items, &[folder]),
             Action::Drop(paths, folder) => app.drop_paths(paths, folder),
             Action::Duplicate(side) => app.duplicate(side),
-            Action::Copy(side, desktop) => {
-                self.view.cut.clear();
-                app.copy(side, desktop)
-            }
-            Action::Paste(side) => {
-                self.view.cut.clear();
-                app.paste(side)
-            }
+            Action::Copy(side, desktop) => app.copy(side, desktop),
+            Action::Cut(side) => app.cut(side),
+            Action::Paste(side) => app.paste(side),
             Action::Pause(i) => app.pause(i),
             Action::Retry(i, restart) => app.retry(i, restart),
             Action::Answer(ids, choice) => app.answer_conflicts(ids, choice),
@@ -317,10 +321,14 @@ impl Desktop {
             }
             Action::Pin(name) => app.pin(name),
             Action::Forget(pair) => app.forget(pair),
-            Action::Preview(side, row) => {
-                if let Some(file) = app.preview(side, row) {
-                    self.view
-                        .ask(Dialog::Preview(side, row, file), String::new());
+            Action::Open(side, row) | Action::Preview(side, row) => {
+                let file = if matches!(action, Action::Open(..)) {
+                    app.open_row(side, row)
+                } else {
+                    app.preview(side, row)
+                };
+                if let Some(file) = file {
+                    self.view.ask(Dialog::Preview(side, file), String::new());
                 }
             }
             Action::EditFile(node) => app.edit_file(node),
@@ -386,11 +394,7 @@ impl Desktop {
                 self.view.focus_address = Focus::Take;
                 app.reload_devices();
             }
-            Action::ShowInSystem(path) => {
-                if let Err(err) = open::that_detached(path) {
-                    app.notice(err.to_string());
-                }
-            }
+            Action::ShowInSystem(path) => app.open_local(path),
             Action::Quit => {
                 app.quitting = true;
                 app.batch(Batch::Close);

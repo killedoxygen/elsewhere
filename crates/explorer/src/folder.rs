@@ -145,6 +145,10 @@ impl Folder {
         let Some(listing) = listing else {
             return;
         };
+        // Returning to the parent should leave the folder we just exited
+        // selected and visible, even when it is below the first screen.
+        let returning =
+            (!same && self.path.parent().as_ref() == Some(&path)).then(|| self.path.leaf());
         let kept = if same {
             self.chosen()
         } else {
@@ -181,6 +185,12 @@ impl Folder {
         // The user may have filtered or changed the sort while the server replied.
         self.sort();
         self.choose(kept);
+        if let Some(name) = returning
+            && let Some(row) = self.find(&name)
+        {
+            self.select(row, false, false);
+            self.scroll_to = Some(row);
+        }
     }
 
     /// The selected rows by their path under this folder, with whether each holds the

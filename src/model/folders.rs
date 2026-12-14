@@ -14,7 +14,7 @@ pub use change::{BatchEdit, Selection};
 pub(super) use clipboard::{Clipboard, Export};
 pub use find::Search;
 pub use pictures::{Picture, PictureId, Pictures};
-pub use preview::Preview;
+pub use preview::{Preview, Versions};
 
 use engine::{Side, transfer::Node};
 use explorer::{Folder, Location};
@@ -300,12 +300,16 @@ impl Folders {
     }
 
     /// The folders that receive what `from` sends: the one in front across the seam, and
-    /// any ticked behind it.
+    /// any ticked behind it. Each distinct destination receives one copy.
+    /// Two tabs can show the same folder, including the source itself.
     pub fn targets(&self, from: Side) -> Vec<&Tab> {
         let across = from.opposite();
         let front = self.front[across as usize];
+        let source = self.front(from);
+        let mut seen = std::collections::HashSet::from([(source.host(), &source.folder.path)]);
         self.stack(across)
             .filter(|tab| tab.id == front || tab.ticked)
+            .filter(|tab| tab.place != Place::Asking && seen.insert((tab.host(), &tab.folder.path)))
             .collect()
     }
 }
@@ -358,6 +362,20 @@ mod tests {
         assert!(!f.front(Side::Right).ticked);
         let to: Vec<_> = f.targets(Side::Left).iter().map(|t| t.id).collect();
         assert_eq!(to, [staging]);
+    }
+
+    #[test]
+    fn a_transfer_never_targets_itself_or_the_same_destination_twice() {
+        let mut f = folders();
+        let other = f.open(Side::Right, Place::Here);
+        f.tab_mut(other).unwrap().folder.path = f.front(Side::Left).folder.path.clone();
+        assert!(f.targets(Side::Left).is_empty());
+        let a = f.open(Side::Right, Place::Host("studio".into()));
+        let b = f.open(Side::Right, Place::Host("studio".into()));
+        f.tab_mut(a).unwrap().ticked = true;
+        assert_eq!(f.targets(Side::Left).len(), 1);
+        f.tab_mut(b).unwrap().folder.path = Location::Remote("/other".into());
+        assert_eq!(f.targets(Side::Left).len(), 2);
     }
 
     #[test]

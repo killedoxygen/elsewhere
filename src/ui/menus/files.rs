@@ -76,11 +76,16 @@ impl Desktop {
                 d.open_menu(Menu::Pair, at)
             });
         }
-        m.gap();
+    }
+
+    pub(super) fn view_menu(&self, m: &mut MenuList, side: Side) {
+        let app = &self.app;
+        let pane = app.pane(side);
         m.heading("View");
         for (index, mode) in Mode::ALL.into_iter().enumerate() {
             let keys = format!("Ctrl {}", index + 1);
             m.toggle(mode.label(), &keys, pane.mode() == mode, move |d| {
+                d.menu = None;
                 d.apply(Action::Layout(side, mode))
             });
         }
@@ -93,6 +98,9 @@ impl Desktop {
         m.toggle("Folders first", "", first, move |d| {
             d.apply(Action::FoldersFirst(side, !first))
         });
+        if !matches!(pane.mode(), Mode::List | Mode::Tree) {
+            return;
+        }
         m.toggle("Kind column", "", app.preferences.kind_column, |d| {
             let prefs = &mut d.app.preferences;
             prefs.kind_column = !prefs.kind_column;
@@ -135,7 +143,10 @@ impl Desktop {
                 format!("{count} items")
             });
         }
-        // Sending comes first, and says where to.
+        // Open is the same safe default as Return and double-click.
+        if !several {
+            m.action(Icon::Open, "Open", "↵", Action::Open(side, row));
+        }
         if let Some(verb) = self.send_verb(side) {
             let to = self.receivers(side);
             let what = if several {
@@ -151,7 +162,6 @@ impl Desktop {
             m.send(icon, what, Action::Send(side));
         }
         if !several {
-            m.action(Icon::Open, "Open", "↵", Action::Open(side, row));
             if entry.kind == Kind::Folder {
                 let to = pane.location(row);
                 let (behind, over) = match (&tab.place, &to) {
@@ -179,7 +189,9 @@ impl Desktop {
                 });
                 m.action(Icon::GoTo, "Open across the seam", "", over);
             } else if entry.kind == Kind::File {
-                m.action(Icon::Eye, "Preview", "Space", Action::Preview(side, row));
+                if here {
+                    m.action(Icon::Eye, "Preview", "Space", Action::Preview(side, row));
+                }
                 let editor = app
                     .book
                     .editor
@@ -210,7 +222,7 @@ impl Desktop {
             m.action(Icon::Copy, "Duplicate", "Ctrl D", Action::Duplicate(side));
         }
         m.action(Icon::Clipboard, "Copy", "Ctrl C", Action::Copy(side, false));
-        m.run(Icon::Clipboard, "Cut", "Ctrl X", move |d| d.cut(side));
+        m.action(Icon::Clipboard, "Cut", "Ctrl X", Action::Cut(side));
         if !here {
             m.action(
                 Icon::Copy,
@@ -264,11 +276,6 @@ impl Desktop {
         }
         prefs.save();
         self.view.places = words::places::all(&self.app.preferences.kept);
-    }
-
-    /// Cut the selection: it is drawn fainter until it is pasted somewhere.
-    pub(in crate::ui) fn cut(&mut self, side: Side) {
-        self.view.cut = self.app.cut(side);
     }
 
     /// Turn a side's tab into its filter field.

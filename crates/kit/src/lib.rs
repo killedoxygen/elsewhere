@@ -17,7 +17,7 @@ pub mod theme;
 mod tooltip;
 pub mod window;
 
-pub use controls::{Tap, button, cap, caps, control, field, primary, surface, tick};
+pub use controls::{Tap, button, cap, caps, control, control_face, field, primary, surface, tick};
 pub use halftone::halftone_corner;
 pub use icons::{Icon, glyph, image_frame, object};
 pub use input::Input;

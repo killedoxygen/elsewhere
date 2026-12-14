@@ -104,6 +104,7 @@ impl Desktop {
             .item(Icon::Rename, "Text editor", "")
             .trail(detail(shown, p.ink_3).flex_none());
         m.add(item, move |d| d.ask(Dialog::Editor, editor.clone()));
+        m.auto_upload(prefs.auto_upload_edits);
         if !app.edits.is_empty() {
             m.ask(
                 Icon::Documents,

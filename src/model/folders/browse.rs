@@ -85,29 +85,37 @@ impl Model {
         }
     }
 
-    pub fn open_row(&mut self, side: Side, row: usize) {
+    /// Remote files open in the built-in viewer. Only an explicit transfer
+    /// command may write to a destination in another tab.
+    pub fn open_row(&mut self, side: Side, row: usize) -> Option<Node> {
         let pane = self.pane(side);
-        if row >= pane.rows() {
-            return;
+        if row >= pane.rows() || !self.listing(side) {
+            return None;
         }
         let entry = pane.at(row);
         let path = pane.location(row);
-        match entry.kind {
-            Kind::Folder | Kind::Link => self.navigate(side, Nav::Go, path),
-            Kind::File => match path {
-                Location::Local(file) => {
-                    if let Err(err) = open::that_detached(file) {
-                        self.notice(err.to_string());
-                    }
-                }
-                // Opening a file that is elsewhere brings it across.
-                Location::Remote(_) => {
-                    self.pane_mut(side).select(row, false, false);
-                    self.send(side);
-                }
-            },
+        match (entry.kind, path) {
+            (Kind::File, Location::Remote(_)) => return self.preview(side, row),
+            (Kind::File, Location::Local(file)) => self.open_local(file),
+            (Kind::Folder | Kind::Link, path) => self.navigate(side, Nav::Go, path),
             _ => self.notice("This file type cannot be opened."),
         }
+        None
+    }
+
+    /// Wait for the launcher's exit status off the UI thread. A detached
+    /// launcher can start successfully but fail to find an associated app.
+    pub fn open_local(&self, path: std::path::PathBuf) {
+        let send = self.send.clone();
+        std::thread::spawn(move || {
+            if let Err(err) = open::that(&path) {
+                let name = path
+                    .file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy();
+                send.send(Event::Notice(format!("Couldn’t open {name}. {err}")));
+            }
+        });
     }
 
     /// Read the folders a tree or a column layout shows beside the one in front.

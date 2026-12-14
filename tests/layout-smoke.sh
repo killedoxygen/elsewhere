@@ -24,11 +24,37 @@ capture() {
 mkdir -p "$XDG_CONFIG_HOME/elsewhere"
 printf '{"reduce_motion":true,"dark":true,"bandwidth_kib":256}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
 touch "$remote"/test-{01..35}
+# The short first screen and wide lines below it distinguish real scrolling
+# from a clipped list that never responds to a wheel event.
+{ printf 'x\n%.0s' {1..22}; printf 'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\n%.0s' {1..100}; } > "$remote/server.txt"
 # Sort the transfer inside the visible part of the destination folder.
 head -c 2097152 /dev/zero > "$local_dir/Studio.bin"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 size 1240
 capture dark 1240 idle
+# Double-click, Enter and Space must all stay read-only. Check both the
+# initial position and scrolling, with the pane underneath still visible.
+xdotool mousemove --window "$win" "$(pixels 816)" "$(pixels 172)" click --repeat 2 --delay 85 1
+capture dark 1240 preview
+xdotool mousemove --window "$win" "$(pixels 620)" "$(pixels 246)" click --repeat 10 --delay 45 5
+capture dark 1240 preview-wheel
+key Escape
+key Return
+capture dark 1240 preview
+key End
+capture dark 1240 preview-end
+key Escape
+test ! -e "$local_dir/server.txt"
+# Use the actual Up control in this pane, then re-enter the selected folder.
+click "$(pixels 1132)" "$(pixels 24)"
+sleep .35
+key Return
+sleep .35
+click "$(pixels 816)" "$(pixels 172)"
+key space
+capture dark 1240 preview
+key Escape
+key Escape
 # Choose Copy by name, skipping the menu heading and group spacing.
 click "$(pixels 245)" "$(pixels 116)"
 capture dark 1240 selection

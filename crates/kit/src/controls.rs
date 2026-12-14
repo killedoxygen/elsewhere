@@ -58,6 +58,11 @@ pub fn primary(text: impl Into<SharedString>, p: Palette) -> Div {
 
 /// A square holding one glyph.
 pub fn control(icon: Icon, p: Palette) -> Div {
+    control_face(glyph(icon, p.ink_2), p)
+}
+
+/// The same hit target and hover treatment for a state-dependent glyph.
+pub fn control_face(face: impl IntoElement, p: Palette) -> Div {
     row()
         .justify_center()
         .size(px(metric::CONTROL))
@@ -65,7 +70,7 @@ pub fn control(icon: Icon, p: Palette) -> Div {
         .rounded(px(7.))
         .relative()
         .child(hover_fill(p.pill, 7.))
-        .child(glyph(icon, p.ink_2))
+        .child(face)
 }
 
 /// The box beside anything that is on or off. `mixed` is on for some and off for others.

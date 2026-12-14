@@ -42,6 +42,8 @@ impl Desktop {
             d.app.upload_edit(id)
         });
         m.run(Icon::Close, "Discard", "", move |d| d.app.discard_edit(id));
+        m.gap();
+        m.auto_upload(self.app.preferences.auto_upload_edits);
     }
 
     pub(super) fn review_menu(&self, m: &mut MenuList, id: u64) {
@@ -84,6 +86,9 @@ impl Desktop {
         let at = point(px(self.layout.left_of(side) + 32.), px(48.));
         let mut open = |icon, name, menu| m.run(icon, name, "", move |d| d.open_menu(menu, at));
         open(Icon::Folder, "This folder", Menu::Folder(side));
+        if self.app.listing(side) && !self.comparing() {
+            open(Icon::Eye, "View", Menu::View(side));
+        }
         open(Icon::SortUp, "Sort by", Menu::Order(side));
         open(Icon::Swap, "Both folders", Menu::Pair);
         open(Icon::More, "This tab", Menu::Tab(tab.id));
