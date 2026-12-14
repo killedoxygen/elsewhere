@@ -23,7 +23,7 @@ impl Desktop {
         // that puts the shelf away, and room to drag the window by.
         let hide = control(Icon::Sidebar, p)
             .mb(px(7.))
-            .tap("hide-shelf", cx, |d: &mut Self| d.set_shelf(false))
+            .tap("hide-shelf", cx, Desktop::toggle_shelf)
             .tooltip(hint(self.keys("Put the shelf away", "B"), p));
         let mut head = row()
             .h(px(RAIL))
@@ -52,9 +52,9 @@ impl Desktop {
             .pb(px(9.))
             .child(head);
         if transfers {
-            return side.child(self.transfers_list(cx));
+            return side.child(Reveal::Next.show("queue-in-shelf", self.transfers_list(cx)));
         }
-        side = side.child(self.places(cx));
+        side = side.child(Reveal::Back.show("places-back", self.places(cx)));
         let crossing = self.app.jobs.badge();
         let mut queue = entry(Icon::Transfers, "Transfers", false, p);
         if crossing > 0 {
@@ -118,7 +118,7 @@ impl Desktop {
         ));
     }
 
-    fn places(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn places(&self, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.palette;
         let app = &self.app;
         let fronts = [Side::Left, Side::Right].map(|side| app.folders.front(side));

@@ -69,7 +69,7 @@ impl Desktop {
             self.pause_or_carry_on();
         } else if command && key == "b" {
             if self.layout.width >= metric::SIDEBAR_FROM {
-                self.set_shelf(!self.view.shelf);
+                self.toggle_shelf();
             }
         } else if command && key == "t" {
             self.apply(Action::NewTab(active));

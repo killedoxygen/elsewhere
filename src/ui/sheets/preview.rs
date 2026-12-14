@@ -79,7 +79,12 @@ impl Desktop {
                             .size_full()
                             .max_w(px(native.width.0 as f32))
                             .object_fit(ObjectFit::Contain)
-                            .rounded(px(6.)),
+                            .rounded(px(6.))
+                            .with_animation(
+                                ("preview-image", side as usize),
+                                entrance(145),
+                                |image, t| image.opacity(0.45 + 0.55 * t),
+                            ),
                     )
             }
             Preview::Details(text) => self.sentence("", text.clone()),

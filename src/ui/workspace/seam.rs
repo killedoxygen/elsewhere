@@ -105,24 +105,54 @@ impl Desktop {
         } else {
             Icon::ArrowLeft
         };
+        let direction = if from == Side::Left { 1. } else { -1. };
+        // One arrow exits toward the destination. Its replacement enters from
+        // the source. The circular button itself stays exactly under the pointer.
+        let travel = self.motion.flight().map(|t| {
+            let t = t * t * (3. - 2. * t);
+            (direction * 30. * t).round()
+        });
+        let arrow = |ink| {
+            let glyph_at = |x: f32| glyph(icon, ink).absolute().top_0().left(px(x));
+            let x = travel.unwrap_or(0.);
+            div()
+                .size(px(24.))
+                .relative()
+                .child(glyph_at(x))
+                .when(travel.is_some(), |s| s.child(glyph_at(x - direction * 30.)))
+                .with_animation(("direction", from as usize), entrance(130), move |a, t| {
+                    a.left(px((-direction * 3. * (1. - t)).round()))
+                        .opacity(0.65 + 0.35 * t)
+                })
+        };
         let face = row()
             .justify_center()
             .size(px(metric::CONTROL))
             .flex_none()
-            .rounded(px(14.));
+            .rounded(px(14.))
+            .overflow_hidden()
+            .relative()
+            .bg(p.back)
+            .border_1()
+            .border_color(if ready { p.accent_fill } else { p.line_strong })
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(14.))
+                    .bg(p.accent_fill)
+                    .with_spring("ready", kit::motion::switch(ready), |fill, t| {
+                        fill.opacity(t)
+                    }),
+            )
+            .child(arrow(if ready { p.on_accent } else { p.ink_3 }));
         if !ready {
             let why = if !self.app.listing(from.opposite()) {
                 "Open a folder across the seam to send to it"
             } else {
                 "Select something to send it across"
             };
-            return face
-                .bg(p.back)
-                .border_1()
-                .border_color(p.line_strong)
-                .child(glyph(icon, p.ink_3))
-                .id("send")
-                .tooltip(hint(why, p));
+            return face.id("send").tooltip(hint(why, p));
         }
         let to_host = self.app.folders.front(from.opposite()).host().is_some();
         let from_host = self.app.folders.front(from).host().is_some();
@@ -132,9 +162,7 @@ impl Desktop {
             _ => "Copy",
         };
         let what = self.keys(&format!("{verb} {count} to {}", self.receivers(from)), "↵");
-        face.bg(p.accent_fill)
-            .child(glyph(icon, p.on_accent))
-            .action("send", cx, Action::Send(from))
+        face.action("send", cx, Action::Send(from))
             .tooltip(hint(what, p))
     }
 }

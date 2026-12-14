@@ -103,6 +103,7 @@ pub fn run() -> ! {
         [510., height],
         [400., if confirm { 146. } else { 188. }],
         move |w, cx| {
+            cx.set_reduce_motion(crate::model::Preferences::load().reduce_motion);
             let focus = cx.focus_handle();
             let input = cx.new(|cx| Input::new(true, Palette::of(window::system_dark(w)), cx));
             if confirm {

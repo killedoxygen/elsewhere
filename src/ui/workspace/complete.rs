@@ -15,7 +15,7 @@ impl Desktop {
         }
     }
 
-    pub(in crate::ui) fn completions(&self, cx: &Context<Self>) -> Option<Div> {
+    pub(in crate::ui) fn completions(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let Some(Field::Path(side)) = self.editing else {
             return None;
         };
@@ -26,7 +26,6 @@ impl Desktop {
         let p = self.palette;
         let mut list = surface(p)
             .absolute()
-            .top(px(RAIL + 2.))
             .left(px(self.layout.left_of(side) + 8.))
             .w(px((self.layout.pane(side) - 16.).min(440.)))
             .p(px(4.))
@@ -51,6 +50,6 @@ impl Desktop {
                     }),
             );
         }
-        Some(list)
+        Some(popover("path-choices", list, true, RAIL + 2.).into_any_element())
     }
 }

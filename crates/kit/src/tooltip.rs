@@ -15,7 +15,7 @@ struct Tip(SharedString, Palette);
 impl Render for Tip {
     fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let p = self.1;
-        surface(p)
+        let body = surface(p)
             .max_w((w.viewport_size().width - px(32.)).min(px(480.)))
             .font_family("Inter")
             .text_color(p.ink)
@@ -23,6 +23,7 @@ impl Render for Tip {
             .line_height(px(17.))
             .px(px(10.))
             .py(px(6.))
-            .child(self.0.clone())
+            .child(self.0.clone());
+        crate::motion::Reveal::Hint.show("hint", body)
     }
 }

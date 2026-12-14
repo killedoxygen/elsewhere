@@ -181,7 +181,6 @@ impl Model {
 
     pub fn notice(&mut self, message: impl Into<String>) {
         self.notice = Some((message.into(), Instant::now()));
-        self.wake_after(Duration::from_secs(6));
     }
 
     fn wake_after(&self, delay: Duration) {

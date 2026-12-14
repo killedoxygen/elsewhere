@@ -180,8 +180,6 @@ impl Host for Desktop {
         let side = self.app.folders.side_of(key).unwrap_or(Side::Left);
         let tab = self.app.folders.tab(key);
         let prefs = &self.app.preferences;
-        let opened = tab.and_then(|tab| tab.opened);
-        let rows = tab.map_or(0, |tab| tab.folder.rows());
         let comparing = self.comparing();
         let summary = if comparing {
             self.comparison_summary(side)
@@ -204,13 +202,7 @@ impl Host for Desktop {
             summary_strong: summary.is_some() && !comparing,
             summary: summary.map(Into::into),
             fixed_order: comparing,
-            opacity: if prefs.reduce_motion || rows > 2000 {
-                1.
-            } else {
-                opened.map_or(1., |t| {
-                    0.72 + 0.28 * (t.elapsed().as_secs_f32() / 0.1).min(1.)
-                })
-            },
+            opacity: self.motion.opacity(side),
             reduce_motion: prefs.reduce_motion,
         }
     }
@@ -241,7 +233,7 @@ impl Host for Desktop {
             .rev()
             .find(|(name, _)| name == &entry.name && folder.depth(row) == 0)
         {
-            mark.flash = (1. - landed.elapsed().as_secs_f32() / 0.65).max(0.).powi(2);
+            mark.flash = self.motion.arrival(*landed);
             mark.when = Some("Just now".into());
         }
         if !self.view.cut.is_empty()

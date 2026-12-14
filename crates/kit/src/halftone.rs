@@ -1,48 +1,92 @@
-//! The one texture: a corner of dots that thin out as they leave it.
+//! The corner takes shape once as a new connection page opens. The dots
+//! stay registered to the corner throughout the following connection steps.
+use crate::motion::settle;
 use gpui::{prelude::*, *};
+use std::{sync::LazyLock, time::Duration};
 
-/// Dots filling a bottom corner of whatever this is put in, fading towards the middle.
-/// `reach` is how far from the corner they run, in points; `left` picks the left corner.
-pub fn halftone_corner(color: Rgba, reach: f32, left: bool) -> impl IntoElement {
+struct Dot {
+    x: f32,
+    y: f32,
+    diameter: f32,
+    alpha: f32,
+    delay: f32,
+}
+
+/// Screen geometry never changes with theme, which corner it is in or time.
+/// Compute the density falloff just once, including for the final still frame.
+static DOTS: LazyLock<Vec<Dot>> = LazyLock::new(|| {
     const PITCH: f32 = 7.;
-    canvas(
-        |_, _, _| (),
-        move |bounds, _, window, _| {
-            let corner = if left {
-                bounds.bottom_left()
-            } else {
-                bounds.bottom_right()
-            };
-            let across = if left { 1. } else { -1. };
-            let steps = (reach / PITCH) as i32;
-            for i in 0..steps {
-                for j in 0..steps {
-                    // Every other row is set half a step across, as a printed screen is.
-                    let x = (i as f32 + if j % 2 == 0 { 0.5 } else { 0. }) * PITCH;
-                    let y = (j as f32 + 0.5) * PITCH;
-                    let far = (x.hypot(y) / reach).min(1.);
-                    let near = 1. - far;
-                    // Dots are whole pixels wide and sit on whole pixels: anything finer
-                    // comes out uneven. Far ones thin out by fading instead.
-                    let d = (1. + 2.2 * near.powf(1.6)).round();
-                    let alpha = 0.6 * near.powf(1.5);
-                    if alpha < 0.03 {
-                        continue;
-                    }
-                    let centre = point(
-                        (corner.x + px(across * x)).floor(),
-                        (corner.y - px(y)).floor(),
-                    );
-                    if !bounds.contains(&centre) {
-                        continue;
-                    }
-                    let dot = Bounds::new(centre, size(px(d), px(d)));
-                    window
-                        .paint_quad(fill(dot, Rgba { a: alpha, ..color }).corner_radii(px(d / 2.)));
-                }
+    const REACH: f32 = 300.;
+    let steps = (REACH / PITCH) as i32;
+    let mut dots = Vec::new();
+    for i in 0..steps {
+        for j in 0..steps {
+            let x = (i as f32 + if j % 2 == 0 { 0.5 } else { 0. }) * PITCH;
+            let y = (j as f32 + 0.5) * PITCH;
+            let far = (x.hypot(y) / REACH).min(1.);
+            let near = 1. - far;
+            let alpha = 0.6 * near.powf(1.5);
+            if alpha >= 0.03 {
+                dots.push(Dot {
+                    x,
+                    y,
+                    diameter: (1. + 2.2 * near.powf(1.6)).round(),
+                    alpha,
+                    delay: far * 0.62,
+                });
             }
+        }
+    }
+    dots
+});
+
+pub fn halftone_corner(id: impl Into<ElementId>, color: Rgba, left: bool) -> impl IntoElement {
+    div().absolute().inset_0().with_animation(
+        id,
+        Animation::new(Duration::from_millis(380)),
+        move |area, phase| {
+            area.child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        let corner = if left {
+                            bounds.bottom_left()
+                        } else {
+                            bounds.bottom_right()
+                        };
+                        for dot in DOTS.iter() {
+                            if phase <= dot.delay {
+                                continue;
+                            }
+                            let x = if left { dot.x } else { -dot.x };
+                            let origin =
+                                point((corner.x + px(x)).floor(), (corner.y - px(dot.y)).floor());
+                            if !bounds.contains(&origin) {
+                                continue;
+                            }
+                            let d = px(dot.diameter);
+                            let a = dot.alpha * settle((phase - dot.delay) / 0.46);
+                            let bounds = Bounds::new(origin, size(d, d));
+                            window
+                                .paint_quad(fill(bounds, Rgba { a, ..color }).corner_radii(d / 2.));
+                        }
+                    },
+                )
+                .size_full(),
+            )
         },
     )
-    .absolute()
-    .inset_0()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DOTS;
+
+    #[test]
+    fn final_frame_prints_the_whole_corner() {
+        assert!(!DOTS.is_empty());
+        for dot in DOTS.iter() {
+            assert!(dot.delay + 0.46 <= 1.);
+        }
+    }
 }

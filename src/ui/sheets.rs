@@ -37,6 +37,17 @@ fn counted(kinds: &[Kind]) -> String {
 }
 
 impl Desktop {
+    pub(in crate::ui) fn modal(&self, sheet: Div) -> Div {
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .justify_center()
+            .items_center()
+            .occlude()
+            .child(Reveal::Sheet.show("modal-sheet", sheet))
+    }
+
     pub(super) fn sheet(&self, dialog: Dialog, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let (width, body): (f32, Div) = match dialog {
@@ -90,7 +101,7 @@ impl Desktop {
                 cx.notify();
             }))
             .child(body);
-        self.veil().child(sheet)
+        self.modal(sheet)
     }
 
     /// The buttons under a prompt: the way out, then the verb.

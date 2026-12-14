@@ -129,22 +129,25 @@ impl Desktop {
     /// The list over the window, for when the shelf is not there to hold it.
     pub(super) fn transfers_popover(&self, cx: &Context<Self>) -> Div {
         let p = self.palette;
-        div().absolute().inset_0().occlude().child(
-            surface(p)
-                .absolute()
-                .top(px(workspace::RAIL + 4.))
-                .right(px(10.))
-                .p(px(6.))
-                .w(px((self.layout.width - 20.).min(336.)))
-                .max_h(px(self.layout.height - workspace::RAIL - 18.))
-                .on_mouse_down_out(cx.listener(|d, _, _, cx| {
-                    if d.menu.is_none() {
-                        d.view.transfers = false;
-                    }
-                    cx.notify()
-                }))
-                .child(self.transfers_list(cx)),
-        )
+        let panel = surface(p)
+            .absolute()
+            .right(px(10.))
+            .p(px(6.))
+            .w(px((self.layout.width - 20.).min(336.)))
+            .max_h(px(self.layout.height - workspace::RAIL - 18.))
+            .on_mouse_down_out(cx.listener(|d, _, _, cx| {
+                if d.menu.is_none() {
+                    d.view.transfers = false;
+                }
+                cx.notify()
+            }))
+            .child(self.transfers_list(cx));
+        div().absolute().inset_0().occlude().child(popover(
+            "transfer-panel",
+            panel,
+            true,
+            workspace::RAIL + 4.,
+        ))
     }
 
     pub(super) fn transfers_list(&self, cx: &Context<Self>) -> Div {

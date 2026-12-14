@@ -300,8 +300,6 @@ impl Desktop {
             .absolute()
             .left(px(x))
             .w(px(width))
-            .when(below, |r| r.top(px(edge)))
-            .when(!below, |r| r.bottom(px(edge)))
             .child(
                 div()
                     .id("menu-items")
@@ -313,7 +311,11 @@ impl Desktop {
                 d.menu = None;
                 cx.notify()
             }));
-        div().absolute().inset_0().occlude().child(popup)
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .child(popover("context-menu", popup, below, edge))
     }
 
     /// Keys that work on the menu of protocols while it is open.

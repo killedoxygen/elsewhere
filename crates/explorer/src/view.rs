@@ -243,6 +243,12 @@ impl State {
             .map(|(typed, _)| typed.clone())
     }
 
+    /// Time left on the current type-to-select sequence, without copying its text.
+    pub fn typing_left(&self) -> Option<std::time::Duration> {
+        let typed = self.typed.borrow();
+        keys::PAUSE.checked_sub(typed.as_ref()?.1.elapsed())
+    }
+
     /// Forget what was being typed.
     pub fn stop_typing(&self) {
         *self.typed.borrow_mut() = None;

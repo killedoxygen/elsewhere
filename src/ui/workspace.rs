@@ -22,7 +22,15 @@ impl Desktop {
         self.land();
         let mut layout = row().size_full().relative().items_stretch();
         if l.shelf > 0. {
-            layout = layout.child(self.shelf(cx));
+            // The shelf keeps its full internal measure as it is exposed.
+            layout = layout.child(
+                div()
+                    .flex_none()
+                    .w(px(l.shelf))
+                    .h_full()
+                    .overflow_hidden()
+                    .child(self.shelf(cx)),
+            );
         }
         let comparing = self.comparing();
         let mut rails = row().w_full().h(px(RAIL)).flex_none().bg(p.back);
@@ -50,13 +58,27 @@ impl Desktop {
                 .flex_none()
                 .overflow_hidden()
                 .bg(p.surface);
-            let area = match self.app.stage(id) {
+            let stage = self.app.stage(id);
+            let area = area.when(matches!(stage, Stage::Asking | Stage::Opening), |area| {
+                area.relative().child(kit::halftone_corner(
+                    ("connection-paper", id),
+                    p.accent_fill,
+                    side == Side::Left && !l.compact,
+                ))
+            });
+            let area = match stage {
                 Stage::Asking => area.child(self.where_to(id, cx)),
                 Stage::Opening => match self.app.login(id) {
-                    Some(challenge) => area.child(self.meeting(id, challenge, cx)),
-                    None => area.child(self.reaching(id, cx)),
+                    Some(challenge) => area.child(
+                        Reveal::Inline.show(("meeting", id), self.meeting(id, challenge, cx)),
+                    ),
+                    None => {
+                        area.child(Reveal::Inline.show(("reaching", id), self.reaching(id, cx)))
+                    }
                 },
-                Stage::Open if self.searching(id) => area.child(self.search_results(side, cx)),
+                Stage::Open if self.searching(id) => {
+                    area.child(Reveal::Inline.show(("search", id), self.search_results(side, cx)))
+                }
                 Stage::Open => area
                     .child(view::headings(self, id, cx))
                     .child(div().flex_1().min_h_0().child(view::folder(self, id, cx)))
@@ -64,7 +86,7 @@ impl Desktop {
                 Stage::Lost => area
                     .child(view::headings(self, id, cx))
                     .child(div().flex_1().min_h_0().child(view::folder(self, id, cx)))
-                    .child(self.lost(id, cx)),
+                    .child(Reveal::Inline.show(("lost", id), self.lost(id, cx))),
             };
             folders = folders.child(area);
         }
@@ -76,7 +98,7 @@ impl Desktop {
                     .w_full()
                     .bg(p.surface)
                     .child(headings)
-                    .child(self.compare(cx)),
+                    .child(Reveal::Inline.show("comparison", self.compare(cx))),
             )
         } else {
             desk.child(folders)
@@ -94,13 +116,16 @@ impl Desktop {
         let typed = self.states.get(&id)?.typing()?;
         Some(
             row().absolute().right(px(12.)).bottom(px(12.)).child(
-                row()
-                    .h(px(24.))
-                    .px(px(9.))
-                    .rounded(px(6.))
-                    .bg(p.pill)
-                    .font_weight(STRONG)
-                    .child(word(typed)),
+                Reveal::Hint.show(
+                    ("typing", id),
+                    row()
+                        .h(px(24.))
+                        .px(px(9.))
+                        .rounded(px(6.))
+                        .bg(p.pill)
+                        .font_weight(STRONG)
+                        .child(word(typed)),
+                ),
             ),
         )
     }

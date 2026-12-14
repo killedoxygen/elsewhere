@@ -109,6 +109,7 @@ pub(super) fn draw<H: Host>(empty: Empty, key: Key, look: &Look, cx: &Context<H>
     }
     let p = look.palette;
     message
+        .opacity(look.opacity)
         .size_full()
         .id(("empty", key))
         .on_mouse_down(

@@ -2,6 +2,7 @@
 use crate::{
     icons::{Icon, glyph},
     layout::{col, row},
+    motion::{hover_fill, switch},
     text::{STRONG, label},
     theme::{Palette, metric},
 };
@@ -27,7 +28,8 @@ pub fn button(text: impl Into<SharedString>, p: Palette) -> Div {
         .px(px(9.))
         .justify_center()
         .text_size(px(12.))
-        .hover(move |s| s.bg(p.pill))
+        .relative()
+        .child(hover_fill(Rgba { a: 0.085, ..p.ink }, 6.))
         .child(label(text))
 }
 
@@ -43,7 +45,14 @@ pub fn primary(text: impl Into<SharedString>, p: Palette) -> Div {
         .font_weight(STRONG)
         .bg(p.ink)
         .text_color(p.surface)
-        .hover(|s| s.opacity(0.85))
+        .relative()
+        .child(hover_fill(
+            Rgba {
+                a: 0.15,
+                ..p.surface
+            },
+            6.,
+        ))
         .child(label(text))
 }
 
@@ -54,24 +63,37 @@ pub fn control(icon: Icon, p: Palette) -> Div {
         .size(px(metric::CONTROL))
         .flex_none()
         .rounded(px(7.))
-        .hover(move |s| s.bg(p.pill))
+        .relative()
+        .child(hover_fill(p.pill, 7.))
         .child(glyph(icon, p.ink_2))
 }
 
 /// The box beside anything that is on or off. `mixed` is on for some and off for others.
 pub fn tick(selected: bool, mixed: bool, p: Palette) -> Div {
-    row()
-        .justify_center()
+    // Keep the outside box and its hit target fixed. A newly mounted checkbox
+    // starts in its actual state, including in recycled comparison rows.
+    let mark = row()
         .size(px(16.))
-        .flex_none()
+        .justify_center()
         .rounded(px(5.))
-        .border_1()
-        .border_color(if selected { p.ink } else { p.ink_4 })
-        .when(selected, |s| s.bg(p.ink))
-        .when(selected && !mixed, |s| {
-            s.child(glyph(Icon::Check, p.surface).size(px(17.)))
-        })
-        .when(mixed, |s| s.child(div().w(px(8.)).h(px(2.)).bg(p.surface)))
+        .border_1();
+    row().size(px(16.)).flex_none().child(mark.with_spring(
+        "check-fill",
+        switch(selected),
+        move |mut mark, t| {
+            mark = mark.border_color(crate::mix(p.ink_4, p.ink, t));
+            mark.bg(Rgba { a: t, ..p.ink }).when(t > 0., |s| {
+                let mark = if mixed {
+                    div().w(px(8.)).h(px(2.)).bg(p.surface)
+                } else {
+                    div()
+                        .size(px(17.))
+                        .child(glyph(Icon::Check, p.surface).size(px(17.)))
+                };
+                s.child(mark.flex_none().opacity(t))
+            })
+        },
+    ))
 }
 
 /// A key, as it is printed on the keyboard.

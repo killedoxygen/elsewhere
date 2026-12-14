@@ -5,6 +5,8 @@ mod compare;
 mod connect;
 mod keyboard;
 mod menus;
+mod motion;
+mod notices;
 mod sheets;
 mod state;
 mod transfers;
@@ -16,6 +18,7 @@ use crate::model::{Model, Stage, Status, TabId};
 use action::{Act, Action};
 use engine::Side;
 use gpui::{prelude::*, *};
+use kit::motion::{Reveal, entrance, popover};
 use kit::{
     Icon, Input, Palette, STRONG, Tap, base, button, caption, col, control, detail, glyph, hint,
     label, metric, primary, row, surface, tick,
@@ -36,10 +39,10 @@ struct Layout {
 }
 
 impl Layout {
-    fn new(width: f32, height: f32, shelf: bool, split: Option<f32>) -> Self {
+    fn new(width: f32, height: f32, shelf: f32, split: Option<f32>) -> Self {
         let compact = width < metric::COMPACT_BELOW;
-        let shelf = if shelf && width >= metric::SIDEBAR_FROM {
-            metric::SIDEBAR
+        let shelf = if width >= metric::SIDEBAR_FROM {
+            shelf.clamp(0., metric::SIDEBAR)
         } else {
             0.
         };
@@ -123,6 +126,7 @@ pub struct Desktop {
     chrome: Chrome,
     resizing: bool,
     column_drag: Option<explorer::view::Resize>,
+    motion: motion::Motion,
     wake: wake::Wake,
 }
 
@@ -238,6 +242,7 @@ impl Desktop {
             chrome: Chrome::default(),
             resizing: false,
             column_drag: None,
+            motion: motion::Motion::new(),
             wake: wake::Wake::default(),
         }
     }
@@ -432,82 +437,6 @@ impl Desktop {
             });
         }
     }
-
-    fn update_motion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.app.busy() || self.app.connecting() {
-            self.wake.within(Duration::from_millis(100), cx);
-        }
-        let mut moving = false;
-        for tab in self.app.folders.iter_mut() {
-            tab.arrivals.retain(|(_, t)| t.elapsed().as_millis() < 650);
-            moving |= !tab.arrivals.is_empty();
-            moving |= tab.opened.is_some_and(|t| t.elapsed().as_millis() < 100);
-        }
-        // A name being typed to jump to shows for as long as it would still grow.
-        let typing = self.states.values().any(|state| state.typing().is_some());
-        if typing {
-            self.wake.within(Duration::from_millis(950), cx);
-        }
-        if moving && !self.app.preferences.reduce_motion {
-            window.request_animation_frame()
-        }
-    }
-}
-
-impl Desktop {
-    /// What was just moved to the trash, with the way to put it back for a few seconds.
-    fn binned_toast(&mut self, cx: &Context<Self>) -> Option<Div> {
-        let p = self.palette;
-        // Putting it back is on offer for this long.
-        const OFFER: Duration = Duration::from_secs(8);
-        let left = self
-            .binned
-            .and_then(|at| OFFER.checked_sub(at.elapsed()))
-            .filter(|_| !self.app.binned.is_empty());
-        let Some(left) = left else {
-            self.binned = None;
-            return None;
-        };
-        self.wake.within(left, cx);
-        let count = self.app.binned.len();
-        let words = match count {
-            1 => "1 item moved to Trash".to_owned(),
-            n => format!("{n} items moved to Trash"),
-        };
-        let mut toast = surface(p)
-            .flex_row()
-            .items_center()
-            .h(px(38.))
-            .pl(px(10.))
-            .pr(px(6.))
-            .gap(px(8.))
-            .child(glyph(Icon::Trash, p.ink_2))
-            .child(word(words));
-        if engine::files::CAN_RESTORE {
-            toast = toast.child(button("Undo", p).bg(p.pill).font_weight(STRONG).tap(
-                "undo-trash",
-                cx,
-                |d: &mut Self| {
-                    d.binned = None;
-                    d.app.restore()
-                },
-            ));
-        }
-        toast = toast.child(control(Icon::Close, p).size(px(24.)).tap(
-            "close-trash",
-            cx,
-            |d: &mut Self| d.binned = None,
-        ));
-        Some(
-            row()
-                .absolute()
-                .bottom(px(18.))
-                .left_0()
-                .right_0()
-                .justify_center()
-                .child(toast),
-        )
-    }
 }
 
 impl Framed for Desktop {
@@ -535,14 +464,7 @@ impl Render for Desktop {
         self.palette = Palette::of(self.dark);
         self.text = Some(w.text_system().clone());
         self.chrome.read(w);
-        let size = w.viewport_size();
-        self.layout = Layout::new(
-            size.width.into(),
-            size.height.into(),
-            self.app.preferences.shelf,
-            self.view.split,
-        );
-        self.view.shelf = self.layout.shelf > 0.;
+        self.arrange(w, cx);
         if self.app.search.as_ref().is_some_and(|s| {
             self.app.folders.tab(s.tab).and_then(|t| t.node()).as_ref() != Some(&s.root)
                 || self.comparing()
@@ -626,6 +548,14 @@ impl Render for Desktop {
         if self.view.transfers && !self.view.shelf {
             root = root.child(self.transfers_popover(cx));
         }
+        // The tint can finish receding after dismissal. Only the live modal
+        // intercepts input, so closing never holds the next interaction hostage.
+        let shade = self.motion.veil();
+        if shade > 0. {
+            let mut ink = rgba(if self.dark { 0x00000066 } else { 0x25151738 });
+            ink.a *= shade;
+            root = root.child(div().absolute().inset_0().bg(ink));
+        }
         if let Some(challenge) = self.app.stray_login() {
             root = root.child(self.stray_sign_in(challenge, cx));
         } else if let Some(dialog) = self.view.dialog.clone() {
@@ -634,32 +564,7 @@ impl Render for Desktop {
         if let Some((menu, point)) = self.menu {
             root = root.child(self.popup(menu, point, cx));
         }
-        if let Some(toast) = self.binned_toast(cx) {
-            root = root.child(toast);
-        } else if let Some((message, at)) = &self.app.notice
-            && at.elapsed() < Duration::from_secs(6)
-        {
-            root = root.child(
-                row()
-                    .absolute()
-                    .bottom(px(18.))
-                    .left_0()
-                    .right_0()
-                    .justify_center()
-                    .child(
-                        surface(p)
-                            .max_w(px((self.layout.width - 32.).min(520.)))
-                            .px(px(14.))
-                            .py(px(9.))
-                            .text_size(px(12.))
-                            .child(message.clone())
-                            .tap("dismiss-notice", cx, |this: &mut Self| {
-                                this.app.notice = None
-                            }),
-                    ),
-            );
-        }
-        root
+        root.children(self.notice(w, cx))
     }
 }
 
@@ -669,12 +574,12 @@ mod tests {
 
     #[test]
     fn the_two_folders_share_the_window_evenly_at_the_default_size() {
-        let layout = Layout::new(1240., 768., false, None);
+        let layout = Layout::new(1240., 768., 0., None);
         assert_eq!(layout.shelf, 0.);
         assert_eq!(layout.seam, 620.);
         assert_eq!(layout.pane(Side::Left), 620.);
         assert_eq!(layout.pane(Side::Right), 620.);
-        let shelved = Layout::new(1240., 768., true, None);
+        let shelved = Layout::new(1240., 768., metric::SIDEBAR, None);
         assert_eq!(shelved.shelf, metric::SIDEBAR);
         assert_eq!(shelved.left_of(Side::Left), metric::SIDEBAR);
         assert_eq!(
@@ -687,7 +592,7 @@ mod tests {
     fn resizing_keeps_both_folders_or_shows_one_across_the_window() {
         for width in [400., 639., 640., 959., 960., 1180.] {
             for split in [-1., 0.5, 2.] {
-                for shelf in [false, true] {
+                for shelf in [0., 7., 104., 200., metric::SIDEBAR] {
                     let layout = Layout::new(width, 420., shelf, Some(split));
                     let left = layout.pane(Side::Left);
                     let right = layout.pane(Side::Right);

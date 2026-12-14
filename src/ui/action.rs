@@ -180,7 +180,11 @@ impl Desktop {
             Action::Edit(folder, edit) => app.edit(folder, edit),
             Action::Send(side) => {
                 if app.listing(side.opposite()) {
-                    app.send(side)
+                    let before = app.jobs.len();
+                    app.send(side);
+                    if app.jobs.len() > before {
+                        self.motion.sent(side);
+                    }
                 } else {
                     // Nowhere to send to yet: the other side is asked where.
                     app.folders.active = side.opposite();

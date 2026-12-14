@@ -188,7 +188,6 @@ impl Desktop {
 
     /// The page a tab shows while it is nowhere.
     pub(super) fn where_to(&self, id: TabId, cx: &Context<Self>) -> Div {
-        let p = self.palette;
         let side = self.app.folders.side_of(id).unwrap_or(Side::Right);
         let (width, margin) = self.page(side);
         let rows = self.candidates(id);
@@ -213,21 +212,27 @@ impl Desktop {
             )
             .child(self.address_field(id, hot.is_some(), cx));
         if let Some(raw) = &tab.ask.error {
-            page = page.child(self.connection_problem(id, raw, cx));
+            page = page.child(Reveal::Inline.show(
+                ("connection-error", id),
+                self.connection_problem(id, raw, cx),
+            ));
         }
         if let Some(also) = self.pair_note(hot.and_then(|i| rows.get(i))) {
             page = page.child(also);
         }
-        page = page.child(self.choices(id, &rows, hot, cx));
+        page = page.child(self.choices(id, &rows, hot, cx).with_animation(
+            ("destinations", id),
+            entrance(205),
+            |list, t| {
+                list.relative()
+                    .top(px((6. * (1. - t)).round()))
+                    .opacity(0.52 + 0.48 * t)
+            },
+        ));
         col()
             .size_full()
             .relative()
-            .child(kit::halftone_corner(
-                p.accent_fill,
-                300.,
-                side == Side::Left && !self.layout.compact,
-            ))
-            .child(page)
+            .child(Reveal::Inline.show(("where-to", id), page))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |d, _, _, cx| {
@@ -245,13 +250,14 @@ impl Desktop {
         let (width, margin) = self.page(side);
         let host = self.app.opening(id).unwrap_or_default().to_owned();
         let name = words::paths::host_label(&self.app.book, &host);
-        let slow = self
+        let waiting = self
             .app
             .folders
             .tab(id)
             .and_then(|tab| tab.ask.started)
-            .is_some_and(|t| t.elapsed() > Duration::from_millis(1500));
-        let qualify = if slow {
+            .map(|t| t.elapsed())
+            .unwrap_or_default();
+        let qualify = if waiting >= motion::SLOW {
             "It has not answered yet."
         } else {
             "This takes a moment."
@@ -260,7 +266,7 @@ impl Desktop {
             col()
                 .w(px(width))
                 .ml(px(margin))
-                .mt(px(52.))
+                .mt(px(if self.layout.height >= 520. { 52. } else { 22. }))
                 .gap(px(14.))
                 .child(
                     self.sentence(format!("Reaching {name}."), qualify)
@@ -268,16 +274,36 @@ impl Desktop {
                         .line_height(px(28.)),
                 )
                 .child(
-                    row().child(
-                        button("Not now", p)
-                            .bg(p.pill)
-                            .font_weight(STRONG)
-                            .gap(px(8.))
-                            .child(kit::cap("Esc", p))
-                            .action(("cancel-open", id), cx, Action::CancelConnect(id)),
-                    ),
+                    row()
+                        .gap(px(12.))
+                        .child(
+                            button("Not now", p)
+                                .bg(p.pill)
+                                .font_weight(STRONG)
+                                .gap(px(8.))
+                                .child(kit::cap("Esc", p))
+                                .action(("cancel-open", id), cx, Action::CancelConnect(id)),
+                        )
+                        .when(
+                            waiting >= motion::WAIT && !self.app.preferences.reduce_motion,
+                            |line| line.child(self.waiting_dots(waiting)),
+                        ),
                 ),
         )
+    }
+
+    /// Reuse the connection status wakeup. Fast connections never show a
+    /// spinner, and a slow one never keeps a display-rate animation alive.
+    fn waiting_dots(&self, waiting: Duration) -> Div {
+        let phase = waiting.as_secs_f32() / 1.4;
+        row().gap(px(4.)).children((0..3).map(|i| {
+            let wave = ((phase - i as f32 * 0.14) * std::f32::consts::TAU).cos();
+            div()
+                .size(px(4.))
+                .rounded_full()
+                .bg(self.palette.accent)
+                .opacity(0.58 + 0.38 * wave)
+        }))
     }
 
     /// A pair also opens a folder here: say which, before it happens.

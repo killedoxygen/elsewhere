@@ -437,7 +437,6 @@ impl Desktop {
         challenge: &Challenge,
         cx: &Context<Self>,
     ) -> Div {
-        let p = self.palette;
         let side = self.app.folders.side_of(tab).unwrap_or(Side::Right);
         let width = self.layout.pane(side);
         let margin = if width < 440. { 16. } else { 34. };
@@ -484,33 +483,25 @@ impl Desktop {
             };
             list = list.child(self.step(text, order));
         }
-        col()
-            .size_full()
-            .relative()
-            .child(
-                col()
-                    .id(("meeting", challenge.id))
-                    .w(px((width - margin * 2.).min(562.)))
-                    .ml(px(margin))
-                    .mt(px(if self.layout.height >= 520. { 52. } else { 22. }))
-                    .pb(px(16.))
-                    .gap(px(14.))
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(
-                        self.sentence(say, qualify)
-                            .text_size(px(if width < 400. { 18. } else { 22. }))
-                            .line_height(px(28.)),
-                    )
-                    .child(list)
-                    .child(body.pl(px(30.))),
-            )
-            .child(kit::halftone_corner(
-                p.accent_fill,
-                300.,
-                side == Side::Left && !self.layout.compact,
-            ))
+        col().size_full().relative().child(
+            col()
+                .id(("meeting", challenge.id))
+                .w(px((width - margin * 2.).min(562.)))
+                .ml(px(margin))
+                .mt(px(if self.layout.height >= 520. { 52. } else { 22. }))
+                .pb(px(16.))
+                .gap(px(14.))
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(
+                    self.sentence(say, qualify)
+                        .text_size(px(if width < 400. { 18. } else { 22. }))
+                        .line_height(px(28.)),
+                )
+                .child(list)
+                .child(Reveal::Inline.show(("login-step", challenge.id), body.pl(px(30.)))),
+        )
     }
 
     /// A question that belongs to no tab: a host being reached again for a transfer.
@@ -529,18 +520,6 @@ impl Desktop {
                     .overflow_y_scroll()
                     .child(body),
             );
-        self.veil().child(sheet)
-    }
-
-    /// What dims the window under a sheet.
-    pub(in crate::ui) fn veil(&self) -> Div {
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .justify_center()
-            .items_center()
-            .occlude()
-            .bg(rgba(if self.dark { 0x00000066 } else { 0x25151738 }))
+        self.modal(sheet)
     }
 }

@@ -16,12 +16,13 @@ pub struct Dragged {
 
 impl Render for Dragged {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        surface(self.palette)
+        let body = surface(self.palette)
             .text_color(self.palette.ink)
             .font_family("Inter")
             .text_size(px(13.))
             .px(px(10.))
             .py(px(4.))
-            .child(self.label.clone())
+            .child(self.label.clone());
+        kit::motion::Reveal::Hint.show("drag-label", body)
     }
 }

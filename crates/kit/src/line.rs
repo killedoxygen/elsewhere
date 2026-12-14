@@ -364,17 +364,7 @@ impl Line {
                 .line_height(px(WORDS));
         }
         name = match self.field {
-            Some(field) => name.child(
-                row()
-                    .flex_1()
-                    .h(px(ANSWER))
-                    .px(px(5.))
-                    .rounded(px(5.))
-                    .border_1()
-                    .border_color(p.accent)
-                    .bg(p.surface)
-                    .child(field),
-            ),
+            Some(field) => name.child(name_field(row().flex_1(), field, p)),
             // A line can be words alone, under the names of the lines above it.
             None if self.name.is_empty() => name,
             // The name gives way last: a note is shortened before it is.
@@ -426,14 +416,58 @@ fn narrow(element: Option<impl IntoElement>) -> AnyElement {
         .into_any_element()
 }
 
-/// The chevron of a folder that opens in place, for the lead slot.
-pub fn opener(open: bool, ink: Rgba) -> Img {
-    let icon = if open {
-        Icon::SortDown
-    } else {
-        Icon::ChevronRight
-    };
-    glyph(icon, ink).size(px(22.))
+/// A field being typed in has its full size and focus from the first frame.
+/// Put the emphasis on the border, leaving the selection and caret stationary.
+pub fn name_field(frame: Div, field: AnyView, p: Palette) -> impl IntoElement {
+    frame
+        .h(px(ANSWER))
+        .px(px(5.))
+        .rounded(px(5.))
+        .border_1()
+        .bg(p.surface)
+        .child(field)
+        .with_animation(
+            "name-field",
+            crate::motion::entrance(120),
+            move |frame, t| frame.border_color(crate::mix(p.ink_4, p.accent, t)),
+        )
+}
+
+/// Turn the disclosure in its own slot. At rest use the same cached glyphs
+/// as the rest of the window. Only a moving chevron needs a path.
+pub fn opener(open: bool, ink: Rgba) -> impl IntoElement {
+    div().size(px(22.)).flex_none().with_spring(
+        "disclosure",
+        crate::motion::switch(open),
+        move |slot, t| {
+            if t == 0. || t == 1. {
+                let icon = if t == 1. {
+                    Icon::SortDown
+                } else {
+                    Icon::ChevronRight
+                };
+                return slot.child(glyph(icon, ink).size(px(22.)));
+            }
+            slot.child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, w, _| {
+                        let (s, c) = (t * std::f32::consts::FRAC_PI_2).sin_cos();
+                        let rotate =
+                            |x, y| bounds.center() + point(px(x * c - y * s), px(x * s + y * c));
+                        let mut path = PathBuilder::stroke(px(1.4));
+                        path.move_to(rotate(-1.45, -3.));
+                        path.line_to(rotate(1.5, 0.));
+                        path.line_to(rotate(-1.45, 3.));
+                        if let Ok(path) = path.build() {
+                            w.paint_path(path, ink);
+                        }
+                    },
+                )
+                .size_full(),
+            )
+        },
+    )
 }
 
 /// What a group of lines is, said above it in the quietest tone. More can be put at

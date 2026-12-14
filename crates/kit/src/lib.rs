@@ -10,6 +10,7 @@ pub mod icons;
 pub mod input;
 mod layout;
 pub mod line;
+pub mod motion;
 mod progress;
 mod text;
 pub mod theme;

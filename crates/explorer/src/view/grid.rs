@@ -108,18 +108,13 @@ fn tile(
             .into_any_element(),
     };
     let name = match &mark.field {
-        Some(field) => flex()
-            .w(px(width - 16.))
-            .h(px(22.))
-            .px(px(5.))
-            .rounded(px(5.))
-            .border_1()
-            .border_color(p.accent)
-            .bg(p.surface)
-            .child(field.clone()),
+        Some(field) => {
+            kit::line::name_field(flex().w(px(width - 16.)), field.clone(), p).into_any_element()
+        }
         None => label(entry.name.clone())
             .max_w(px(width - 16.))
-            .text_size(px(12.5)),
+            .text_size(px(12.5))
+            .into_any_element(),
     };
     let held = !mark.answers.is_empty() || mark.fill.is_some();
     let mut tile = col()

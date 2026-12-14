@@ -247,7 +247,15 @@ impl Desktop {
         let mut pieces = Vec::new();
         if !first {
             pieces.push(Piece::space(SEAM));
-        } else if l.shelf == 0. {
+        } else if l.shelf > 0. {
+            // Reserve the rest of the toggle's space while the shelf is narrower
+            // than the button (and the system window controls on macOS).
+            let lead = if mac { LIGHTS } else { 8. };
+            let rest = lead + metric::CONTROL + 6. - l.shelf;
+            if rest > 0. {
+                pieces.push(Piece::space(rest));
+            }
+        } else {
             if mac {
                 pieces.push(Piece::space(LIGHTS));
             }
@@ -259,7 +267,7 @@ impl Desktop {
                         .ml(px(lead))
                         .mr(px(6.))
                         .mb(px(LIFT))
-                        .tap("show-shelf", cx, |d: &mut Self| d.set_shelf(true))
+                        .tap("show-shelf", cx, Desktop::toggle_shelf)
                         .tooltip(hint("Show the shelf", p)),
                 ));
             } else if !mac {
@@ -414,7 +422,14 @@ impl Desktop {
             !goes
         });
 
-        let mut group = div().relative().flex_none().h(px(RAIL)).w(px(plan.width));
+        let mut group = div()
+            .relative()
+            .flex_none()
+            .h(px(RAIL))
+            .w(px(plan.width))
+            .overflow_hidden();
+        // The curved shoulder must travel with the face all the way to the rim.
+        let lift = px(-self.motion.tab_offset(side));
         for (tab, slot) in before.into_iter().zip(&plan.before) {
             group = group.child(self.back_tab(tab, *slot, cx));
         }
@@ -424,7 +439,7 @@ impl Desktop {
         let tab = row()
             .absolute()
             .left(px(plan.front_x))
-            .bottom_0()
+            .bottom(lift)
             .w(px(plan.front_width))
             .h(px(FRONT))
             .pl(px(10.))
@@ -444,7 +459,7 @@ impl Desktop {
                 .object_fit(ObjectFit::Fill)
                 .absolute()
                 .left(px(plan.front_x + plan.front_width - 0.5))
-                .bottom_0()
+                .bottom(lift)
                 .w(px(SHOULDER))
                 .h(px(FRONT)),
         );
@@ -674,22 +689,25 @@ impl Desktop {
                     .bg(mix(tone.fill, tone.ink, 0.14)),
             );
         }
-        tab.child(self.editor(field, value, hint).text_color(tone.ink))
-            .child(
-                row()
-                    .justify_center()
-                    .size(px(24.))
-                    .flex_none()
-                    .rounded(px(6.))
-                    .hover(move |s| s.bg(mix(tone.fill, tone.ink, 0.14)))
-                    .child(glyph(Icon::Close, quiet).size(px(20.)))
-                    .tap(("close-field", side as usize), cx, move |d: &mut Self| {
-                        if d.view.filter == Some(side) {
-                            d.clear_filter(side)
-                        }
-                        d.view.path = None;
-                    }),
-            )
+        tab.child(Reveal::Hint.show(
+            ("tab-editor", side as usize),
+            self.editor(field, value, hint).text_color(tone.ink),
+        ))
+        .child(
+            row()
+                .justify_center()
+                .size(px(24.))
+                .flex_none()
+                .rounded(px(6.))
+                .hover(move |s| s.bg(mix(tone.fill, tone.ink, 0.14)))
+                .child(glyph(Icon::Close, quiet).size(px(20.)))
+                .tap(("close-field", side as usize), cx, move |d: &mut Self| {
+                    if d.view.filter == Some(side) {
+                        d.clear_filter(side)
+                    }
+                    d.view.path = None;
+                }),
+        )
     }
 
     /// One tab standing behind the front one.
@@ -713,31 +731,21 @@ impl Desktop {
             .text_color(t.behind_ink)
             .hover(move |s| s.text_color(p.ink));
         if let Some(share) = tab.arriving {
-            // The tab fills in as its folder does.
-            face = face.child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .top_0()
-                    .bottom_0()
-                    .w(relative(share))
-                    .bg(mix(t.behind, p.accent_fill, 0.34)),
-            );
+            face = face.child(kit::progress_fill(
+                id,
+                share,
+                mix(t.behind, p.accent_fill, 0.34),
+                self.app.preferences.reduce_motion,
+            ));
         }
         if let Some(on) = tab.tick {
-            let ink = mix(p.ink, t.behind, 0.3);
+            let tone = Palette {
+                surface: t.behind,
+                ink_4: mix(p.ink, t.behind, 0.3),
+                ..p
+            };
             face = face.child(
-                row()
-                    .justify_center()
-                    .size(px(16.))
-                    .flex_none()
-                    .rounded(px(5.))
-                    .border_1()
-                    .border_color(if on { p.ink } else { ink })
-                    .when(on, |b| {
-                        b.bg(p.ink)
-                            .child(glyph(Icon::Check, t.behind).size(px(17.)))
-                    })
+                tick(on, false, tone)
                     .id(("tick", id))
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -829,8 +837,8 @@ impl Desktop {
     }
 
     /// Show or put away the shelf, and remember the choice.
-    pub(in crate::ui) fn set_shelf(&mut self, on: bool) {
-        self.app.preferences.shelf = on;
+    pub(in crate::ui) fn toggle_shelf(&mut self) {
+        self.app.preferences.shelf = !self.app.preferences.shelf;
         self.app.preferences.save();
     }
 
