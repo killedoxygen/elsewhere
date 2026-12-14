@@ -162,3 +162,35 @@ mod wan;
 
 #[cfg(target_os = "linux")]
 mod disconnect;
+
+#[test]
+#[ignore = "performance measurement"]
+fn incoming() {
+    use crate::model::{Job, Jobs};
+    let root = Node::Remote("studio".into(), "/".into());
+    let other = Node::Remote("elsewhere".into(), "/".into());
+    let mut list = Jobs::from(
+        (0..25_000)
+            .map(|i| {
+                Job::new(Transfer::new(
+                    Node::Local(format!("data-{i}").into()),
+                    root.child(&format!("data-{i}")).unwrap(),
+                    Kind::File,
+                ))
+            })
+            .collect::<Vec<_>>(),
+    );
+    time("Scan 25k pending jobs for an unrelated folder", 40, || {
+        black_box(list.iter().filter(|job| job.task.to.within(&other)).count());
+    });
+    assert!(list.incoming(&other, 8).is_empty());
+    assert_eq!(list.incoming(&root, 8).len(), 8);
+    time(
+        "Look up both front folders among 25k pending jobs",
+        2000,
+        || {
+            black_box(list.incoming(&other, 8));
+            black_box(list.incoming(&root, 8));
+        },
+    );
+}

@@ -48,13 +48,15 @@ impl Desktop {
         let list = &app.jobs;
         // Unfinished transfers, in the order their destinations first appear.
         let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+        let mut destinations = std::collections::HashMap::new();
         for group in [Group::Review, Group::Failed, Group::Active, Group::Paused] {
             for index in list.group(group).iter() {
                 let to = going_to(app, &list[index].task.to);
-                match groups.iter_mut().find(|(name, _)| *name == to) {
-                    Some((_, jobs)) => jobs.push(index),
-                    None => groups.push((to, vec![index])),
-                }
+                let pos = destinations.entry(to).or_insert_with_key(|name| {
+                    groups.push((name.clone(), Vec::new()));
+                    groups.len() - 1
+                });
+                groups[*pos].1.push(index);
             }
         }
         let mut lines = Vec::new();
@@ -165,7 +167,6 @@ impl Desktop {
             "transfers",
             count,
             cx.processor(move |this, range: Range<usize>, _, cx| {
-                let lines = this.transfer_lines();
                 range
                     .filter_map(|i| lines.get(i).cloned())
                     .map(|line| this.transfer_line(line, cx))

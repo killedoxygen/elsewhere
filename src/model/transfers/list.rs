@@ -1,7 +1,8 @@
 //! Keep the scheduler and the virtual list on the same live index.
 //! Positions are stable until a row is deleted. Worker events carry the ID too.
-use super::{Job, Status};
+use super::{Job, Node, Status};
 use crate::model::Rows;
+use std::sync::Arc;
 use std::{
     collections::{BTreeSet, HashMap},
     ops::{Deref, DerefMut},
@@ -48,10 +49,12 @@ struct Index {
     positions: HashMap<u64, usize>,
     retained: Rows,
     running: BTreeSet<usize>,
+    incoming: HashMap<Node, (usize, Arc<[usize]>)>,
 }
 
 impl Index {
     fn track(&mut self, i: usize, job: &Job, add: bool) {
+        self.incoming.clear();
         self.groups[Group::of(&job.status) as usize].set(i, add);
         self.retained
             .set(i, add && job.edit.is_none() && job.retained());
@@ -114,6 +117,36 @@ impl Jobs {
             })
             .collect()
     }
+    /// Reuse membership between frames. Only live byte counts change
+    /// without going through track(). Cache at most the two front folders.
+    pub fn incoming(&mut self, root: &Node, waiting: usize) -> Arc<[usize]> {
+        if let Some((limit, found)) = self.index.incoming.get(root)
+            && *limit == waiting
+        {
+            return found.clone();
+        }
+        let here = |i: &usize| self.items[*i].task.to.within(root);
+        let mut rows: Vec<_> = self
+            .group(Group::Active)
+            .iter()
+            .filter(|&i| matches!(self.items[i].status, Status::Waiting))
+            .filter(here)
+            .take(waiting)
+            .collect();
+        rows.extend(self.running().filter(here));
+        for group in [Group::Failed, Group::Review] {
+            rows.extend(self.group(group).iter().filter(here));
+        }
+        let found = Arc::<[usize]>::from(rows);
+        if self.index.incoming.len() >= 2 {
+            self.index.incoming.clear()
+        }
+        self.index
+            .incoming
+            .insert(root.clone(), (waiting, found.clone()));
+        found
+    }
+
     pub fn group(&self, group: Group) -> &Rows {
         &self.index.groups[group as usize]
     }

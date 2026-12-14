@@ -217,6 +217,21 @@ async fn crash_after_copy_cannot_replay_source_removal() -> Result<()> {
 }
 
 #[test]
+fn arrivals_are_bounded_cached_and_invalidated_by_routing_changes() {
+    let root = Node::Remote("studio".into(), "/".into());
+    let mut list = Jobs::default();
+    list.extend((0..100).map(make));
+    list.edit(95).unwrap().status = Status::Running;
+    let first = list.incoming(&root, 3);
+    assert_eq!(&*first, &[0, 1, 2, 95]);
+    assert!(std::sync::Arc::ptr_eq(&first, &list.incoming(&root, 3)));
+    list.edit(1).unwrap().task.to = Node::Remote("other".into(), "/file".into());
+    assert_eq!(&*list.incoming(&root, 3), &[0, 2, 3, 95]);
+    list.remove(95);
+    assert_eq!(&*list.incoming(&root, 3), &[0, 2, 3]);
+}
+
+#[test]
 fn retrying_a_move_that_never_started_only_copies() {
     let mut job = make(0);
     job.moving = true;
