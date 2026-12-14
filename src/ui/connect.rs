@@ -461,7 +461,7 @@ impl Desktop {
                 )
                 .hover(move |s| s.bg(p.hover))
                 .tap("manual", cx, |d: &mut Self| {
-                    d.open_menu(Menu::Protocols(0), d.protocol_anchor())
+                    d.open_menu(Menu::Protocols, d.protocol_anchor())
                 }),
             );
             if self.app.book.sites.is_empty() {

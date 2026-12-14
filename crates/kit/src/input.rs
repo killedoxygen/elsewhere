@@ -331,6 +331,20 @@ impl Render for Input {
         };
         let focused = self.focus.is_focused(window);
         div()
+            .id("text-input")
+            .role(if self.secret {
+                Role::PasswordInput
+            } else {
+                Role::TextInput
+            })
+            .aria_label(if !self.hint.is_empty() {
+                self.hint
+            } else if self.secret {
+                "Password"
+            } else {
+                "Text"
+            })
+            .when(!self.secret, |field| field.aria_value(self.value.clone()))
             .track_focus(&self.focus)
             .size_full()
             .cursor_text()

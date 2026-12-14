@@ -100,6 +100,7 @@ pub struct Desktop {
     dark: bool,
     layout: Layout,
     menu: Option<(Menu, Point<Pixels>)>,
+    navigation: menus::Navigation,
     /// What the folder views of each tab keep between frames.
     states: HashMap<TabId, explorer::view::State>,
     /// For a folder that has no state yet.
@@ -225,6 +226,7 @@ impl Desktop {
             dark,
             layout: Layout::default(),
             menu: None,
+            navigation: Default::default(),
             states: HashMap::new(),
             blank: Default::default(),
             landing: HashMap::new(),
@@ -249,6 +251,7 @@ impl Desktop {
 
     fn ask(&mut self, dialog: Dialog, prompt: impl Into<String>) {
         self.dismiss();
+        self.navigation = Default::default();
         self.view.ask(dialog, prompt.into())
     }
 
@@ -265,6 +268,10 @@ impl Desktop {
     }
 
     fn open_menu(&mut self, menu: Menu, at: Point<Pixels>) {
+        self.navigation = Default::default();
+        if matches!(menu, Menu::Protocols) {
+            self.navigation.active = Some(0)
+        }
         self.menu = Some((menu, at));
     }
 

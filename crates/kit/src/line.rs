@@ -104,6 +104,10 @@ pub fn line(p: Palette) -> Line {
 }
 
 impl Line {
+    pub fn title(&self) -> &SharedString {
+        &self.name
+    }
+
     /// A tick box at the start of the line, before any nesting.
     pub fn check(mut self, element: impl IntoElement) -> Self {
         self.check = Some(narrow(Some(element)));

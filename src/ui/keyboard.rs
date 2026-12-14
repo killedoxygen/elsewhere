@@ -35,14 +35,8 @@ impl Desktop {
                 "enter" if !e.is_held && self.login_field.is_some() => self.send_secret(id, cx),
                 _ => return,
             }
-        } else if let Some((Menu::Protocols(index), _)) = self.menu {
-            if !self.protocols_key(index, key, e.is_held, w, cx) {
-                return;
-            }
-        } else if self.menu.is_some() {
-            if key == "escape" {
-                self.menu = None;
-            }
+        } else if self.menu.is_some() || matches!(self.view.dialog, Some(Dialog::Settings)) {
+            self.menu_key(e, w, cx);
         } else if command && key == "q" {
             self.close(w, cx);
         } else if let Some(dialog) = self.view.dialog.clone() {
@@ -56,6 +50,8 @@ impl Desktop {
                 return;
             }
             self.ask(Dialog::Keys, "");
+        } else if command && m.shift && key == "j" && !e.is_held {
+            self.review_next();
         } else if self.view.transfers && !self.view.shelf {
             match key {
                 "escape" => self.view.transfers = false,
@@ -115,7 +111,7 @@ impl Desktop {
                 .is_some_and(|tab| !tab.ask.address.is_empty());
             match key {
                 "tab" if !e.is_held && m.shift => {
-                    self.open_menu(Menu::Protocols(0), self.protocol_anchor())
+                    self.open_menu(Menu::Protocols, self.protocol_anchor())
                 }
                 "tab" if !e.is_held => self.apply(Action::Focus(active.opposite())),
                 "escape" if typed => self.reset_address(front, ""),
@@ -214,6 +210,30 @@ impl Desktop {
         let chosen = pane.selected.len();
         let one = (chosen == 1).then(|| pane.selected.iter().next()).flatten();
         let action = match key {
+            "f10" if !m.shift => {
+                self.open_menu(
+                    Menu::Workspace(s),
+                    point(px(self.layout.left_of(s) + 32.), px(48.)),
+                );
+                return true;
+            }
+            "menu" | "f10" if key == "menu" || m.shift => {
+                if e.is_held {
+                    return true;
+                }
+                let menu = match focus.filter(|&i| !command && i < pane.rows()) {
+                    Some(row) => Menu::File(s, row),
+                    None => Menu::Folder(s),
+                };
+                let x = self.layout.left_of(s)
+                    + if matches!(menu, Menu::Folder(_)) {
+                        self.layout.pane(s) - 24.
+                    } else {
+                        32.
+                    };
+                self.open_menu(menu, point(px(x), px(52.)));
+                return true;
+            }
             "v" if command => Action::Paste(s),
             "insert" if cfg!(windows) && m.shift => Action::Paste(s),
             "c" if command && m.shift => {

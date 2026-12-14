@@ -2,7 +2,17 @@
 //! its order, a tab, or both folders. Anything that is on or off carries a tick box, and
 //! the action that sends is always first.
 mod files;
+mod navigation;
 mod places;
+mod workspace;
+pub(super) use navigation::Navigation;
+use std::rc::Rc;
+type Handler = Rc<dyn Fn(&mut Desktop, &mut Window, &mut Context<Desktop>)>;
+struct Command {
+    name: SharedString,
+    row: usize,
+    run: Handler,
+}
 
 use super::*;
 use crate::model::{Batch, Place};
@@ -19,20 +29,25 @@ pub(super) struct MenuList<'a, 'b> {
     pub list: Div,
     cx: &'a Context<'b, Desktop>,
     p: Palette,
-    count: usize,
+    active: Option<usize>,
+    commands: Vec<Command>,
+    rows: usize,
 }
 
 impl<'a, 'b> MenuList<'a, 'b> {
-    pub fn new(cx: &'a Context<'b, Desktop>, p: Palette) -> Self {
+    pub fn new(cx: &'a Context<'b, Desktop>, p: Palette, active: Option<usize>) -> Self {
         Self {
             list: col().p(px(5.)),
             cx,
             p,
-            count: 0,
+            rows: 0,
+            commands: Vec::new(),
+            active,
         }
     }
 
     pub fn push(&mut self, item: impl IntoElement) {
+        self.rows += 1;
         self.list.extend([item.into_any_element()]);
     }
 
@@ -68,7 +83,6 @@ impl<'a, 'b> MenuList<'a, 'b> {
     /// good is written in the ink of danger; `soft` among the keys says it can be undone.
     pub fn item(&mut self, icon: Icon, name: impl Into<SharedString>, shortcut: &str) -> kit::Line {
         let p = self.p;
-        self.count += 1;
         let danger = icon == Icon::Trash && !shortcut.contains("soft");
         let keys = shortcut.replace("soft", "");
         let line = kit::line(p)
@@ -89,13 +103,83 @@ impl<'a, 'b> MenuList<'a, 'b> {
     }
 
     pub fn add(&mut self, line: kit::Line, handler: impl Fn(&mut Desktop) + 'static) {
-        self.push(
-            line.into_row()
-                .tap(("command", self.count), self.cx, move |d: &mut Desktop| {
-                    d.menu = None;
-                    handler(d);
-                }),
+        self.command(line, None, move |d, _, _| {
+            d.menu = None;
+            handler(d)
+        })
+    }
+
+    fn register(&mut self, name: SharedString, run: Handler) -> bool {
+        let active = self.active == Some(self.commands.len());
+        self.commands.push(Command {
+            name,
+            row: self.rows,
+            run,
+        });
+        active
+    }
+
+    fn command(
+        &mut self,
+        line: kit::Line,
+        checked: Option<bool>,
+        run: impl Fn(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static,
+    ) {
+        let run = Rc::new(run);
+        let name = line.title().clone();
+        let active = self.register(name.clone(), run.clone());
+        let row = line
+            .current(active)
+            .into_row()
+            .id(("command", self.commands.len()))
+            .role(if checked.is_some() {
+                Role::MenuItemCheckBox
+            } else {
+                Role::MenuItem
+            })
+            .aria_label(name)
+            .when_some(checked, |r, on| {
+                r.aria_toggled(if on { Toggled::True } else { Toggled::False })
+            })
+            .when(active, |r| r.aria_active_descendant())
+            .cursor_pointer()
+            .on_click(self.cx.listener(move |d, _, w, cx| {
+                cx.stop_propagation();
+                run(d, w, cx);
+                cx.notify()
+            }));
+        self.push(row)
+    }
+
+    pub fn appearance(
+        &mut self,
+        text: &'static str,
+        mode: Option<bool>,
+        on: bool,
+    ) -> Stateful<Div> {
+        let run = Rc::new(
+            move |d: &mut Desktop, _: &mut Window, _: &mut Context<Desktop>| {
+                d.app.preferences.dark = mode;
+                d.app.preferences.save()
+            },
         );
+        let active = self.register(text.into(), run.clone());
+        button(text, self.p)
+            .id(text)
+            .role(Role::RadioButton)
+            .aria_label(text)
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+            .when(on, |r| r.bg(self.p.pill).font_weight(STRONG))
+            .when(active, |r| {
+                r.border_1()
+                    .border_color(self.p.accent)
+                    .aria_active_descendant()
+            })
+            .cursor_pointer()
+            .on_click(self.cx.listener(move |d, _, w, cx| {
+                run(d, w, cx);
+                cx.notify()
+            }))
     }
 
     pub fn action(&mut self, icon: Icon, name: impl Into<SharedString>, keys: &str, a: Action) {
@@ -128,16 +212,10 @@ impl<'a, 'b> MenuList<'a, 'b> {
 
     pub fn copy(&mut self, name: &'static str, keys: &str, value: String) {
         let item = self.item(Icon::Copy, name, keys);
-        self.push(
-            item.into_row()
-                .id(("copy", self.count))
-                .cursor_pointer()
-                .on_click(self.cx.listener(move |d, _, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
-                    d.menu = None;
-                    cx.notify()
-                })),
-        );
+        self.command(item, None, move |d, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+            d.menu = None
+        })
     }
 
     /// Something that is on or off. The menu stays open, so several can be changed.
@@ -149,33 +227,33 @@ impl<'a, 'b> MenuList<'a, 'b> {
         f: impl Fn(&mut Desktop) + 'static,
     ) {
         let p = self.p;
-        self.count += 1;
         let line = kit::line(p).icon(tick(on, false, p)).name(name);
         let line = if keys.is_empty() {
             line
         } else {
             line.trail(caps(keys, p))
         };
-        self.push(line.into_row().tap(("toggle", self.count), self.cx, f));
+        self.command(line, Some(on), move |d, _, _| f(d));
     }
 }
 
 /// How wide a menu is.
 fn width_of(menu: Menu) -> f32 {
     match menu {
-        Menu::Protocols(_) => 174.,
+        Menu::Protocols => 174.,
         Menu::Tabs(_) | Menu::Beside(..) | Menu::Past(_) | Menu::Order(_) => 232.,
         _ => 262.,
     }
 }
 
 impl Desktop {
-    pub(super) fn popup(&self, menu: Menu, pos: Point<Pixels>, cx: &Context<Self>) -> Div {
+    fn menu_items<'a, 'b>(&self, menu: Menu, cx: &'a Context<'b, Self>) -> MenuList<'a, 'b> {
         let p = self.palette;
         let app = &self.app;
-        let mut m = MenuList::new(cx, p);
-        let width = width_of(menu);
+        let mut m = MenuList::new(cx, p, self.navigation.active);
         match menu {
+            Menu::Workspace(side) => self.workspace_menu(&mut m, side),
+            Menu::Review(id) => self.review_menu(&mut m, id),
             Menu::Transfers => {
                 m.action(
                     Icon::Close,
@@ -184,19 +262,11 @@ impl Desktop {
                     Action::Batch(Batch::Cancel),
                 );
             }
-            Menu::Protocols(index) => {
-                for (i, service) in Service::ALL.into_iter().enumerate() {
-                    m.push(
-                        kit::line(p)
-                            .name(service.name())
-                            .current(index == i)
-                            .into_row()
-                            .id(service.name())
-                            .cursor_pointer()
-                            .on_click(
-                                cx.listener(move |d, _, w, cx| ServerForm::open(service, d, w, cx)),
-                            ),
-                    );
+            Menu::Protocols => {
+                for service in Service::ALL {
+                    m.command(kit::line(p).name(service.name()), None, move |d, w, cx| {
+                        ServerForm::open(service, d, w, cx)
+                    });
                 }
             }
             Menu::Tab(id) => self.tab_menu(&mut m, id),
@@ -284,6 +354,13 @@ impl Desktop {
             Menu::File(side, row) => self.file_menu(&mut m, side, row),
             Menu::Folder(side) => self.folder_menu(&mut m, side),
         }
+        m
+    }
+
+    pub(super) fn popup(&self, menu: Menu, pos: Point<Pixels>, cx: &Context<Self>) -> Div {
+        let p = self.palette;
+        let width = width_of(menu);
+        let m = self.menu_items(menu, cx);
         let rightward = matches!(menu, Menu::Folder(_) | Menu::Tabs(_) | Menu::Transfers);
         let x = (f32::from(pos.x) - if rightward { width - 20. } else { 12. })
             .clamp(8., (self.layout.width - width - 8.).max(8.));
@@ -301,11 +378,12 @@ impl Desktop {
             .left(px(x))
             .w(px(width))
             .child(
-                div()
+                m.list
                     .id("menu-items")
+                    .role(Role::Menu)
+                    .track_scroll(&self.navigation.scroll)
                     .max_h(px((self.layout.height - edge - 10.).max(80.)))
-                    .overflow_y_scroll()
-                    .child(m.list),
+                    .overflow_y_scroll(),
             )
             .on_mouse_down_out(cx.listener(|d, _, _, cx| {
                 d.menu = None;
@@ -316,28 +394,5 @@ impl Desktop {
             .inset_0()
             .occlude()
             .child(popover("context-menu", popup, below, edge))
-    }
-
-    /// Keys that work on the menu of protocols while it is open.
-    pub(super) fn protocols_key(
-        &mut self,
-        index: usize,
-        key: &str,
-        held: bool,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some((_, pos)) = self.menu else {
-            return false;
-        };
-        let count = Service::ALL.len();
-        match key {
-            "escape" | "tab" => self.menu = None,
-            "up" => self.menu = Some((Menu::Protocols((index + count - 1) % count), pos)),
-            "down" => self.menu = Some((Menu::Protocols((index + 1) % count), pos)),
-            "enter" if !held => ServerForm::open(Service::ALL[index], self, w, cx),
-            _ => return false,
-        }
-        true
     }
 }

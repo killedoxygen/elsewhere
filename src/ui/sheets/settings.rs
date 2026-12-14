@@ -3,9 +3,9 @@ use super::*;
 use crate::ui::menus::MenuList;
 
 impl Desktop {
-    pub(super) fn settings(&self, cx: &Context<Self>) -> Div {
+    pub(in crate::ui) fn settings<'a, 'b>(&self, cx: &'a Context<'b, Self>) -> MenuList<'a, 'b> {
         let p = self.palette;
-        let mut m = MenuList::new(cx, p);
+        let mut m = MenuList::new(cx, p, self.navigation.active);
         let app = &self.app;
         let prefs = &app.preferences;
         m.heading("Looks");
@@ -15,12 +15,7 @@ impl Desktop {
             ("Light", Some(false)),
             ("Dark", Some(true)),
         ] {
-            let tab =
-                button(text, p).when(prefs.dark == mode, |s| s.bg(p.pill).font_weight(STRONG));
-            choices = choices.child(tab.tap(text, cx, move |d: &mut Self| {
-                d.app.preferences.dark = mode;
-                d.app.preferences.save()
-            }))
+            choices = choices.child(m.appearance(text, mode, prefs.dark == mode));
         }
         m.push(choices);
         m.toggle("Reduce motion", "", prefs.reduce_motion, |d| {
@@ -152,6 +147,6 @@ impl Desktop {
         }
         m.gap();
         m.ask(Icon::Search, "Keys…", "?", Dialog::Keys, String::new());
-        m.list
+        m
     }
 }

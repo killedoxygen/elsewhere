@@ -82,6 +82,8 @@ pub(super) fn answers<H: Host>(
         line = line.trail(
             answer(title.clone(), choice == last, choice == 0 && last > 0, p)
                 .id(("answer", choice))
+                .role(Role::Button)
+                .aria_label(title.clone())
                 .cursor_pointer()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |host, _, w, cx| {
@@ -266,10 +268,16 @@ pub(super) fn asking<H: Host>(ghost: &Ghost, key: Key, look: &Look, cx: &Context
         answers(line, &ghost.mark, key, target, look, cx)
     };
     let id = ghost.id;
+    let destination = ghost.under.as_ref().map_or_else(
+        || ghost.entry.name.clone(),
+        |folder| folder.child(&ghost.entry.name).label(),
+    );
     kit::slot(
         line.into_div()
             .id(("asking", id))
-            .tooltip(hint(ghost.entry.name.clone(), look.palette))
+            .role(Role::ListItem)
+            .aria_label(destination.clone())
+            .tooltip(hint(destination, look.palette))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |host, _, w, cx| {
                 cx.stop_propagation();
@@ -297,6 +305,8 @@ pub(super) fn react<H: Host>(
     match target {
         Target::Ghost(id) => shape
             .id(("ghost", id))
+            .role(Role::ListItem)
+            .aria_label(entry.name.clone())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |host, _, w, cx| {
                 cx.stop_propagation();
@@ -304,7 +314,11 @@ pub(super) fn react<H: Host>(
                 cx.notify()
             })),
         Target::Row(row) => interact(
-            shape.id(("row", row)),
+            shape
+                .id(("row", row))
+                .role(Role::ListBoxOption)
+                .aria_label(entry.name.clone())
+                .aria_selected(selected),
             key,
             row,
             selected,

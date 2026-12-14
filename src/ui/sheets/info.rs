@@ -18,6 +18,7 @@ pub(in crate::ui) struct Info {
     original: Option<u32>,
     /// The bits as ticked now.
     bits: u32,
+    cursor: Option<usize>,
     /// Permissions are known for some item and can be set here.
     pub changeable: bool,
 }
@@ -99,6 +100,7 @@ impl Desktop {
             folders: entries.iter().any(|e| e.kind == Kind::Folder),
             review: None,
             original: agreed,
+            cursor: None,
             bits: agreed.or(modes.first().copied()).unwrap_or(0o644),
             changeable: !modes.is_empty()
                 && !storage
@@ -109,6 +111,54 @@ impl Desktop {
         };
         self.ask(Dialog::Info(items), "");
         self.info = Some(info);
+    }
+
+    fn toggle_permission(&mut self, cell: usize, items: &Arc<Selection>) {
+        let Some(info) = self.info.as_mut().filter(|i| i.changeable) else {
+            return;
+        };
+        info.cursor = Some(cell);
+        if cell < 9 {
+            info.bits ^= 1 << (8 - cell);
+        } else if info.folders {
+            info.review = if info.review.is_some() {
+                None
+            } else {
+                Some(self.app.review_permissions(items))
+            };
+        }
+    }
+
+    pub(super) fn permission_key(
+        &mut self,
+        items: &Arc<Selection>,
+        key: &str,
+        reverse: bool,
+        held: bool,
+    ) {
+        let Some(info) = self.info.as_mut().filter(|i| i.changeable) else {
+            return;
+        };
+        let count = if info.folders { 10 } else { 9 };
+        let at = info.cursor.unwrap_or(0);
+        let step = match key {
+            "home" => 0,
+            "end" => count - 1,
+            "space" => {
+                if !held && let Some(cell) = info.cursor {
+                    return self.toggle_permission(cell, items);
+                }
+                at
+            }
+            "tab" if reverse => info.cursor.map_or(count - 1, |i| (i + count - 1) % count),
+            "tab" => info.cursor.map_or(0, |i| (i + 1) % count),
+            "left" => at.saturating_sub(1),
+            "right" => (at + 1).min(count - 1),
+            "up" => at.saturating_sub(3),
+            "down" => (at + 3).min(count - 1),
+            _ => return,
+        };
+        info.cursor = Some(step);
     }
 
     pub(super) fn info(&self, items: &Arc<Selection>, cx: &Context<Self>) -> Div {
@@ -172,22 +222,23 @@ impl Desktop {
                         .map(|word| row().w(px(44.)).justify_center().child(caption(word, p))),
                 ),
             );
-            for (who, shift) in [("Owner", 6), ("Group", 3), ("Everyone", 0)] {
+            for (index, who) in ["Owner", "Group", "Everyone"].into_iter().enumerate() {
                 let mut line = row().h(px(24.)).child(label(who).flex_1());
-                for (n, bit) in [4u32, 2, 1].into_iter().enumerate() {
-                    let mask = bit << shift;
-                    let on = bits & mask != 0;
-                    line = line.child(row().w(px(44.)).justify_center().child(
-                        tick(on, false, p).tap(
-                            ("bit", shift * 3 + n as u32),
-                            cx,
-                            move |d: &mut Self| {
-                                if let Some(info) = &mut d.info {
-                                    info.bits ^= mask;
-                                }
-                            },
-                        ),
-                    ));
+                for (column, label) in ["Read", "Write", "Run"].into_iter().enumerate() {
+                    let cell = index * 3 + column;
+                    let on = bits & (1 << (8 - cell)) != 0;
+                    let items = items.clone();
+                    let check = tick(on, false, p)
+                        .tap(("bit", cell), cx, move |d: &mut Self| {
+                            d.toggle_permission(cell, &items)
+                        })
+                        .role(Role::CheckBox)
+                        .aria_label(format!("{who} {label}"))
+                        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                        .when(info.cursor == Some(cell), |r| {
+                            r.border_1().border_color(p.accent).aria_active_descendant()
+                        });
+                    line = line.child(row().w(px(44.)).justify_center().child(check));
                 }
                 grid = grid.child(line);
             }
@@ -207,13 +258,17 @@ impl Desktop {
                         .child(tick(info.review.is_some(), false, p))
                         .child(label("Include everything inside"))
                         .tap("inside", cx, move |d: &mut Self| {
-                            if let Some(info) = d.info.as_mut() {
-                                info.review = if info.review.is_some() {
-                                    None
-                                } else {
-                                    Some(d.app.review_permissions(&items))
-                                };
-                            }
+                            d.toggle_permission(9, &items)
+                        })
+                        .role(Role::CheckBox)
+                        .aria_label("Include everything inside")
+                        .aria_toggled(if info.review.is_some() {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        })
+                        .when(info.cursor == Some(9), |r| {
+                            r.bg(p.pill).aria_active_descendant()
                         }),
                 );
             }

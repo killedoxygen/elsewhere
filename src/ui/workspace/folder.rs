@@ -211,7 +211,7 @@ impl Host for Desktop {
         let mut mark = self
             .landing
             .get(&key)
-            .and_then(|landing| landing.rows.get(relative.as_ref()))
+            .and_then(|landing| landing.at(relative.as_ref()))
             .map(|arrival| arrival.mark.clone())
             .unwrap_or_default();
         if let Some(naming) = &self.view.naming
@@ -481,7 +481,7 @@ impl Host for Desktop {
                     Target::Ghost(id) => Some(id),
                     Target::Row(row) => self.app.folders.tab(key).and_then(|tab| {
                         let relative = tab.folder.relative(row);
-                        Some(self.landing.get(&key)?.rows.get(relative.as_ref())?.id)
+                        Some(self.landing.get(&key)?.at(relative.as_ref())?.id)
                     }),
                 };
                 if let Some(id) = id
@@ -502,7 +502,7 @@ impl Host for Desktop {
             }
             Intent::Ghost(NAMING) => (),
             Intent::Ghost(id) if self.app.edits.contains_key(&id) => self.ask(Dialog::Edits, ""),
-            Intent::Ghost(id) => self.ask(Dialog::Transfer(id), ""),
+            Intent::Ghost(id) => self.details(id),
             Intent::Drop {
                 from,
                 generation,

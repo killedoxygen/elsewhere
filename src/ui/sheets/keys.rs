@@ -1,4 +1,4 @@
-//! The keys, grouped by what you are doing. Everything can be done without the pointer.
+//! The keys, grouped by what you are doing. Use arrows or type to choose in menus.
 use super::*;
 use kit::caps;
 
@@ -25,6 +25,9 @@ const FOLDERS: &[(&str, &str)] = &[
     ("Ctrl H", "Hidden files"),
     ("Ctrl F", "Filter, and ⇧ to look below"),
     ("Ctrl R", "Refresh"),
+    ("F10", "Workspace menus"),
+    ("⇧ F10", "Selection menu"),
+    ("Ctrl ⇧ F10", "Folder menu"),
 ];
 
 const FILES: &[(&str, &str)] = &[
@@ -39,6 +42,7 @@ const FILES: &[(&str, &str)] = &[
     ("Ctrl I", "Info and permissions"),
     ("Ctrl ⇧ S", "Compare"),
     ("Ctrl J", "Transfers"),
+    ("Ctrl ⇧ J", "Review next transfer"),
     ("Ctrl .", "Pause, or carry on"),
 ];
 
@@ -63,7 +67,7 @@ impl Desktop {
         };
         col()
             .gap(px(12.))
-            .child(self.sentence("Keys", "Everything can be done without the pointer."))
+            .child(self.sentence("Keys", "Use arrows or type to choose in menus."))
             .child(
                 div()
                     .id("keys")

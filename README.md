@@ -72,7 +72,10 @@ Use Command in place of Ctrl on macOS.
 | Ctrl+N, Ctrl+Shift+N | New file, new folder |
 | Del | Move to the Trash here, or delete elsewhere after asking |
 | Ctrl+I | Info and permissions |
+| F10 | Workspace menus |
+| Shift+F10 / Ctrl+Shift+F10 | Selection menu / folder menu |
 | Ctrl+J | The list of transfers |
+| Ctrl+Shift+J | Review the next conflict or failed transfer |
 | Ctrl+. | Pause everything, or carry on |
 | Ctrl+Shift+D | Save the two open folders as a pair |
 | Ctrl+Shift+S | Compare the two open folders |

@@ -100,9 +100,11 @@ pub enum Field {
 /// A menu that is open, and what it is about.
 #[derive(Clone, Copy)]
 pub enum Menu {
+    Workspace(Side),
+    Review(u64),
     /// What to do with everything that is crossing.
     Transfers,
-    Protocols(usize),
+    Protocols,
     /// One tab: its place, and what can be done with the tab.
     Tab(TabId),
     /// The tabs that did not fit on one side's rail.

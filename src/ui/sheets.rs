@@ -65,21 +65,23 @@ impl Desktop {
             ),
             Dialog::Settings => (
                 318.,
-                col().child(
-                    div()
-                        .id("settings-scroll")
-                        .overflow_y_scroll()
-                        .max_h(px(self.layout.height - 70.))
-                        .mx(px(-9.))
-                        .child(
-                            label("Settings")
-                                .font_weight(STRONG)
-                                .text_size(px(14.))
-                                .px(px(13.))
-                                .pb(px(4.)),
-                        )
-                        .child(self.settings(cx)),
-                ),
+                col()
+                    .child(
+                        label("Settings")
+                            .font_weight(STRONG)
+                            .text_size(px(14.))
+                            .px(px(4.))
+                            .pb(px(4.)),
+                    )
+                    .child(
+                        self.settings(cx)
+                            .list
+                            .id("settings-scroll")
+                            .track_scroll(&self.navigation.scroll)
+                            .overflow_y_scroll()
+                            .max_h(px((self.layout.height - 98.).max(60.)))
+                            .mx(px(-9.)),
+                    ),
             ),
             Dialog::Keys => (872., self.keys_sheet()),
             Dialog::Transfer(id) => (448., self.transfer_details(id, cx)),
@@ -470,6 +472,10 @@ impl Desktop {
                 form.key(key, m.shift, w, cx, self)
             }
             ("escape", _) | ("space", Dialog::Preview(..) | Dialog::Versions(..)) => self.dismiss(),
+            (
+                "up" | "down" | "left" | "right" | "space" | "tab" | "home" | "end",
+                Dialog::Info(items),
+            ) => self.permission_key(&items, key, m.shift, held),
             ("tab", Dialog::Rename(_)) if !held => {
                 self.view.on_second = !self.view.on_second;
                 self.view.focus_prompt = Focus::TakeAndSelect;

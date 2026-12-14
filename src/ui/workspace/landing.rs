@@ -1,14 +1,14 @@
 //! What is on its way into the folders in front. A file in flight shows on its own row, in
 //! the folder it is headed for: filling in, waiting its turn, or asking what to do.
 use super::*;
-use crate::model::{Answer, Job, Status};
-use engine::transfer::{Conflict, Node};
+mod description;
+use crate::model::Answer;
+use description::{Room, arrival};
+use engine::transfer::Node;
 use explorer::{
-    Entry, Kind,
+    Entry,
     view::{Ghost, Mark},
 };
-use kit::format;
-use std::sync::atomic::Ordering::Relaxed;
 
 /// What a button on a row does to the transfer the row is about.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,7 +21,6 @@ pub(in crate::ui) enum Reply {
 
 /// One transfer, as the row it lands on says it.
 pub(in crate::ui) struct Arrival {
-    pub job: usize,
     pub id: u64,
     pub mark: Mark,
     pub replies: Vec<Reply>,
@@ -31,7 +30,8 @@ pub(in crate::ui) struct Arrival {
 #[derive(Default)]
 pub(in crate::ui) struct Landing {
     /// By the path under the folder: a name, or several joined by slashes in a tree.
-    pub rows: HashMap<String, Arrival>,
+    rows: HashMap<String, u64>,
+    arrivals: HashMap<u64, Arrival>,
     /// Rows outside the current view stay actionable without stealing scroll focus.
     pub pinned: Vec<Ghost>,
     /// The ones not listed yet, which get rows of their own.
@@ -41,211 +41,46 @@ pub(in crate::ui) struct Landing {
 /// Waiting files past this many are counted in the heading, not drawn.
 const WAITING_SHOWN: usize = 8;
 
-fn verb(job: &Job) -> &'static str {
-    match (job.task.from.host(), job.task.to.host()) {
-        (None, Some(_)) => "Uploading",
-        (Some(_), None) => "Downloading",
-        _ => "Copying",
+impl Landing {
+    pub(in crate::ui) fn at(&self, path: &str) -> Option<&Arrival> {
+        self.arrivals.get(self.rows.get(path)?)
     }
 }
-
-/// How much a row with buttons on it can say beside its name.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Room {
-    /// Only the name and the buttons fit.
-    None,
-    Words,
-    Sentence,
-}
-
-impl Room {
-    fn of(width: f32) -> Self {
-        if width >= 660. {
-            Self::Sentence
-        } else if width >= 440. {
-            Self::Words
-        } else {
-            Self::None
-        }
-    }
-}
-
-/// The two versions of a conflict, in words that tell them apart. With room, both dates or
-/// sizes are said; without, only which way they differ, so nothing is ever cut short.
-fn versions(conflict: &Conflict, room: Room) -> String {
-    if room == Room::None {
-        return String::new();
-    }
-    let roomy = room == Room::Sentence;
-    let (here, arriving) = (&conflict.existing, &conflict.incoming);
-    let files = here.kind == Kind::File && arriving.kind == Kind::File;
-    let dated = here.modified != arriving.modified
-        && here.modified.is_some()
-        && arriving.modified.is_some();
-    if dated && roomy {
-        format!(
-            "here {}, arriving {}",
-            format::date(here.modified),
-            format::date(arriving.modified)
-        )
-    } else if dated {
-        if here.modified < arriving.modified {
-            "older here"
-        } else {
-            "newer here"
-        }
-        .into()
-    } else if files && here.size != arriving.size && roomy {
-        format!(
-            "here {}, arriving {}",
-            format::bytes(here.size),
-            format::bytes(arriving.size)
-        )
-    } else if files && here.size != arriving.size {
-        if here.size < arriving.size {
-            "smaller here"
-        } else {
-            "larger here"
-        }
-        .into()
-    } else {
-        "already here".into()
-    }
-}
-
-fn arrival(index: usize, job: &Job, room: Room) -> Arrival {
-    let mut mark = Mark::default();
-    let mut replies = Vec::new();
-    match &job.status {
-        Status::Running => {
-            let pace = words::jobs::pace(job);
-            mark.fill = Some((job.task.id, pace.fraction.unwrap_or(0.)));
-            mark.amount = Some(pace.amount.into());
-            mark.when = Some(pace.phase.unwrap_or(verb(job)).into());
-            mark.moving = true;
-        }
-        Status::Waiting => {
-            mark.when = Some(words::jobs::waiting(job).into());
-            mark.dim = true;
-        }
-        Status::Paused => {
-            mark.when = Some("Paused".into());
-            mark.dim = true;
-        }
-        Status::Conflict(conflict) => {
-            mark.note = Some(versions(conflict, room).into())
-                .filter(|note: &gpui::SharedString| !note.is_empty());
-            for (answer, title) in [
-                (Answer::Skip, "Skip"),
-                (Answer::Replace, "Replace"),
-                (Answer::Merge, "Merge"),
-                (Answer::KeepBoth, "Keep both"),
-            ] {
-                if answer.applies(job, false) {
-                    mark.answers.push(title.into());
-                    replies.push(Reply::Answer(answer));
-                }
-            }
-        }
-        Status::Failed(error) => {
-            let done = job.progress.bytes.load(Relaxed);
-            let share = job
-                .progress
-                .source
-                .get()
-                .filter(|meta| meta.kind == Kind::File && meta.size > 0)
-                .map(|meta| (done as f32 / meta.size as f32 * 100.).min(100.) as u32);
-            let reason = words::jobs::short_reason(error);
-            mark.note = match (share.filter(|share| *share > 0), room) {
-                (_, Room::None) => None,
-                (Some(share), Room::Sentence) => Some(format!("stopped at {share}%, {reason}")),
-                (Some(share), Room::Words) => Some(format!("stopped at {share}%")),
-                (None, Room::Sentence) => Some(format!("did not arrive, {reason}")),
-                (None, Room::Words) => Some("did not arrive".to_owned()),
-            }
-            .map(Into::into);
-            mark.alarm = true;
-            mark.answers = vec![
-                "Remove".into(),
-                if job.restart_required {
-                    "Start over".into()
-                } else {
-                    "Try again".into()
-                },
-            ];
-            replies = vec![
-                Reply::Remove,
-                if job.restart_required {
-                    Reply::StartOver
-                } else {
-                    Reply::TryAgain
-                },
-            ];
-        }
-        Status::Done | Status::Canceled => (),
-    }
-    Arrival {
-        job: index,
-        id: job.task.id,
-        mark,
-        replies,
-    }
-}
-
 impl Desktop {
     /// Work out, once a frame, what is heading into the folders in front.
     pub(in crate::ui) fn land(&mut self) {
         self.landing.clear();
-        let fronts: Vec<(TabId, Node)> = [Side::Left, Side::Right]
-            .into_iter()
-            .filter_map(|side| {
-                let tab = self.app.folders.front(side);
-                Some((tab.id, tab.node()?))
-            })
-            .collect();
-        if fronts.is_empty() {
-            return;
-        }
-        // A row with its answers on it says as much as its folder's width leaves room for.
-        let layout = self.layout;
-        let folders = &self.app.folders;
-        let room = |id: TabId| {
-            folders
-                .side_of(id)
-                .map_or(Room::Words, |side| Room::of(layout.pane(side)))
-        };
-        for (id, folder) in &fronts {
-            let incoming = self.app.jobs.incoming(folder, WAITING_SHOWN);
-            for &index in incoming.iter() {
+        for side in [Side::Left, Side::Right] {
+            let tab = self.app.folders.front(side);
+            let Some(folder) = tab.node() else { continue };
+            let incoming = self.app.jobs.incoming(&folder, WAITING_SHOWN);
+            if incoming.is_empty() {
+                continue;
+            }
+            let room = Room::of(self.layout.pane(side));
+            let landing = self.landing.entry(tab.id).or_default();
+            let pane = &tab.folder;
+            let state = self.states.get(&tab.id).unwrap_or(&self.blank);
+            let mut candidates = Vec::new();
+            // The index puts conflicts last. One arrival can own the listed
+            // row, but every other job keeps its own identity and controls.
+            for &index in incoming.iter().rev() {
                 let job = &self.app.jobs[index];
-                let Some(relative) = relative(folder, &job.task.to) else {
+                let Some(relative) = relative(&folder, &job.task.to) else {
                     continue;
                 };
-                self.landing
-                    .entry(*id)
-                    .or_default()
-                    .rows
-                    .insert(relative, arrival(index, job, room(*id)));
-            }
-        }
-        for (id, _) in &fronts {
-            let Some(landing) = self.landing.get_mut(id) else {
-                continue;
-            };
-            let Some(tab) = self.app.folders.tab(*id) else {
-                continue;
-            };
-            let pane = &tab.folder;
-            let state = self.states.get(id).unwrap_or(&self.blank);
-            let mut candidates = Vec::new();
-            for (relative, arrival) in &landing.rows {
-                let job = &self.app.jobs[arrival.job];
+                let arrival = arrival(job, room);
                 let name = job.task.to.name();
-                let nested = relative.contains('/');
-                let under = nested.then(|| job.task.to.parent().location());
-                let listed = pane.displayed(relative);
-                let visible = listed.is_some() || pane.shows_arrival(under.as_ref(), name);
+                let under = relative
+                    .contains('/')
+                    .then(|| job.task.to.parent().location());
+                let primary =
+                    *landing.rows.entry(relative.clone()).or_insert(arrival.id) == arrival.id;
+                let listed = primary.then(|| pane.displayed(&relative)).flatten();
+                let visible =
+                    primary && (listed.is_some() || pane.shows_arrival(under.as_ref(), name));
                 let attention = !arrival.replies.is_empty() || arrival.mark.moving;
+                let arrival = landing.arrivals.entry(arrival.id).or_insert(arrival);
                 if !attention && (listed.is_some() || !visible) {
                     continue;
                 }
@@ -291,7 +126,7 @@ impl Desktop {
                     || !line.is_some_and(|line| state.sees(pane.mode(), line))
                 {
                     if let Some((parent, _)) = relative.rsplit_once('/') {
-                        ghost.entry.name = format!("{} in {parent}", ghost.entry.name);
+                        ghost.mark.note = Some(format!("in {parent}").into());
                     }
                     landing.pinned.push(ghost);
                 }
@@ -324,12 +159,11 @@ impl Desktop {
     /// Do what a button on a row says about the transfer the row is about.
     pub(in crate::ui) fn reply(&mut self, tab: TabId, id: u64, choice: usize) {
         let Some((index, reply)) = self.landing.get(&tab).and_then(|landing| {
-            let arrival = landing.rows.values().find(|arrival| arrival.id == id)?;
+            let shown = landing.arrivals.get(&id)?;
             let (index, job) = self.app.jobs.find(id)?;
-            let reply = *arrival.replies.get(choice)?;
+            let reply = *shown.replies.get(choice)?;
             // A completed or retried job may have moved since this row was drawn.
-            (self::arrival(index, job, Room::None).replies.get(choice) == Some(&reply))
-                .then_some((index, reply))
+            (arrival(job, Room::None).replies.get(choice) == Some(&reply)).then_some((index, reply))
         }) else {
             return;
         };
