@@ -2,21 +2,39 @@
 use super::*;
 use std::time::Instant;
 
+/// Jobs finish and available commands can change while a menu is open.
+/// Never activate a different command that took over the highlighted row.
+#[derive(Clone)]
+pub(super) struct Selection {
+    index: usize,
+    name: SharedString,
+}
+
+impl Selection {
+    pub(super) fn matches(&self, index: usize, name: &SharedString) -> bool {
+        self.index == index && self.name == *name
+    }
+}
+
 #[derive(Default)]
 pub(in crate::ui) struct Navigation {
-    pub active: Option<usize>,
+    pub(super) active: Option<Selection>,
     pub scroll: ScrollHandle,
     prefix: String,
     typed: Option<Instant>,
 }
 
 impl Navigation {
+    pub(in crate::ui) fn select(&mut self, index: usize, name: SharedString) {
+        self.active = Some(Selection { index, name });
+    }
+
     fn choose(&mut self, names: &[&str], key: &str, shift: bool) -> Option<usize> {
         let n = names.len();
         if n == 0 {
             return None;
         }
-        let current = self.active.filter(|&i| i < n);
+        let current = self.active.as_ref().map(|s| s.index).filter(|&i| i < n);
         let down = || current.map_or(0, |i| (i + 1) % n);
         let up = || current.map_or(n - 1, |i| (i + n - 1) % n);
         let index = match key {
@@ -77,8 +95,7 @@ impl Desktop {
         .commands;
         if matches!(key, "enter" | "space") {
             if !e.is_held
-                && let Some(i) = self.navigation.active
-                && let Some(command) = items.get(i)
+                && let Some(command) = items.iter().find(|c| c.selected)
             {
                 (command.run)(self, w, cx)
             }
@@ -88,7 +105,7 @@ impl Desktop {
                 .map(|item| item.name.as_ref())
                 .collect::<Vec<_>>();
             if let Some(i) = self.navigation.choose(&names, key, modifiers.shift) {
-                self.navigation.active = Some(i);
+                self.navigation.select(i, items[i].name.clone());
                 self.navigation.scroll.scroll_to_item(items[i].row);
             }
         }
@@ -99,18 +116,29 @@ impl Desktop {
 mod tests {
     use super::Navigation;
     #[test]
+    fn changed_menu_cannot_activate_a_different_command() {
+        let mut nav = Navigation::default();
+        nav.select(1, "Keep both".into());
+        let chosen = nav.active.unwrap();
+        assert!(chosen.matches(1, &"Keep both".into()));
+        assert!(!chosen.matches(1, &"Replace".into()));
+        assert!(!chosen.matches(2, &"Keep both".into()));
+    }
+
+    #[test]
     fn wraps_skips_and_searches() {
         let mut nav = Navigation::default();
         let names = ["Copy", "Copy path", "Paste", "Permissions"];
         assert_eq!(nav.choose(&[], "up", false), None);
         assert_eq!(nav.choose(&names, "tab", true), Some(3));
-        nav.active = Some(3);
+        nav.select(3, names[3].into());
         assert_eq!(nav.choose(&names, "down", false), Some(0));
-        nav.active = Some(0);
+        nav.select(0, names[0].into());
         assert_eq!(nav.choose(&names, "c", false), Some(1));
         assert_eq!(nav.choose(&names, "p", false), None);
         nav.choose(&names, "home", false);
-        nav.active = nav.choose(&names, "p", false);
+        let i = nav.choose(&names, "p", false).unwrap();
+        nav.select(i, names[i].into());
         assert_eq!(nav.choose(&names, "e", false), Some(3));
     }
 }

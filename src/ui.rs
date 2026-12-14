@@ -274,7 +274,8 @@ impl Desktop {
     fn open_menu(&mut self, menu: Menu, at: Point<Pixels>) {
         self.navigation = Default::default();
         if matches!(menu, Menu::Protocols) {
-            self.navigation.active = Some(0)
+            self.navigation
+                .select(0, connect::form::Service::ALL[0].name().into())
         }
         self.menu = Some((menu, at));
     }

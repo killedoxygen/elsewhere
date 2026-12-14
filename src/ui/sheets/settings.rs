@@ -5,7 +5,7 @@ use crate::ui::menus::MenuList;
 impl Desktop {
     pub(in crate::ui) fn settings<'a, 'b>(&self, cx: &'a Context<'b, Self>) -> MenuList<'a, 'b> {
         let p = self.palette;
-        let mut m = MenuList::new(cx, p, self.navigation.active);
+        let mut m = MenuList::new(cx, p, &self.navigation);
         let app = &self.app;
         let prefs = &app.preferences;
         m.heading("Looks");

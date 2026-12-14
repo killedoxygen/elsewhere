@@ -9,6 +9,7 @@ pub(super) use navigation::Navigation;
 use std::rc::Rc;
 type Handler = Rc<dyn Fn(&mut Desktop, &mut Window, &mut Context<Desktop>)>;
 struct Command {
+    selected: bool,
     name: SharedString,
     row: usize,
     run: Handler,
@@ -29,20 +30,20 @@ pub(super) struct MenuList<'a, 'b> {
     pub list: Div,
     cx: &'a Context<'b, Desktop>,
     p: Palette,
-    active: Option<usize>,
+    active: Option<navigation::Selection>,
     commands: Vec<Command>,
     rows: usize,
 }
 
 impl<'a, 'b> MenuList<'a, 'b> {
-    pub fn new(cx: &'a Context<'b, Desktop>, p: Palette, active: Option<usize>) -> Self {
+    pub fn new(cx: &'a Context<'b, Desktop>, p: Palette, navigation: &Navigation) -> Self {
         Self {
             list: col().p(px(5.)),
             cx,
             p,
             rows: 0,
             commands: Vec::new(),
-            active,
+            active: navigation.active.clone(),
         }
     }
 
@@ -110,8 +111,12 @@ impl<'a, 'b> MenuList<'a, 'b> {
     }
 
     fn register(&mut self, name: SharedString, run: Handler) -> bool {
-        let active = self.active == Some(self.commands.len());
+        let active = self
+            .active
+            .as_ref()
+            .is_some_and(|s| s.matches(self.commands.len(), &name));
         self.commands.push(Command {
+            selected: active,
             name,
             row: self.rows,
             run,
@@ -250,7 +255,7 @@ impl Desktop {
     fn menu_items<'a, 'b>(&self, menu: Menu, cx: &'a Context<'b, Self>) -> MenuList<'a, 'b> {
         let p = self.palette;
         let app = &self.app;
-        let mut m = MenuList::new(cx, p, self.navigation.active);
+        let mut m = MenuList::new(cx, p, &self.navigation);
         match menu {
             Menu::Workspace(side) => self.workspace_menu(&mut m, side),
             Menu::Review(id) => self.review_menu(&mut m, id),
