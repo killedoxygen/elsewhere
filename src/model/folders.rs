@@ -140,7 +140,7 @@ pub struct Folders {
     /// The tabs of each side, in the order they stand on its rail.
     order: [Vec<TabId>; 2],
     front: [TabId; 2],
-    /// The side the keyboard and the arrow act from.
+    /// The source pane for keyboard commands and transfers.
     pub active: Side,
     next: TabId,
     home: Location,

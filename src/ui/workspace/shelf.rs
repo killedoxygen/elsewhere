@@ -22,7 +22,7 @@ impl Desktop {
         // The shelf's top row is part of the title bar: the lights on macOS, the button
         // that puts the shelf away, and room to drag the window by.
         let hide = control(Icon::Sidebar, p)
-            .mb(px(7.))
+            .mb(px(super::rail::LIFT))
             .tap("hide-shelf", cx, Desktop::toggle_shelf)
             .tooltip(hint(self.keys("Put the shelf away", "B"), p));
         let mut head = row()
@@ -32,12 +32,16 @@ impl Desktop {
             .gap(px(6.))
             .when(cfg!(target_os = "macos"), |s| s.pl(px(68.)));
         head = if transfers {
-            head.child(control(Icon::Back, p).mb(px(7.)).tap(
+            head.child(control(Icon::Back, p).mb(px(super::rail::LIFT)).tap(
                 "back-to-places",
                 cx,
                 |d: &mut Self| d.view.transfers = false,
             ))
-            .child(label("Transfers").font_weight(STRONG).mb(px(12.)))
+            .child(
+                label("Transfers")
+                    .font_weight(STRONG)
+                    .mb(px(super::rail::LIFT + 5.)),
+            )
             .child(kit::window::grip("shelf-grip", cx))
             .child(hide)
         } else {
@@ -55,7 +59,7 @@ impl Desktop {
             return side.child(Reveal::Next.show("queue-in-shelf", self.transfers_list(cx)));
         }
         side = side.child(Reveal::Back.show("places-back", self.places(cx)));
-        let crossing = self.app.jobs.badge();
+        let crossing = self.transfer_badge();
         let mut queue = entry(Icon::Transfers, "Transfers", false, p);
         if crossing > 0 {
             queue = queue.trail(word(crossing.to_string()).text_color(p.accent));

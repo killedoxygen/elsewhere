@@ -39,7 +39,6 @@ pub use empty::{Empty, Mend};
 pub use headings::headings;
 pub use headings::summary;
 pub use keys::key;
-pub use lines::Lines;
 pub use object::object_for;
 pub use row::listed;
 
@@ -134,8 +133,6 @@ pub struct Mark {
     pub when: Option<SharedString>,
     /// Those words are about something moving, and are drawn in the accent.
     pub moving: bool,
-    /// Buttons at the end of the row. The last is the one to press.
-    pub answers: Vec<SharedString>,
     /// Drawn fainter: cut, waiting its turn, or not allowed.
     pub dim: bool,
     /// How strongly the row is lit for having just arrived, from 0 to 1.
@@ -201,11 +198,6 @@ pub enum Intent {
     },
     /// The folder above this one.
     Up,
-    /// A button on a row was pressed, counted from the left.
-    Answer {
-        target: Target,
-        choice: usize,
-    },
     /// A ghost row was clicked.
     Ghost(u64),
     /// Rows dragged from a folder were let go here, on a folder row or on the folder.
@@ -235,27 +227,6 @@ pub struct State {
 }
 
 impl State {
-    /// The last laid-out viewport, excluding partially visible action rows.
-    pub fn sees(&self, mode: Mode, line: usize) -> bool {
-        let list = self.list.0.borrow();
-        let Some(size) = &list.last_item_size else {
-            return false;
-        };
-        let item = if mode == Mode::Icons {
-            line / self.across.get().max(1)
-        } else {
-            line
-        };
-        // GPUI stores the padded viewport in ItemSize::item.
-        let h = px(if mode == Mode::Icons {
-            grid::TILE_HEIGHT
-        } else {
-            kit::metric::ROW
-        });
-        let y = h * item as f32 + list.base_handle.offset().y;
-        y >= px(0.) && y + h <= size.item.height
-    }
-
     /// What is being typed to jump to a name, while it is still fresh.
     pub fn typing(&self) -> Option<String> {
         self.typed
@@ -303,11 +274,6 @@ pub trait Host: Sized + 'static {
     }
     /// Rows for things that are not listed yet.
     fn ghosts(&self, _key: Key) -> Vec<Ghost> {
-        Vec::new()
-    }
-    /// Everything waiting for an answer, listed or not. A list asks on the row itself;
-    /// layouts with no room for buttons draw these as rows above their own shape.
-    fn asking(&self, _key: Key) -> Vec<Ghost> {
         Vec::new()
     }
     /// A small picture to draw in place of an entry's object, where the layout has room.
@@ -366,13 +332,9 @@ pub fn folder<H: Host>(host: &mut H, key: Key, cx: &Context<H>) -> AnyElement {
         return div().into_any_element();
     };
     let look = host.look(key);
+    let p = look.palette;
     let ghosts = host.ghosts(key);
-    let pinned = host.asking(key);
-    if folder.rows() == 0
-        && ghosts.is_empty()
-        && pinned.is_empty()
-        && folder.mode() != Mode::Columns
-    {
+    if folder.rows() == 0 && ghosts.is_empty() && folder.mode() != Mode::Columns {
         let empty = host.empty(key).unwrap_or_else(|| Empty::of(folder));
         return empty::draw(empty, key, &look, cx).into_any_element();
     }
@@ -382,11 +344,6 @@ pub fn folder<H: Host>(host: &mut H, key: Key, cx: &Context<H>) -> AnyElement {
         Mode::Icons => grid::draw(host, key, &look, ghosts, cx).into_any_element(),
         Mode::Columns => columns::draw(host, key, &look, ghosts, cx).into_any_element(),
     };
-    let asking: Vec<AnyElement> = pinned
-        .iter()
-        .map(|g| row::asking(g, key, &look, cx))
-        .collect();
-    let p = look.palette;
     div()
         .id(("explorer", key))
         .role(Role::ListBox)
@@ -396,20 +353,6 @@ pub fn folder<H: Host>(host: &mut H, key: Key, cx: &Context<H>) -> AnyElement {
         .flex_col()
         .overflow_hidden()
         .opacity(look.opacity)
-        .when(!asking.is_empty(), |area| {
-            area.child(
-                div()
-                    .id(("pending", key))
-                    .max_h(px(3. * kit::metric::ROW + 8.))
-                    .overflow_y_scroll()
-                    .flex_none()
-                    .pt(px(4.))
-                    .pb(px(4.))
-                    .border_b_1()
-                    .border_color(p.line)
-                    .children(asking),
-            )
-        })
         .child(div().flex_1().min_h_0().child(body))
         .on_mouse_down(
             MouseButton::Left,

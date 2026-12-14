@@ -44,6 +44,10 @@ Simple SSH aliases with a literal `HostName` and optional `User` and `Port` can 
 
 ## Work with files
 
+Each tab shows the current folder and, for remote folders, the host. Click its name to edit the path. Use the chevron to copy the path or jump to an enclosing folder. The folder menu includes **Both folders** for comparing, pairing and swapping sides.
+
+Select files in either pane to reveal **Upload**, **Download** or **Copy** between the tabs. Hover over the action to check its destination. On narrow windows the other pane is available through the tab switcher.
+
 Use Command in place of Ctrl on macOS.
 
 | Shortcut | Action |
@@ -75,7 +79,7 @@ Use Command in place of Ctrl on macOS.
 | F10 | Workspace menus |
 | Shift+F10 / Ctrl+Shift+F10 | Selection menu / folder menu |
 | Ctrl+J | The list of transfers |
-| Ctrl+Shift+J | Review the next conflict or failed transfer |
+| Ctrl+Shift+J | Review the next conflict, failed transfer or saved edit |
 | Ctrl+. | Pause everything, or carry on |
 | Ctrl+Shift+D | Save the two open folders as a pair |
 | Ctrl+Shift+S | Compare the two open folders |
@@ -84,13 +88,13 @@ Use Command in place of Ctrl on macOS.
 
 Drag between folders, onto a folder's row, or drop desktop files onto any folder. For the reverse trip, choose **Copy for the file manager** and keep Elsewhere open until you paste.
 
-A file in flight shows on its own row in the folder it is headed for: filling in, waiting its turn, or asking what to do. The list of transfers groups everything by where it is going.
+You can follow progress in the destination folder. A notification collects conflicts, failed transfers and saved edits. Choose **Review** to see what needs your attention. Dismissing the notification leaves every decision available in **Transfers** (Ctrl+J).
 
 Drag the left edge of a column heading to adjust its width. In icon view, Elsewhere requests thumbnails for visible pictures up to 2 MiB on remote hosts and 24 MiB locally. Larger images keep their file icon.
 
-Remote edits use a local working copy. Keep Elsewhere running while you edit. After saving, choose **Upload changes** on the file’s row. If the remote file has changed, Elsewhere asks before replacing it. **Discard** stops watching and keeps your unsent working copy on this computer. **Settings → Files open in your editor** shows your working copies.
+Remote edits use a local working copy. Keep Elsewhere running while you edit. After saving, choose **Review** and then **Upload changes**. If the remote file has changed, Elsewhere asks before replacing it. **Discard** stops watching and keeps your unsent working copy on this computer. **Settings → Files open in your editor** shows your working copies.
 
-A file that is already there asks on its own row: **Skip**, **Replace** or **Keep both**. When several ask at once, the list of transfers offers one answer for all of them. New conflicts still ask for a decision.
+If a file already exists, you can compare the two versions before choosing **Skip**, **Replace** or **Keep both**. In the Transfers popover you can apply one decision to a group of conflicts in the same folder. New conflicts still need a separate decision.
 
 In **Compare**, expand a folder and tick each file on the side you want to send from. Press Enter to review replacements. You can include both directions in the same transfer. Comparison respects each folder’s hidden file setting and never deletes files.
 
@@ -118,7 +122,7 @@ For a new file on the same SFTP connection, Elsewhere can ask the server to [cop
 
 Built-in SSH can reuse a private key selected for a single-step login for the life of that session. Each additional connection uses the original address and checks the server fingerprint. On Linux and macOS, system OpenSSH must report a matching endpoint, account, server key and user key for each noninteractive login. Existing OpenSSH control socket settings take precedence. If additional connections are unavailable, the copy continues over the original connection.
 
-After a connection drops, Elsewhere reconnects with increasing delays. A transfer can restart automatically up to three times. If that fails, the file says why on its row and in **Transfers**, with one way to try again when the connection is stable. Elsewhere checks the saved portion against the source before reusing it. If the source changed or the bytes disagree, choose **Start over** to discard the partial copy. See [provider limits and recovery](docs/automation.md#provider-limits) for differences between servers.
+After a connection drops, Elsewhere reconnects with increasing delays. A transfer can restart automatically up to three times. If that fails, **Transfers** shows the reason and lets you retry when the connection is stable. Elsewhere checks the saved portion against the source before reusing it. If the source changed or the bytes disagree, choose **Start over** to discard the partial copy. See [provider limits and recovery](docs/automation.md#provider-limits) for differences between servers.
 
 ## How the code is laid out
 

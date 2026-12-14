@@ -5,7 +5,7 @@ use crate::model::Selection;
 use engine::transfer::Node;
 use explorer::{
     Entry, Folder, Kind,
-    view::{Details, Empty, Ghost, Host, Intent, Key, Look, Mark, Mend, State, Target},
+    view::{Details, Empty, Ghost, Host, Intent, Key, Look, Mark, Mend, State},
 };
 use std::sync::Arc;
 
@@ -50,20 +50,17 @@ impl Desktop {
     }
 
     /// What the heading of a folder says when the other side has something chosen.
-    fn would_arrive(&self, side: Side) -> Option<String> {
+    fn matching_names(&self, side: Side) -> Option<String> {
         let from = self.app.folders.active;
-        if side == from || !self.app.listing(side) || !self.app.listing(from) || self.comparing() {
+        if side == from || self.view.path.is_some() || self.view.naming.is_some() {
             return None;
         }
-        let count = self.app.pane(from).selected.len();
-        if count == 0 {
-            return None;
+        self.send_verb(from)?;
+        match self.already_there(from) {
+            0 => None,
+            1 => Some("1 matching name".to_owned()),
+            n => Some(format!("{n} matching names")),
         }
-        Some(match self.already_there(from) {
-            0 => format!("{count} would arrive"),
-            1 => format!("{count} would arrive, 1 is already here"),
-            n => format!("{count} would arrive, {n} are already here"),
-        })
     }
 
     /// The node of a row, in the folder in front of a tab.
@@ -71,14 +68,6 @@ impl Desktop {
         let tab = self.app.folders.tab(tab)?;
         (row < tab.folder.rows())
             .then(|| Node::from_location(&tab.folder.location(row), tab.host().unwrap_or_default()))
-    }
-
-    fn edit_answer(&mut self, id: u64, choice: usize) {
-        match choice {
-            0 => self.app.discard_edit(id),
-            1 => self.app.upload_edit(id),
-            _ => (),
-        }
     }
 
     pub(in crate::ui) fn clear_filter(&mut self, side: Side) {
@@ -179,7 +168,7 @@ impl Host for Desktop {
         let summary = if comparing {
             self.comparison_summary(side)
         } else {
-            self.would_arrive(side)
+            self.matching_names(side)
         };
         Look {
             palette: self.palette,
@@ -212,7 +201,7 @@ impl Host for Desktop {
             .landing
             .get(&key)
             .and_then(|landing| landing.at(relative.as_ref()))
-            .map(|arrival| arrival.mark.clone())
+            .cloned()
             .unwrap_or_default();
         if let Some(naming) = &self.view.naming
             && naming.tab == key
@@ -263,7 +252,6 @@ impl Host for Desktop {
             }) {
                 mark.note = Some(
                     if session.pending.is_some() && session.uploading.is_none() {
-                        mark.answers = vec!["Discard".into(), "Upload changes".into()];
                         "Saved in your editor"
                     } else {
                         "open in your editor"
@@ -311,45 +299,6 @@ impl Host for Desktop {
                 None
             }
         }
-    }
-
-    fn asking(&self, key: Key) -> Vec<Ghost> {
-        let mut asking = self
-            .landing
-            .get(&key)
-            .map(|landing| landing.pinned.clone())
-            .unwrap_or_default();
-        let Some(tab) = self.app.folders.tab(key) else {
-            return asking;
-        };
-        let compact = matches!(
-            tab.folder.mode(),
-            explorer::folder::Mode::Icons | explorer::folder::Mode::Columns
-        );
-        for (&id, edit) in &self.app.edits {
-            if edit.pending.is_none() || edit.uploading.is_some() {
-                continue;
-            }
-            let Some(row) = tab.folder.find(edit.copy.original.name()) else {
-                continue;
-            };
-            if (!compact && self.state(key).sees(tab.folder.mode(), row))
-                || self.node_of(key, row).as_ref() != Some(&edit.copy.original)
-            {
-                continue;
-            }
-            let entry = tab.folder.at(row);
-            let mark = self.mark(key, row, entry);
-            if !mark.answers.is_empty() && !asking.iter().any(|g| g.entry.name == entry.name) {
-                asking.push(Ghost {
-                    id,
-                    entry: entry.clone(),
-                    mark,
-                    under: None,
-                });
-            }
-        }
-        asking
     }
 
     fn ghosts(&self, key: Key) -> Vec<Ghost> {
@@ -402,31 +351,10 @@ impl Host for Desktop {
                 mend: (!folder.back.is_empty()).then(|| "Go back".into()),
             });
         }
-        match Empty::mend_for(folder) {
-            Some(Mend::ClearFilter) => Some(Empty {
-                say: format!("Nothing in {name} has “{}” in its name.", folder.search).into(),
-                qualify: "".into(),
-                mend: Some(format!("Look below {name}").into()),
-            }),
-            None if !folder.loading => {
-                let across = self
-                    .app
-                    .folders
-                    .side_of(key)
-                    .is_some_and(|side| self.app.listing(side.opposite()));
-                Some(Empty {
-                    say: format!("Nothing is in {name} yet.").into(),
-                    qualify: if across {
-                        "Drop files here, or select some across the seam and press the arrow."
-                    } else {
-                        "Drop files here."
-                    }
-                    .into(),
-                    mend: None,
-                })
-            }
-            _ => None,
-        }
+        (Empty::mend_for(folder) == Some(Mend::ClearFilter)).then(|| Empty {
+            mend: Some(format!("Look below {name}").into()),
+            ..Empty::of(folder)
+        })
     }
 
     fn act(&mut self, key: Key, intent: Intent, w: &mut Window, cx: &mut Context<Self>) {
@@ -476,32 +404,7 @@ impl Host for Desktop {
                 None => Action::Navigate(side, to),
             }),
             Intent::Up => self.apply(Action::History(side, explorer::folder::Nav::Go)),
-            Intent::Answer { target, choice } => {
-                let id = match target {
-                    Target::Ghost(id) => Some(id),
-                    Target::Row(row) => self.app.folders.tab(key).and_then(|tab| {
-                        let relative = tab.folder.relative(row);
-                        Some(self.landing.get(&key)?.at(relative.as_ref())?.id)
-                    }),
-                };
-                if let Some(id) = id
-                    && self.app.edits.contains_key(&id)
-                {
-                    self.edit_answer(id, choice);
-                } else if let Some(id) = id {
-                    self.reply(key, id, choice);
-                } else if let Target::Row(row) = target
-                    && let Some(file) = self.node_of(key, row)
-                    && let Some(id) =
-                        self.app.edits.iter().find_map(|(&id, session)| {
-                            (session.copy.original == file).then_some(id)
-                        })
-                {
-                    self.edit_answer(id, choice);
-                }
-            }
             Intent::Ghost(NAMING) => (),
-            Intent::Ghost(id) if self.app.edits.contains_key(&id) => self.ask(Dialog::Edits, ""),
             Intent::Ghost(id) => self.details(id),
             Intent::Drop {
                 from,

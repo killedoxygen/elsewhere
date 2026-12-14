@@ -117,6 +117,7 @@ pub struct Desktop {
     pending_browse: Option<Side>,
     /// When something was last moved to the trash, while putting it back is on offer.
     binned: Option<std::time::Instant>,
+    dismissed_review: Option<notices::Pending>,
     comparison: UniformListScrollHandle,
     suggestions: Option<crate::model::Suggestions>,
     matches: UniformListScrollHandle,
@@ -237,6 +238,7 @@ impl Desktop {
             info: None,
             pending_browse: None,
             binned: None,
+            dismissed_review: None,
             comparison: Default::default(),
             choices: Default::default(),
             suggestions: None,
@@ -480,10 +482,6 @@ impl Render for Desktop {
         }) {
             self.app.search = None;
         }
-        // A transfer started asking somewhere that may be out of view.
-        if std::mem::take(&mut self.app.asking) && !self.answer_in_view() {
-            self.view.transfers = true;
-        }
         self.land();
         for side in [Side::Left, Side::Right] {
             let tab = self.app.folders.front(side);
@@ -583,7 +581,7 @@ impl Render for Desktop {
         if let Some((menu, point)) = self.menu {
             root = root.child(self.popup(menu, point, cx));
         }
-        root.children(self.notice(w, cx))
+        root.children(self.notices(w, cx))
     }
 }
 

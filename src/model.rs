@@ -95,8 +95,6 @@ pub struct Model {
     pub binned: Vec<PathBuf>,
     /// The window is closing once what is being written has settled.
     pub quitting: bool,
-    /// Set when a transfer started asking somewhere that may be out of view.
-    pub asking: bool,
 }
 
 impl Model {
@@ -152,7 +150,6 @@ impl Model {
             notice: None,
             binned: Vec::new(),
             quitting: false,
-            asking: false,
             send,
         };
         app.reload_hosts();

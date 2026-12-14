@@ -3,6 +3,59 @@
 use super::*;
 
 impl Desktop {
+    /// Resolve the full trail only on demand. Put the nearest parent first.
+    pub(super) fn ancestors_menu(&self, m: &mut MenuList, side: Side) {
+        let pane = self.app.pane(side);
+        m.run(Icon::GoTo, "Edit path", "Ctrl L", move |d| {
+            d.open_path(side)
+        });
+        m.copy("Copy path", "", pane.path.label());
+        let parents = words::crumbs::trail(&pane.path, &pane.home);
+        if parents.len() > 1 {
+            m.gap();
+            m.heading("Enclosing folders");
+            for parent in parents.into_iter().rev().skip(1) {
+                m.action(
+                    Icon::Folder,
+                    parent.name,
+                    "",
+                    Action::Navigate(side, parent.location),
+                );
+            }
+        }
+    }
+
+    pub(super) fn tabs_menu(&self, m: &mut MenuList, side: Side) {
+        let folders = &self.app.folders;
+        let front = folders.front(side).id;
+        for pane in [side, side.opposite()] {
+            if pane != side && !self.layout.compact {
+                continue;
+            }
+            if pane == side && folders.count(side) == 1 {
+                continue;
+            }
+            m.heading(if pane == side {
+                "Other tabs"
+            } else {
+                "Other pane"
+            });
+            for tab in folders.stack(pane).filter(|tab| tab.id != front) {
+                let name = self.tab_name(tab);
+                m.action(
+                    if tab.is_here() {
+                        Icon::Laptop
+                    } else {
+                        Icon::Host
+                    },
+                    name,
+                    "",
+                    Action::Bring(tab.id),
+                );
+            }
+        }
+    }
+
     /// Open the menu of the folders beside one part of a path, reading them if need be.
     pub(in crate::ui) fn open_beside(&mut self, side: Side, step: usize, at: Point<Pixels>) {
         self.open_menu(Menu::Beside(side, step), at);

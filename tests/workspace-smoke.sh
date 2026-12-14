@@ -54,18 +54,24 @@ working=$(cat "$root/editing")
 echo saved > "$working"
 sleep 2
 if cmp -s "$remote/README.md" "$working"; then echo "Save uploaded without confirmation" >&2; exit 1; fi
-click 1171 172
+key ctrl+shift+j
+key u
+key Return
 expect_file "$remote/README.md" "$working"
 
-# A competing edit must survive saving the working copy. The file asks on its own
-# row; keep both versions.
+# A competing edit must survive saving the working copy. Resolve the conflict
+# through Review without changing the selected file.
 sleep 0.5
 echo concurrent > "$remote/README.md"
 echo mine > "$working"
 sleep 2
-click 1171 172
+key ctrl+shift+j
+key u
+key Return
 sleep .8
-click 1190 172
+key ctrl+shift+j
+key k
+key Return
 expect_file "$remote/README copy.md" "$working"
 grep -qx concurrent "$remote/README.md"
 # Local file lists have no text representation on X11. Ctrl+V must still work.

@@ -7,15 +7,41 @@ impl Desktop {
         let next = [Group::Review, Group::Failed]
             .into_iter()
             .find_map(|group| self.app.jobs.group(group).iter().next());
+        let saved = self.pending_edits().next();
         if let Some(i) = next {
             let id = self.app.jobs[i].task.id;
             self.open_menu(
                 Menu::Review(id),
                 point(px(self.layout.width / 2. - 112.), px(48.)),
             );
+        } else if let Some((id, _)) = saved {
+            self.open_menu(
+                Menu::SavedEdit(id),
+                point(px(self.layout.width / 2. - 112.), px(48.)),
+            );
         } else {
             self.app.notice("No transfers need attention.");
         }
+    }
+
+    pub(super) fn saved_edit_menu(&self, m: &mut MenuList, id: u64) {
+        let Some(edit) = self
+            .app
+            .edits
+            .get(&id)
+            .filter(|e| e.pending.is_some() && e.uploading.is_none())
+        else {
+            m.say("No changes to upload.");
+            return;
+        };
+        m.title(
+            edit.copy.original.name().to_owned(),
+            edit.copy.original.parent().label(),
+        );
+        m.run(Icon::Transfers, "Upload changes", "", move |d| {
+            d.app.upload_edit(id)
+        });
+        m.run(Icon::Close, "Discard", "", move |d| d.app.discard_edit(id));
     }
 
     pub(super) fn review_menu(&self, m: &mut MenuList, id: u64) {
@@ -61,14 +87,18 @@ impl Desktop {
         open(Icon::SortUp, "Sort by", Menu::Order(side));
         open(Icon::Swap, "Both folders", Menu::Pair);
         open(Icon::More, "This tab", Menu::Tab(tab.id));
-        if self.app.folders.count(side) > 1 {
+        if self.layout.compact || self.app.folders.count(side) > 1 {
             open(Icon::Sidebar, "Other tabs", Menu::Tabs(side));
+        }
+        if self.app.listing(side) {
+            open(Icon::GoTo, "Path", Menu::Ancestors(side));
         }
         open(Icon::Clock, "History", Menu::Past(side));
         m.gap();
-        if [Group::Review, Group::Failed]
-            .iter()
-            .any(|&g| !self.app.jobs.group(g).is_empty())
+        if self.pending_edits().next().is_some()
+            || [Group::Review, Group::Failed]
+                .iter()
+                .any(|&g| !self.app.jobs.group(g).is_empty())
         {
             m.run(
                 Icon::Warning,

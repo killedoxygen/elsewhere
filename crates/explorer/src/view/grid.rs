@@ -49,9 +49,7 @@ pub(super) fn draw<H: Host>(
 /// compares. One line, the same place a row keeps its note and its columns.
 fn caption(mark: &Mark, look: &Look) -> Option<Div> {
     let p = look.palette;
-    let (words, ink): (SharedString, Rgba) = if !mark.answers.is_empty() {
-        ("Asking".into(), p.accent)
-    } else if mark.amount.is_some() || mark.when.is_some() {
+    let (words, ink): (SharedString, Rgba) = if mark.amount.is_some() || mark.when.is_some() {
         let said: Vec<&str> = [mark.amount.as_deref(), mark.when.as_deref()]
             .into_iter()
             .flatten()
@@ -116,7 +114,7 @@ fn tile(
             .text_size(px(12.5))
             .into_any_element(),
     };
-    let held = !mark.answers.is_empty() || mark.fill.is_some();
+    let held = mark.fill.is_some();
     let mut tile = col()
         .relative()
         .w(px(width - 4.))

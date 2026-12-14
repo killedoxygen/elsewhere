@@ -19,6 +19,12 @@ dark = theme == "dark"
 def inspect(frame):
     # The surface at the end of the last row identifies the actual theme.
     r, g, b = frame.getpixel((w - int(14 * scale), h - int(20 * scale)))
+    if state == "review":
+        # The area behind the sheet is dim, the actual decision stays legible.
+        assert 140 < min(r, g, b) < 210, (name, r, g, b)
+        center = frame.crop((w // 4, h // 4, 3 * w // 4, 3 * h // 4))
+        assert min(high for _, high in center.getextrema()) > 240, name
+        return
     assert max(r, g, b) < 70 if dark else min(r, g, b) > 200, (name, r, g, b)
     if state == "running":
         # A coral progress fill must span multiple rows of pixels inside the list.
@@ -27,18 +33,52 @@ def inspect(frame):
                      if r > 215 and 115 < g < r - 6 and abs(g - b) < 18)
         assert tinted > 220 * scale ** 2, (name, tinted)
         return
-    # Keep both has a solid contrasting fill at the right edge. Multiple bands
-    # mean both the inline and pinned copy were drawn. Zero means no way to answer.
-    edge = frame.crop((w - round(91 * scale), round(65 * scale), w, round(275 * scale)))
-    spans = []
-    for row in range(edge.height):
-        colors = edge.crop((0, row, edge.width, row+1)).getcolors(edge.width)
-        solid = sum(n for n, (r, g, b) in colors if (min(r, g, b) > 210 if dark else max(r, g, b) < 65))
-        if solid >= 38 * scale:
-            spans.append(row)
-    if state == "scrolled":
-        assert spans and spans[0] < 16 * scale, (name, spans)
-    assert spans and 16 * scale <= spans[-1] - spans[0] <= 25 * scale, (name, spans)
+    if state in ("idle", "selection", "long"):
+        # The tab face runs from y=6 to the rim at y=42. The first glyph and
+        # the name share its centre, regardless of scale or path depth.
+        line = frame.crop((0, round(24 * scale), w // 2, round(24 * scale) + 1))
+        paper = [x for x in range(line.width) if min(line.getpixel((x, 0))) > 210]
+        assert paper, name
+        start = min(paper)
+        end = max(paper)
+        assert 85 * scale <= end - start <= 220 * scale, (name, start, end)
+        ink = frame.crop((start + round(11 * scale), round(8 * scale),
+                          start + round(37 * scale), round(40 * scale)))
+        rows = [y for y in range(ink.height) if any(
+            max(ink.getpixel((x, y))) < 100 for x in range(ink.width))]
+        assert rows and abs(rows[0] + rows[-1] + 1 - ink.height) <= 3 * scale, (name, rows)
+        seam = frame.crop((w // 2 - round(49 * scale), round(10 * scale),
+                           w // 2 + round(49 * scale), round(38 * scale)))
+        colors = seam.getcolors(seam.width * seam.height)
+        if state == "selection":
+            assert sum(n for n, (r, g, b) in colors if r > 210 and g < 120) > 1600 * scale ** 2, name
+        else:
+            assert all(max(color) < 40 for _,color in colors), (name, colors[:8])
+        return
+
+    # A decision must never insert a row in the folder. The single Review
+    # button stays in the bottom notice through filtering and scrolling.
+    def button_bands(area):
+        rows = []
+        for y in range(area.height):
+            run = 0
+            for x in range(area.width):
+                pixel = area.getpixel((x, y))
+                solid = min(pixel) > 210 if dark else max(pixel) < 65
+                run = run + 1 if solid else 0
+                if run >= 38 * scale:
+                    rows.append(y)
+                    break
+        return rows
+
+    edge = frame.crop((w - round(91 * scale), round(75 * scale), w, round(275 * scale)))
+    assert not button_bands(edge), name
+    notice = frame.crop((w // 2, h - round(59 * scale), w // 2 + round(164 * scale), h - round(18 * scale)))
+    bands = button_bands(notice)
+    if state == "dismissed":
+        assert not bands, (name, bands)
+        return
+    assert bands and 20 * scale <= bands[-1] - bands[0] <= 28 * scale, (name, bands)
 
 
 for attempt in range(10):

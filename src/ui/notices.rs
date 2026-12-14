@@ -21,8 +21,157 @@ fn visibility(age: Duration, left: Duration, reduced: bool) -> (f32, Option<Dura
     }
 }
 
+/// A dismissed notice belongs to the current decisions. Changing folders,
+/// scrolling and editing a filter never change what is waiting for review.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Pending {
+    first: Option<u64>,
+    conflicts: usize,
+    failures: usize,
+    edits: usize,
+    saved: Option<(u64, engine::transfer::Fingerprint)>,
+}
+
+impl Pending {
+    fn jobs(self) -> usize {
+        self.conflicts + self.failures
+    }
+
+    fn message(self, name: &str) -> String {
+        match (self.conflicts, self.failures, self.edits) {
+            (0, 0, 1) => format!("Saved changes to {name}"),
+            (0, 0, n) => format!("{n} edited files ready to upload"),
+            (1, 0, 0) => format!("Conflict in {name}"),
+            (0, 1, 0) => format!("Transfer failed for {name}"),
+            (n, 0, 0) => format!("{n} transfer conflicts"),
+            (0, n, 0) => format!("{n} transfers failed"),
+            (a, b, c) => format!("{} items need review", a + b + c),
+        }
+    }
+}
+
 impl Desktop {
-    pub(super) fn notice(&mut self, w: &Window, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn pending_edits(
+        &self,
+    ) -> impl Iterator<Item = (u64, engine::transfer::Fingerprint)> + '_ {
+        self.app.edits.iter().filter_map(|(&id, session)| {
+            session
+                .pending
+                .filter(|_| session.uploading.is_none())
+                .map(|hash| (id, hash))
+        })
+    }
+
+    pub(super) fn transfer_badge(&self) -> usize {
+        self.app.jobs.badge() + self.pending_edits().count()
+    }
+
+    fn pending(&self) -> Option<Pending> {
+        use crate::model::Group;
+        let jobs = &self.app.jobs;
+        let conflicts = jobs.group(Group::Review);
+        let failures = jobs.group(Group::Failed);
+        let first = conflicts
+            .iter()
+            .chain(failures.iter())
+            .next()
+            .map(|i| jobs[i].task.id);
+        let mut edits = self.pending_edits();
+        let saved = edits.next();
+        if first.is_none() && saved.is_none() {
+            return None;
+        }
+        Some(Pending {
+            first,
+            conflicts: conflicts.len(),
+            failures: failures.len(),
+            edits: usize::from(saved.is_some()) + edits.count(),
+            saved,
+        })
+    }
+
+    fn review_notice(&self, pending: Pending, cx: &Context<Self>) -> impl IntoElement {
+        let p = self.palette;
+        let name = pending
+            .first
+            .and_then(|id| self.app.jobs.find(id).map(|(_, j)| j.task.to.name()))
+            .or_else(|| {
+                pending
+                    .saved
+                    .and_then(|(id, _)| self.app.edits.get(&id).map(|e| e.copy.original.name()))
+            })
+            .unwrap_or_default();
+        let action = primary("Review", p)
+            .tap("review-pending", cx, move |d: &mut Self| {
+                if d.pending() != Some(pending) {
+                    return;
+                }
+                match (pending.first, pending.jobs(), pending.edits) {
+                    (Some(id), 1, 0) => d.details(id),
+                    (None, _, _) => d.ask(Dialog::Edits, ""),
+                    _ => d.view.transfers = true,
+                }
+            })
+            .role(Role::Button)
+            .aria_label("Review pending changes")
+            .tooltip(hint(self.keys("Review next", "⇧ J"), p));
+        let close = control(Icon::Close, p)
+            .tap("hide-pending", cx, move |d: &mut Self| {
+                d.dismissed_review = Some(pending);
+            })
+            .role(Role::Button)
+            .aria_label("Dismiss notification")
+            .tooltip(hint("Dismiss and keep in Transfers", p));
+        let icon = if pending.first.is_some() {
+            Icon::Warning
+        } else {
+            Icon::Transfers
+        };
+        let body = surface(p)
+            .flex_row()
+            .items_center()
+            .gap(px(8.))
+            .h(px(42.))
+            .pl(px(10.))
+            .pr(px(6.))
+            .max_w(px((self.layout.width - 32.).min(480.)))
+            .child(glyph(icon, p.accent).size(px(21.)).flex_none())
+            .child(label(pending.message(name)).text_size(px(12.5)).mr(px(4.)))
+            .child(action)
+            .child(close);
+        Reveal::Inline.show("pending-review", body)
+    }
+
+    pub(super) fn notices(&mut self, w: &Window, cx: &Context<Self>) -> Option<Div> {
+        let pending = self.pending();
+        if self.dismissed_review != pending {
+            self.dismissed_review = None;
+        }
+        let status = self.notice(w, cx);
+        let review = pending.filter(|_| {
+            self.dismissed_review.is_none()
+                && !self.view.transfers
+                && self.view.dialog.is_none()
+                && self.menu.is_none()
+                && self.shown_login().is_none()
+        });
+        if status.is_none() && review.is_none() {
+            return None;
+        }
+        Some(
+            col()
+                .absolute()
+                .bottom(px(18.))
+                .left_0()
+                .right_0()
+                .items_center()
+                .gap(px(8.))
+                .children(status)
+                .children(review.map(|item| self.review_notice(item, cx))),
+        )
+    }
+
+    fn notice(&mut self, w: &Window, cx: &Context<Self>) -> Option<Div> {
         let now = Instant::now();
         let trash = self
             .binned
@@ -55,11 +204,9 @@ impl Desktop {
         }
         Some(
             row()
-                .absolute()
-                .bottom(px(18. - (7. * (1. - alpha)).round()))
+                .relative()
+                .top(px((7. * (1. - alpha)).round()))
                 .opacity(alpha)
-                .left_0()
-                .right_0()
                 .justify_center()
                 .child(body),
         )

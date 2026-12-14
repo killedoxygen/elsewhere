@@ -59,10 +59,6 @@ impl Lines {
         }
     }
 
-    pub fn ghost_line(&self, position: usize) -> usize {
-        self.at[position].0
-    }
-
     /// Convert a real row to a display index, accounting for placeholders above it.
     pub fn line_of(&self, row: usize) -> usize {
         let mut line = row;

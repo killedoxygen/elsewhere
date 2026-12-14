@@ -42,7 +42,7 @@ const FILES: &[(&str, &str)] = &[
     ("Ctrl I", "Info and permissions"),
     ("Ctrl ⇧ S", "Compare"),
     ("Ctrl J", "Transfers"),
-    ("Ctrl ⇧ J", "Review next transfer"),
+    ("Ctrl ⇧ J", "Review next transfer or edit"),
     ("Ctrl .", "Pause, or carry on"),
 ];
 

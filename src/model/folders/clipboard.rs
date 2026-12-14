@@ -22,6 +22,8 @@ pub struct Clipboard {
     references: Vec<(Node, Kind)>,
     /// The references were cut: pasting them moves them.
     cut: bool,
+    /// Retire the copy confirmation on paste without clearing newer messages.
+    feedback: Option<std::time::Instant>,
     export: Option<Export>,
     pub(in crate::model) serial: u64,
 }
@@ -95,6 +97,11 @@ impl Clipboard {
 }
 
 impl Model {
+    fn clipboard_notice(&mut self, text: &str) {
+        self.notice(text);
+        self.clipboard.feedback = self.notice.as_ref().map(|(_, at)| *at);
+    }
+
     pub fn copy(&mut self, side: Side, desktop: bool) {
         let items = self.selection(side);
         if let Err(error) = self.clipboard.set(items.clone()) {
@@ -102,11 +109,11 @@ impl Model {
             return;
         }
         if self.folders.front(side).is_here() {
-            self.notice("Files copied to the clipboard.");
+            self.clipboard_notice("Files copied to the clipboard.");
             return;
         }
         if !desktop {
-            self.notice("Copied. Paste into a folder here or on another connected host.");
+            self.clipboard_notice("Copied. Paste into a folder here or on another connected host.");
             return;
         }
         let engine = self.engine();
@@ -173,7 +180,7 @@ impl Model {
             return Vec::new();
         }
         self.clipboard.cut = true;
-        self.notice("Cut. Paste somewhere to move it there.");
+        self.clipboard_notice("Cut. Paste somewhere to move it there.");
         items.into_iter().map(|(node, _)| node).collect()
     }
 
@@ -183,6 +190,11 @@ impl Model {
     }
 
     pub fn paste(&mut self, side: Side) {
+        if let Some(at) = self.clipboard.feedback.take()
+            && self.notice.as_ref().is_some_and(|(_, time)| *time == at)
+        {
+            self.notice = None;
+        }
         let cut = std::mem::take(&mut self.clipboard.cut);
         match self.clipboard.read() {
             Ok(items) => {

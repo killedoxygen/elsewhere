@@ -35,7 +35,7 @@ impl Desktop {
                     Some(Status::Running) => "being sent back",
                     Some(Status::Paused) => "paused on its way back",
                     Some(Status::Waiting) => "waiting to be sent back",
-                    _ => "asking in Transfers",
+                    _ => "needs review in Transfers",
                 }
             } else if edit.pending.is_some() {
                 "saved in your editor"
@@ -117,7 +117,7 @@ impl Desktop {
         };
         let name = job.task.to.name();
         let mut body = col().gap(px(10.));
-        let mut actions = row().gap(px(6.)).justify_end().flex_none();
+        let mut actions = row().gap(px(6.)).flex_wrap().justify_end().flex_none();
         let finish = |item: Div, key: &'static str, action: Action| {
             item.tap(key, cx, move |d: &mut Self| {
                 d.dismiss();
@@ -141,7 +141,7 @@ impl Desktop {
             } else {
                 "Nothing is overwritten until you choose."
             };
-            body = body.child(self.sentence(format!("{name} is already there."), qualify));
+            body = body.child(self.sentence(format!("{name} already exists."), qualify));
             if let Some(site) = job
                 .task
                 .to
@@ -156,7 +156,7 @@ impl Desktop {
             }
             body = body.child(self.place_line("In", &job.task.to.parent()));
             let mut versions = col();
-            for (what, stamp) in [("Arriving", incoming), ("There now", existing)] {
+            for (what, stamp) in [("Incoming", incoming), ("Existing", existing)] {
                 let size = match stamp.kind {
                     Kind::File => format::bytes(stamp.size),
                     Kind::Folder => "Folder".into(),
@@ -187,7 +187,7 @@ impl Desktop {
                 .child(
                     row()
                         .gap(px(10.))
-                        .child(detail("Keep both, calling the new one", p.ink_3).flex_none())
+                        .child(detail("New name if you keep both", p.ink_3).flex_none())
                         .when(!valid, |s| {
                             s.child(detail("needs a different name", p.danger))
                         }),

@@ -1,9 +1,9 @@
 //! One listed thing, drawn as a line. Every state it can be in keeps the one row height
 //! and says what is true of the file in words beside its name.
-use super::{Details, Dragged, Ghost, Host, Intent, Key, Look, Mark, Target, object_for};
+use super::{Details, Dragged, Host, Intent, Key, Look, Mark, Target, object_for};
 use crate::{Entry, Kind};
 use gpui::{prelude::*, *};
-use kit::{Align, Line, answer, format, hint, line, opener, row};
+use kit::{Align, Line, format, hint, line, opener, row};
 
 /// Everything a row is drawn from.
 pub(super) struct Shown<'a> {
@@ -49,7 +49,7 @@ pub(super) fn face(entry: &Entry, mark: &Mark, selected: bool, look: &Look) -> L
         .quiet(entry.hidden)
         .faint(mark.dim || look.stale)
         .selected(selected, look.active)
-        .held(!mark.answers.is_empty() || mark.fill.is_some())
+        .held(mark.fill.is_some())
         .lit(mark.flash)
         .fill(mark.fill, look.reduce_motion)
 }
@@ -65,35 +65,6 @@ pub fn listed(entry: &Entry, mark: &Mark, selected: bool, look: &Look) -> Line {
         look.details.fitting(look.width),
         look,
     )
-}
-
-/// The buttons a row is asking with. The last is the one to press.
-pub(super) fn answers<H: Host>(
-    mut line: Line,
-    mark: &Mark,
-    key: Key,
-    target: Target,
-    look: &Look,
-    cx: &Context<H>,
-) -> Line {
-    let p = look.palette;
-    let last = mark.answers.len().saturating_sub(1);
-    for (choice, title) in mark.answers.iter().enumerate() {
-        line = line.trail(
-            answer(title.clone(), choice == last, choice == 0 && last > 0, p)
-                .id(("answer", choice))
-                .role(Role::Button)
-                .aria_label(title.clone())
-                .cursor_pointer()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |host, _, w, cx| {
-                    cx.stop_propagation();
-                    host.act(key, Intent::Answer { target, choice }, w, cx);
-                    cx.notify()
-                })),
-        );
-    }
-    line
 }
 
 /// The columns after the name, each in its fixed width so headings line up with them.
@@ -228,11 +199,7 @@ pub(super) fn draw<H: Host>(
             _ => line.lead_kept(),
         };
     }
-    line = if mark.answers.is_empty() {
-        cells(line, entry, &mark, details, look)
-    } else {
-        answers(line, &mark, key, target, look, cx)
-    };
+    line = cells(line, entry, &mark, details, look);
     let shape = react(
         line.into_div(),
         entry,
@@ -249,43 +216,6 @@ pub(super) fn draw<H: Host>(
         shape.tooltip(hint(entry.name.clone(), look.palette))
     });
     kit::slot(shape).into_any_element()
-}
-
-/// A row for something that is waiting for an answer, for layouts whose own shape has
-/// no room for buttons. It is drawn above them, as a row of a list would be.
-pub(super) fn asking<H: Host>(ghost: &Ghost, key: Key, look: &Look, cx: &Context<H>) -> AnyElement {
-    let target = Target::Ghost(ghost.id);
-    let line = face(&ghost.entry, &ghost.mark, false, look);
-    let line = if ghost.mark.answers.is_empty() {
-        cells(
-            line,
-            &ghost.entry,
-            &ghost.mark,
-            look.details.fitting(look.width),
-            look,
-        )
-    } else {
-        answers(line, &ghost.mark, key, target, look, cx)
-    };
-    let id = ghost.id;
-    let destination = ghost.under.as_ref().map_or_else(
-        || ghost.entry.name.clone(),
-        |folder| folder.child(&ghost.entry.name).label(),
-    );
-    kit::slot(
-        line.into_div()
-            .id(("asking", id))
-            .role(Role::ListItem)
-            .aria_label(destination.clone())
-            .tooltip(hint(destination, look.palette))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |host, _, w, cx| {
-                cx.stop_propagation();
-                host.act(key, Intent::Ghost(id), w, cx);
-                cx.notify()
-            })),
-    )
-    .into_any_element()
 }
 
 /// Make a drawn thing answer as what it stands for: a listed row, or something that is

@@ -102,6 +102,8 @@ pub enum Field {
 pub enum Menu {
     Workspace(Side),
     Review(u64),
+    SavedEdit(u64),
+    Ancestors(Side),
     /// What to do with everything that is crossing.
     Transfers,
     Protocols,

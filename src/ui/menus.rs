@@ -270,27 +270,9 @@ impl Desktop {
                 }
             }
             Menu::Tab(id) => self.tab_menu(&mut m, id),
-            Menu::Tabs(side) => {
-                m.heading("Also open on this side");
-                let front = app.folders.front(side).id;
-                for tab in app.folders.stack(side).filter(|tab| tab.id != front) {
-                    let name = match (&tab.place, tab.host()) {
-                        (Place::Here, _) => tab.folder.path.leaf(),
-                        (_, Some(host)) => format!(
-                            "{}  {}",
-                            words::paths::host_label(&app.book, host),
-                            tab.folder.path.leaf()
-                        ),
-                        _ => "Elsewhere".into(),
-                    };
-                    let icon = if tab.is_here() {
-                        Icon::Laptop
-                    } else {
-                        Icon::Host
-                    };
-                    m.action(icon, name, "", Action::Bring(tab.id));
-                }
-            }
+            Menu::Tabs(side) => self.tabs_menu(&mut m, side),
+            Menu::Ancestors(side) => self.ancestors_menu(&mut m, side),
+            Menu::SavedEdit(id) => self.saved_edit_menu(&mut m, id),
             Menu::Beside(side, step) => self.beside_menu(&mut m, side, step),
             Menu::Past(side) => {
                 let pane = app.pane(side);

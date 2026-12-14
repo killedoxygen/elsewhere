@@ -14,7 +14,7 @@ pub struct Place {
 pub fn host_label(book: &engine::book::Book, host: &str) -> String {
     use engine::address::service::{Address, Protocol};
     if let Some(site) = book.production_site(host) {
-        return format!("Live  /  {}", site.name);
+        return format!("Live  {}", site.name);
     }
     if let Some(site) = book
         .sites

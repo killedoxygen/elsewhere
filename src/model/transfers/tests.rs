@@ -228,6 +228,9 @@ fn arrivals_are_bounded_cached_and_invalidated_by_routing_changes() {
     assert!(std::sync::Arc::ptr_eq(&first, &list.incoming(&root, 3)));
     list.edit(1).unwrap().task.to = Node::Remote("other".into(), "/file".into());
     assert_eq!(&*list.incoming(&root, 3), &[0, 2, 3, 95]);
+    list.edit(95).unwrap().status = Status::Failed("interrupted".into());
+    assert_eq!(&*list.incoming(&root, 3), &[0, 2, 3]);
+    assert_eq!(list.group(Group::Failed).len(), 1);
     let dropped = list[95].task.id;
     list.retain(|job| job.task.id != dropped);
     assert_eq!(&*list.incoming(&root, 3), &[0, 2, 3]);

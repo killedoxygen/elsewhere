@@ -23,7 +23,7 @@ use std::path::PathBuf;
 
 #[derive(Clone)]
 pub enum Action {
-    /// Work from this side: the keyboard and the arrow act from it.
+    /// Make this pane the source for keyboard commands and transfers.
     Focus(Side),
     Navigate(Side, Location),
     /// Go somewhere and select a name there once it is listed.

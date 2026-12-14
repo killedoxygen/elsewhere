@@ -19,6 +19,7 @@ enum Line {
     Asking(Vec<u64>),
     /// Why the transfer above did not arrive.
     Why(usize),
+    Edits,
     Arrived,
 }
 
@@ -60,6 +61,9 @@ impl Desktop {
             }
         }
         let mut lines = Vec::new();
+        if self.pending_edits().next().is_some() {
+            lines.push(Line::Edits);
+        }
         for (to, indices) in groups {
             let running: Vec<&Job> = indices
                 .iter()
@@ -226,6 +230,14 @@ impl Desktop {
             Line::Going(to, note) => heading(to, p)
                 .child(caption(note, p).flex_none())
                 .into_any_element(),
+            Line::Edits => self
+                .transfer_face()
+                .glyph(Icon::Open, p.ink_2)
+                .name("Saved edits")
+                .trail(answer("Review", false, false, p).bg(p.pill))
+                .into_row()
+                .tap("review-edits", cx, |d: &mut Self| d.ask(Dialog::Edits, ""))
+                .into_any_element(),
             Line::Arrived => heading("Arrived", p)
                 .child(caption("Clear", p).text_color(p.ink_2).flex_none().action(
                     "clear-arrived",
@@ -248,7 +260,7 @@ impl Desktop {
                     .transfer_face()
                     .still()
                     .icon_kept()
-                    .name(format!("{} are asking", ids.len()));
+                    .name(format!("{} conflicts", ids.len()));
                 for (reply, title) in [
                     (Answer::Skip, "Skip"),
                     (Answer::Replace, "Replace"),
@@ -292,20 +304,6 @@ impl Desktop {
         }
     }
 
-    /// Take the user to the row a transfer is asking on, or to its sheet if it has none.
-    fn go_answer(&mut self, id: u64) {
-        let Some((index, job)) = self.app.jobs.find(id) else {
-            return;
-        };
-        if job.edit.is_some() {
-            return self.details(id);
-        }
-        if !self.view.shelf {
-            self.view.transfers = false;
-        }
-        self.apply(Action::Visit(index));
-    }
-
     /// One transfer: what it is, and at the line's end how it is getting on or the one
     /// thing to do about it.
     fn transfer_row(&self, index: usize, cx: &Context<Self>) -> Stateful<Div> {
@@ -320,7 +318,6 @@ impl Desktop {
             .name(job.task.to.name().to_owned());
         // One thing to press about a transfer that cannot go on by itself.
         let press = |title: &'static str| answer(title, false, false, p).bg(p.pill);
-        let mut done = false;
         let line = match &job.status {
             Status::Running => {
                 let pace = jobs::pace(job);
@@ -335,7 +332,7 @@ impl Desktop {
             }
             Status::Conflict(_) => {
                 line.trail(
-                    press("Answer").tap(("answer", id), cx, move |d: &mut Self| d.go_answer(id)),
+                    press("Review").tap(("answer", id), cx, move |d: &mut Self| d.details(id)),
                 )
             }
             Status::Failed(_) => {
@@ -353,7 +350,7 @@ impl Desktop {
                 ))
             }
             status => {
-                done = matches!(status, Status::Done);
+                let done = matches!(status, Status::Done);
                 let words = match status {
                     Status::Waiting => jobs::waiting(job),
                     Status::Paused => "Paused".into(),
@@ -373,9 +370,18 @@ impl Desktop {
                 line.quiet(!done).trail(caption(words, p).flex_none())
             }
         };
-        // What has arrived is shown where it is; anything else opens what is known of it.
         line.into_row().tap(("job", id), cx, move |d: &mut Self| {
-            if done { d.go_answer(id) } else { d.details(id) }
+            // Resolve the stable ID again because clearing history can move rows.
+            if let Some((index, job)) = d.app.jobs.find(id)
+                && matches!(job.status, Status::Done)
+            {
+                if !d.view.shelf {
+                    d.view.transfers = false;
+                }
+                d.apply(Action::Visit(index))
+            } else {
+                d.details(id)
+            }
         })
     }
 }

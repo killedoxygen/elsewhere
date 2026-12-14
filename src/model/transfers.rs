@@ -306,7 +306,6 @@ impl Model {
         } else {
             return;
         };
-        let mut asking = false;
         let mut change = self.jobs.edit(index).unwrap();
         let job = &mut *change;
         let destination = job.task.to.parent();
@@ -358,7 +357,6 @@ impl Model {
             }
             Err(e) => {
                 if let Some(conflict) = e.downcast_ref::<Conflict>() {
-                    asking = true;
                     Status::Conflict(conflict.clone())
                 } else {
                     Status::Failed(format!("{e:#}"))
@@ -386,10 +384,6 @@ impl Model {
             if lands_here || root.as_ref() == Some(&folder) || destination.within(&folder) {
                 tab.changed = true;
             }
-        }
-        // An answer is wanted. If its row is not in a folder on show, the list must say so.
-        if asking {
-            self.asking = true;
         }
     }
 }

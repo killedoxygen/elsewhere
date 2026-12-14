@@ -1,39 +1,48 @@
-//! What sits between the two folders: the arrow that sends, and under it the control for
-//! what concerns both of them.
+//! Keep a fixed gap between the rails. Only a selection with a destination
+//! puts an action there. The divider and both sets of captions stay clear.
 use super::*;
 
+pub(super) const COMPACT: f32 = 78.;
+const FULL: f32 = 98.;
+
+fn verb(local: bool, destination_local: bool) -> &'static str {
+    match (local, destination_local) {
+        (true, false) => "Upload",
+        (false, true) => "Download",
+        _ => "Copy",
+    }
+}
+
 impl Desktop {
-    pub(super) fn seam(&self, cx: &Context<Self>) -> Div {
-        let l = self.layout;
-        let p = self.palette;
-        let lit = self.comparing() || self.app.linked.is_some();
-        let mut seam = div()
-            .absolute()
-            .left(px(l.seam - metric::CONTROL / 2.))
-            .top_0()
-            .w(px(metric::CONTROL))
-            .h(px(RAIL + metric::CAPTIONS))
-            .child(self.arrow(cx).absolute().top(px(9.)).left_0());
-        if self.app.listing(Side::Left) && self.app.listing(Side::Right) {
-            let pair = row()
-                .justify_center()
-                .size(px(20.))
-                .rounded(px(6.))
-                .bg(p.surface)
-                .hover(move |s| s.bg(p.pill))
-                .child(glyph(Icon::Swap, if lit { p.accent } else { p.ink_3 }).size(px(17.)));
-            seam = seam.child(
-                self.menu_button(pair, "pair", Menu::Pair, cx)
-                    .absolute()
-                    .top(px(RAIL + (metric::CAPTIONS - 20.) / 2.))
-                    .left(px(4.))
-                    .tooltip(hint(
-                        "Both folders: compare, save as a pair, swap, browse together",
-                        p,
-                    )),
-            );
+    pub(super) fn seam_inset(&self) -> f32 {
+        if self
+            .layout
+            .pane(Side::Left)
+            .min(self.layout.pane(Side::Right))
+            >= 380.
+        {
+            55.
+        } else {
+            44.
         }
-        seam
+    }
+
+    pub(super) fn seam(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        let width = self.button_width();
+        Some(
+            self.send_button(cx)?
+                .absolute()
+                .left(px(self.layout.seam - width / 2.))
+                .top(px(rail::CENTRE - metric::CONTROL / 2.)),
+        )
+    }
+
+    fn button_width(&self) -> f32 {
+        if self.layout.compact || self.seam_inset() < FULL / 2. {
+            COMPACT
+        } else {
+            FULL
+        }
     }
 
     /// The seam can be dragged to give one folder more room. It shows only while it moves.
@@ -69,100 +78,127 @@ impl Desktop {
             )
     }
 
-    /// The names of the places the selection would go to, as a sentence would list them.
-    pub(in crate::ui) fn receivers(&self, from: Side) -> String {
-        let names: Vec<String> = self
+    /// Include the folder as well as the machine, particularly when several
+    /// tabs point to the same host. Only the first two need a label.
+    pub(in crate::ui) fn receivers(&self, from: Side) -> (String, usize) {
+        let mut tabs = self
             .app
             .folders
             .targets(from)
             .into_iter()
-            .filter(|tab| self.app.stage(tab.id) == Stage::Open)
-            .map(|tab| match tab.host() {
-                Some(host) => words::paths::host_label(&self.app.book, host),
-                None => tab.folder.path.leaf(),
-            })
-            .collect();
-        match names.as_slice() {
-            [] => String::new(),
-            [one] => one.clone(),
-            [first, second] => format!("{first} and {second}"),
-            [first, rest @ ..] => format!("{first} and {} more", rest.len()),
-        }
+            .filter(|tab| self.app.stage(tab.id) == Stage::Open);
+        let Some(first) = tabs.next() else {
+            return (String::new(), 0);
+        };
+        let name = self.tab_name(first);
+        let Some(second) = tabs.next() else {
+            return (name, 1);
+        };
+        let total = 2 + tabs.count();
+        let text = if total == 2 {
+            format!("{name} and {}", self.tab_name(second))
+        } else {
+            format!("{name} and {} more", total - 1)
+        };
+        (text, total)
     }
 
-    /// The one arrow. It faces the folder it would send to and lights when it can.
-    pub(super) fn arrow(&self, cx: &Context<Self>) -> Stateful<Div> {
-        let p = self.palette;
-        let from = self.app.folders.active;
+    /// A verb always names the operation, including in single-pane mode
+    /// where pointing left or right would imply an invisible destination.
+    pub(in crate::ui) fn send_verb(&self, from: Side) -> Option<&'static str> {
+        let app = &self.app;
+        if app.pane(from).selected.is_empty()
+            || self.comparing()
+            || [from, from.opposite()].iter().any(|&s| {
+                !app.listing(s) || app.pane(s).loading || self.searching(app.folders.front(s).id)
+            })
+        {
+            return None;
+        }
+        let source = app.folders.front(from);
+        let target = app.folders.front(from.opposite());
+        Some(verb(source.is_here(), target.is_here()))
+    }
+
+    pub(super) fn send_button(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        if self.view.path.is_some() || self.view.naming.is_some() {
+            return None;
+        }
+        let from = self.shown();
+        let verb = self.send_verb(from)?;
         let count = self.app.pane(from).selected.len();
-        let ready = self.app.listing(from)
-            && self.app.listing(from.opposite())
-            && count > 0
-            && !self.comparing()
-            && !self.app.pane(from.opposite()).loading;
+        let (to, destinations) = self.receivers(from);
+        let description = format!(
+            "{verb} {} to {to}",
+            kit::format::count(count, "item", "items")
+        );
+        let title = if destinations > 1 {
+            format!("Send to {destinations}")
+        } else {
+            verb.to_owned()
+        };
+        let width = self.button_width();
+        let p = self.palette;
+        let direction = if from == Side::Left { 1. } else { -1. };
         let icon = if from == Side::Left {
             Icon::ArrowRight
         } else {
             Icon::ArrowLeft
         };
-        let direction = if from == Side::Left { 1. } else { -1. };
-        // One arrow exits toward the destination. Its replacement enters from
-        // the source. The circular button itself stays exactly under the pointer.
-        let travel = self.motion.flight().map(|t| {
-            let t = t * t * (3. - 2. * t);
-            (direction * 30. * t).round()
-        });
-        let arrow = |ink| {
-            let glyph_at = |x: f32| glyph(icon, ink).absolute().top_0().left(px(x));
+        let travel = self
+            .motion
+            .flight()
+            .map(|t| (direction * 20. * t * t * (3. - 2. * t)).round());
+        let mark = || {
+            let at = |x| {
+                glyph(icon, p.on_accent)
+                    .size(px(19.))
+                    .absolute()
+                    .top_0()
+                    .left(px(x))
+            };
             let x = travel.unwrap_or(0.);
             div()
-                .size(px(24.))
+                .size(px(19.))
                 .relative()
-                .child(glyph_at(x))
-                .when(travel.is_some(), |s| s.child(glyph_at(x - direction * 30.)))
-                .with_animation(("direction", from as usize), entrance(130), move |a, t| {
-                    a.left(px((-direction * 3. * (1. - t)).round()))
-                        .opacity(0.65 + 0.35 * t)
-                })
+                .flex_none()
+                .overflow_hidden()
+                .child(at(x))
+                .when(travel.is_some(), |a| a.child(at(x - direction * 20.)))
         };
         let face = row()
+            .h_full()
+            .w_full()
             .justify_center()
-            .size(px(metric::CONTROL))
-            .flex_none()
-            .rounded(px(14.))
-            .overflow_hidden()
-            .relative()
-            .bg(p.back)
-            .border_1()
-            .border_color(if ready { p.accent_fill } else { p.line_strong })
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(14.))
-                    .bg(p.accent_fill)
-                    .with_spring("ready", kit::motion::switch(ready), |fill, t| {
-                        fill.opacity(t)
-                    }),
-            )
-            .child(arrow(if ready { p.on_accent } else { p.ink_3 }));
-        if !ready {
-            let why = if !self.app.listing(from.opposite()) {
-                "Open a folder across the seam to send to it"
-            } else {
-                "Select something to send it across"
-            };
-            return face.id("send").tooltip(hint(why, p));
-        }
-        let to_host = self.app.folders.front(from.opposite()).host().is_some();
-        let from_host = self.app.folders.front(from).host().is_some();
-        let verb = match (from_host, to_host) {
-            (false, true) => "Upload",
-            (true, false) => "Download",
-            _ => "Copy",
-        };
-        let what = self.keys(&format!("{verb} {count} to {}", self.receivers(from)), "↵");
-        face.action("send", cx, Action::Send(from))
-            .tooltip(hint(what, p))
+            .gap(px(2.))
+            .when(width == FULL && from == Side::Right, |r| r.child(mark()))
+            .child(label(title).font_weight(STRONG).text_size(px(12.)))
+            .when(width == FULL && from == Side::Left, |r| r.child(mark()));
+        Some(
+            row()
+                .w(px(width))
+                .h(px(metric::CONTROL))
+                .flex_none()
+                .rounded(px(8.))
+                .bg(p.accent_fill)
+                .text_color(p.on_accent)
+                .hover(move |s| s.bg(kit::mix(p.accent_fill, p.on_accent, 0.09)))
+                .child(Reveal::Hint.show(("send-direction", from as usize), face))
+                .action("send", cx, Action::Send(from))
+                .role(Role::Button)
+                .aria_label(description.clone())
+                .tooltip(hint(self.keys(&description, "↵"), p)),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn operation_follows_the_machines_not_the_side() {
+        assert_eq!(super::verb(true, false), "Upload");
+        assert_eq!(super::verb(false, true), "Download");
+        assert_eq!(super::verb(true, true), "Copy");
+        assert_eq!(super::verb(false, false), "Copy");
     }
 }

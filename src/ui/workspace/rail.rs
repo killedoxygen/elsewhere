@@ -1,7 +1,6 @@
-//! The rail is the toolbar and the title bar in one strip. Every tab on it has a measured
-//! width and a fixed place, so nothing is squeezed or cut: when room runs out, the path on
-//! the front tab loses whole parts from its left, and then the tabs furthest from the front
-//! go into a menu.
+//! The two rails share one centre line for controls, tab labels and fields.
+//! All measurements include the actual margin of each non-shrinking control.
+mod front;
 mod plan;
 
 use super::*;
@@ -11,32 +10,27 @@ use kit::{
     PLAIN, measure, mix,
     window::{BUTTONS, LIGHTS},
 };
-use plan::{Measured, Plan, Slot, plan};
+use plan::{Measured, Slot, plan};
 use std::{
     collections::HashMap,
     sync::{Arc, LazyLock, Mutex},
 };
 
 pub(in crate::ui) const RAIL: f32 = metric::TOOLBAR;
-const FRONT: f32 = 37.;
-const BACK: f32 = 31.;
+const FRONT: f32 = 38.;
+const BACK: f32 = 34.;
 const SHOULDER: f32 = 27.;
 /// How far the tab after the front one sits under its shoulder.
 const TUCK: f32 = 17.;
 /// The back sheet of the folder in front, showing under its tabs.
 const RIM: f32 = 2.;
 const GAP: f32 = 7.;
-/// Nothing on a rail comes closer to the seam than this; the arrow lives there.
-const SEAM: f32 = 24.;
-/// A button on the rail is this far from its foot, so its centre is on the label line.
-const LIFT: f32 = 7.;
+// Only the area above the rim belongs to the tab label.
+pub(super) const CENTRE: f32 = RAIL - (FRONT + RIM) / 2.;
+pub(super) const LIFT: f32 = RAIL - CENTRE - metric::CONTROL / 2.;
 const SCALE: u32 = 3;
-/// A glyph takes this much of a tab, whatever is drawn in it.
-const GLYPH: f32 = 24.;
-/// A field in a tab is at least this wide, and no wider than the second.
-const FIELD: (f32, f32) = (200., 360.);
 /// What a tab behind says when something in it is waiting for an answer.
-const ASKING: &str = "Asking";
+const ASKING: &str = "Sign in";
 
 /// The curve a front tab comes down on. A path cannot be clipped to, so the shape is
 /// rendered once per colour at three times the size and scaled by the compositor.
@@ -113,26 +107,7 @@ struct Behind {
     arriving: Option<f32>,
     /// Something that arrived in it is waiting for an answer.
     asking: bool,
-    /// It belongs to the other side: the window is showing one side at a time.
-    across: bool,
     width: f32,
-}
-
-/// What the front tab says, measured before it is placed.
-struct Front {
-    icon: Icon,
-    /// The host's name, and the width it takes with the space before it.
-    host: Option<(SharedString, f32)>,
-    steps: Vec<Step>,
-}
-
-/// One part of the front tab's path.
-struct Step {
-    name: SharedString,
-    location: Location,
-    width: f32,
-    /// The folder itself, on a tab that names no host.
-    strong: bool,
 }
 
 /// Something on the rail beside the tabs, with the width it takes.
@@ -166,33 +141,26 @@ impl Desktop {
     /// The width `text` takes on the rail, in the font it is drawn in.
     fn wide(&self, text: &str, weight: FontWeight) -> f32 {
         match &self.text {
-            Some(system) => measure(system, text, 13., weight),
+            Some(system) => measure(system, text, 13., weight).ceil(),
             None => text.chars().count() as f32 * 7.2,
         }
     }
 
-    /// What a tab is called when it stands behind: the folder if it is here, the host if
-    /// it is elsewhere, and both when another tab on the rail shares the host.
-    fn tab_name(&self, tab: &Tab, side: Side) -> String {
+    /// Background tabs and the overflow menu share the same short identity.
+    pub(in crate::ui) fn tab_name(&self, tab: &Tab) -> String {
         match &tab.place {
-            Place::Here => tab.folder.path.leaf(),
+            Place::Here => front::folder_name(tab),
             Place::Asking => self
                 .app
                 .opening(tab.id)
-                .map_or_else(|| "Elsewhere".into(), str::to_owned),
+                .unwrap_or("New connection")
+                .to_owned(),
             Place::Host(host) => {
                 let name = words::paths::host_label(&self.app.book, host);
-                let shared = self
-                    .app
-                    .folders
-                    .stack(side)
-                    .filter(|other| other.host() == Some(host))
-                    .count()
-                    > 1;
-                if shared {
-                    format!("{name}  {}", tab.folder.path.leaf())
-                } else {
+                if tab.folder.path == tab.folder.home {
                     name
+                } else {
+                    format!("{name}  {}", front::folder_name(tab))
                 }
             }
         }
@@ -207,24 +175,16 @@ impl Desktop {
         let arriving = tab
             .node()
             .and_then(|node| words::jobs::arriving(&self.app.jobs, &node));
-        let asking = tab.node().is_some_and(|node| {
-            self.app
-                .jobs
-                .group(crate::model::Group::Review)
-                .iter()
-                .any(|index| self.app.jobs[index].task.to.parent() == node)
-        })
-            // A host that wants a password before it lets the folder in is asking too.
-            || self.app.login(tab.id).is_some();
-        let name = self.tab_name(tab, side);
-        let mut width = 12. + self.wide(&name, PLAIN) + 12.;
+        let asking = self.app.login(tab.id).is_some();
+        let name = self.tab_name(tab);
+        let mut width = 24. + self.wide(&name, PLAIN).clamp(34., 132.);
         if tick.is_some() {
             width += 16. + GAP;
         }
         if asking {
             width += GAP + self.wide(ASKING, PLAIN);
-        } else if let Some(share) = arriving {
-            width += GAP + self.wide(&percent(share), PLAIN);
+        } else if arriving.is_some() {
+            width += GAP + self.wide("100%", PLAIN);
         }
         Behind {
             id: tab.id,
@@ -233,20 +193,19 @@ impl Desktop {
             tick,
             arriving,
             asking,
-            across,
             width,
         }
     }
 
     /// What stands on a rail before its tabs: the lights on macOS, the button that brings
-    /// the shelf back, or room for the arrow at the seam.
+    /// the shelf back, or room for the transfer action.
     fn rail_start(&self, first: bool, cx: &Context<Self>) -> Vec<Piece> {
         let p = self.palette;
         let l = self.layout;
         let mac = cfg!(target_os = "macos");
         let mut pieces = Vec::new();
         if !first {
-            pieces.push(Piece::space(SEAM));
+            pieces.push(Piece::space(self.seam_inset()));
         } else if l.shelf > 0. {
             // Reserve the rest of the toggle's space while the shelf is narrower
             // than the button (and the system window controls on macOS).
@@ -285,12 +244,11 @@ impl Desktop {
         let last = l.compact || side == Side::Right;
         let mut pieces = vec![
             Piece::new(
-                4. + metric::CONTROL,
+                metric::CONTROL,
                 control(Icon::Plus, p)
-                    .ml(px(-4.))
                     .mb(px(LIFT))
                     .action(("another", side as usize), cx, Action::NewTab(side))
-                    .tooltip(hint(self.keys("Another folder behind this one", "T"), p)),
+                    .tooltip(hint(self.keys("New tab", "T"), p)),
             )
             .spare(),
             // The window is dragged by whatever room is left over.
@@ -312,26 +270,28 @@ impl Desktop {
                 .spare(),
             );
         }
-        if l.compact {
-            pieces.push(Piece::new(
-                6. + metric::CONTROL,
-                self.arrow(cx).ml(px(6.)).mb(px(LIFT)),
-            ));
+        if l.compact
+            && let Some(send) = self.send_button(cx)
+        {
+            pieces.push(Piece::new(super::seam::COMPACT, send.mb(px(LIFT))));
         }
         if last && l.shelf == 0. {
-            let jobs = self.app.jobs.badge();
-            let count = (jobs > 0).then(|| {
+            let jobs = self.transfer_badge();
+            let count = (jobs > 0 && l.pane(side) >= 420.).then(|| {
                 if jobs > 99 {
                     "99+".to_owned()
                 } else {
                     jobs.to_string()
                 }
             });
+            let button_width = count
+                .as_ref()
+                .map_or(metric::CONTROL, |c| 24. + 4. + self.wide(c, PLAIN) + 4.);
             pieces.push(Piece::new(
-                2. + metric::CONTROL + count.as_ref().map_or(0., |c| self.wide(c, PLAIN) + 4.),
+                2. + button_width,
                 row()
                     .h(px(metric::CONTROL))
-                    .min_w(px(metric::CONTROL))
+                    .w(px(button_width))
                     .flex_none()
                     .justify_center()
                     .ml(px(2.))
@@ -339,7 +299,10 @@ impl Desktop {
                     .gap(px(4.))
                     .rounded(px(7.))
                     .hover(move |s| s.bg(p.pill))
-                    .child(glyph(Icon::Transfers, p.ink_2))
+                    .child(glyph(
+                        Icon::Transfers,
+                        if jobs > 0 { p.accent } else { p.ink_2 },
+                    ))
                     .when_some(count, |r, c| r.child(word(c).text_color(p.accent)))
                     .tap("queue", cx, |d: &mut Self| {
                         d.view.transfers = !d.view.transfers
@@ -353,7 +316,7 @@ impl Desktop {
                 kit::window::buttons(self.chrome.maximized, p, cx).mb(px(LIFT)),
             ));
         }
-        pieces.push(Piece::space(if last { 8. } else { SEAM }));
+        pieces.push(Piece::space(if last { 8. } else { self.seam_inset() }));
         pieces
     }
 
@@ -395,11 +358,10 @@ impl Desktop {
             }
         }
 
-        let face = self.front(front, side, listing);
+        let face = self.front(front, listing);
         let plan = plan(&Measured {
             room: width - beside,
-            head: 10. + GLYPH,
-            host: face.host.as_ref().map_or(0., |(_, width)| *width),
+            face: face.width(),
             spare: end
                 .iter()
                 .filter(|piece| piece.spare)
@@ -407,9 +369,6 @@ impl Desktop {
                 .collect(),
             before: before.iter().map(|tab| tab.width).collect(),
             after: after.iter().map(|tab| tab.width).collect(),
-            steps: face.steps.iter().map(|step| step.width).collect(),
-            slash: self.wide("/", PLAIN) + 12.,
-            dots: self.wide("…", PLAIN) + self.wide("/", PLAIN) + 12.,
             editing,
         });
         before.drain(..plan.dropped.0);
@@ -442,17 +401,14 @@ impl Desktop {
             .bottom(lift)
             .w(px(plan.front_width))
             .h(px(FRONT))
-            .pl(px(10.))
-            .pr(px(6.))
-            .pb(px(5.))
-            .gap(px(GAP))
+            .pb(px(RIM))
             .rounded_tl(px(9.))
             .bg(tone.fill)
             .text_color(tone.ink);
         let tab = if editing {
-            self.tab_field(tab, side, tone, cx)
+            self.tab_field(tab, side, plan.front_width, tone, cx)
         } else {
-            self.tab_path(tab, front, side, &face, &plan, tone, cx)
+            self.tab_path(tab, side, face, plan.front_width, tone, cx)
         };
         group = group.child(tab).child(
             img(shoulder(tone.fill))
@@ -467,6 +423,7 @@ impl Desktop {
         let mut bar = row()
             .relative()
             .w(px(width))
+            .overflow_hidden()
             .h(px(RAIL))
             .flex_none()
             .items_end()
@@ -481,7 +438,7 @@ impl Desktop {
                     cx,
                 )
                 .mb(px(LIFT))
-                .mr(px(2.))
+                .mr(px(plan::MORE - metric::CONTROL))
                 .tooltip(hint(
                     kit::format::count(plan.hidden(), "more folder", "more folders"),
                     p,
@@ -501,215 +458,6 @@ impl Desktop {
             )
     }
 
-    /// What the front tab says, measured: its glyph, the host if it is elsewhere, and
-    /// each part of its path.
-    fn front(&self, tab: &Tab, side: Side, listing: bool) -> Front {
-        let app = &self.app;
-        let host: Option<SharedString> = match &tab.place {
-            Place::Here => None,
-            Place::Host(host) => Some(words::paths::host_label(&app.book, host).into()),
-            Place::Asking => Some(self.tab_name(tab, side).into()),
-        };
-        let host = host.map(|name| {
-            let width = GAP + self.wide(&name, STRONG);
-            (name, width)
-        });
-        let live = tab
-            .host()
-            .is_some_and(|host| app.book.production_site(host).is_some());
-        let icon = if tab.is_here() {
-            Icon::Laptop
-        } else if live {
-            Icon::Warning
-        } else {
-            Icon::Host
-        };
-        let pane = &tab.folder;
-        let trail = if listing {
-            words::crumbs::trail(&pane.path, &pane.home)
-        } else {
-            Vec::new()
-        };
-        let total = trail.len();
-        let steps = trail
-            .into_iter()
-            .enumerate()
-            .map(|(i, step)| {
-                let name: SharedString = if i == 0 && step.location == pane.home {
-                    "~".into()
-                } else {
-                    step.name.into()
-                };
-                // The folder itself is written stronger, unless a host already is.
-                let strong = i + 1 == total && host.is_none();
-                Step {
-                    width: self.wide(&name, if strong { STRONG } else { PLAIN }),
-                    name,
-                    location: step.location,
-                    strong,
-                }
-            })
-            .collect();
-        Front { icon, host, steps }
-    }
-
-    /// The front tab as the address of its folder: the glyph and host open its menu, and
-    /// every part of the path goes there.
-    #[allow(clippy::too_many_arguments)]
-    fn tab_path(
-        &self,
-        tab: Div,
-        front: &Tab,
-        side: Side,
-        face: &Front,
-        plan: &Plan,
-        tone: Tone,
-        cx: &Context<Self>,
-    ) -> Div {
-        let p = self.palette;
-        let id = front.id;
-        let mut handle = row()
-            .flex_none()
-            .gap(px(GAP))
-            .child(glyph(face.icon, tone.ink));
-        if let Some((host, _)) = face.host.as_ref().filter(|_| plan.host) {
-            handle = handle.child(word(host.clone()).font_weight(STRONG));
-        }
-        let tab = tab.child(
-            self.menu_button(handle, ("tab", id), Menu::Tab(id), cx)
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |d, e: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        d.open_menu(Menu::Past(side), e.position);
-                        cx.notify()
-                    }),
-                )
-                .tooltip(hint(
-                    match front.host() {
-                        Some(host) => host.to_owned(),
-                        None if front.is_here() => "This computer".into(),
-                        None => "Nowhere yet".into(),
-                    },
-                    p,
-                )),
-        );
-        let total = face.steps.len();
-        if total == 0 {
-            return tab;
-        }
-        let quiet = mix(tone.ink, tone.fill, 0.2);
-        let faint = mix(tone.ink, tone.fill, 0.54);
-        let slash = || word("/").mx(px(6.)).text_color(faint);
-        let from = total - plan.shown;
-        let mut path = row().flex_none();
-        if plan.elided {
-            let above = face.steps[from - 1].location.clone();
-            path = path
-                .child(word("…").text_color(quiet).action(
-                    ("above", side as usize),
-                    cx,
-                    Action::Navigate(side, above),
-                ))
-                .child(slash());
-        }
-        for (i, step) in face.steps.iter().enumerate().skip(from) {
-            let end = i + 1 == total;
-            if i > from {
-                path = path.child(slash());
-            }
-            let to = step.location.clone();
-            // With everything else gone, a name too long for the rail is shortened.
-            let name = if end && plan.squeeze > 0. {
-                label(step.name.clone())
-                    .flex_none()
-                    .w(px((step.width - plan.squeeze).max(0.)))
-            } else {
-                word(step.name.clone())
-            };
-            path = path.child(
-                name.text_color(if end { tone.ink } else { quiet })
-                    .when(step.strong, |w| w.font_weight(STRONG))
-                    .hover(move |s| s.text_color(tone.ink))
-                    .tap(
-                        ("crumb", side as usize * 64 + i),
-                        cx,
-                        move |d: &mut Self| {
-                            if end {
-                                // The tab is the address bar: its last part turns it into a field.
-                                d.open_path(side);
-                            } else {
-                                d.apply(Action::Navigate(side, to.clone()))
-                            }
-                        },
-                    )
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |d, e: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            d.open_beside(side, i, e.position);
-                            cx.notify()
-                        }),
-                    )
-                    .tooltip(hint(step.location.label(), p)),
-            );
-        }
-        tab.child(path)
-    }
-
-    /// A tab that turned into a field: the folder stays as a token and the rest is typed.
-    fn tab_field(&self, tab: Div, side: Side, tone: Tone, cx: &Context<Self>) -> Div {
-        let pane = self.app.pane(side);
-        let filtering = self.view.filter == Some(side);
-        let (icon, field, value, hint) = if filtering {
-            (
-                Icon::Search,
-                Field::Filter(side),
-                &self.view.filter_text,
-                "Filter this folder",
-            )
-        } else {
-            (
-                Icon::GoTo,
-                Field::Path(side),
-                &self.view.path_text,
-                "Path or ~/folder",
-            )
-        };
-        // The field is written on the tab itself, in the tab's own ink.
-        let quiet = mix(tone.ink, tone.fill, 0.2);
-        let mut tab = tab.child(glyph(icon, tone.ink));
-        if filtering {
-            tab = tab.child(
-                word(pane.path.leaf())
-                    .text_size(px(12.))
-                    .px(px(6.))
-                    .py(px(1.))
-                    .rounded(px(5.))
-                    .bg(mix(tone.fill, tone.ink, 0.14)),
-            );
-        }
-        tab.child(Reveal::Hint.show(
-            ("tab-editor", side as usize),
-            self.editor(field, value, hint).text_color(tone.ink),
-        ))
-        .child(
-            row()
-                .justify_center()
-                .size(px(24.))
-                .flex_none()
-                .rounded(px(6.))
-                .hover(move |s| s.bg(mix(tone.fill, tone.ink, 0.14)))
-                .child(glyph(Icon::Close, quiet).size(px(20.)))
-                .tap(("close-field", side as usize), cx, move |d: &mut Self| {
-                    if d.view.filter == Some(side) {
-                        d.clear_filter(side)
-                    }
-                    d.view.path = None;
-                }),
-        )
-    }
-
     /// One tab standing behind the front one.
     fn back_tab(&self, tab: Behind, slot: Slot, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.palette;
@@ -723,7 +471,7 @@ impl Desktop {
             .h(px(BACK))
             .pl(px(if slot.tucked { 16. } else { 12. }))
             .pr(px(12.))
-            .pb(px(7.))
+            .pb(px(2. * (RAIL - RIM - CENTRE) - BACK))
             .gap(px(GAP))
             .rounded_t(px(8.))
             .overflow_hidden()
@@ -757,13 +505,16 @@ impl Desktop {
                     .tooltip(hint("Also send to this folder", p)),
             );
         }
-        face = face.child(word(tab.name.clone()));
+        face = face.child(label(tab.name.clone()).flex_1());
         if tab.asking {
             face = face.child(word(ASKING).text_color(p.accent));
         } else if let Some(share) = tab.arriving {
             face = face.child(word(percent(share)).text_color(p.accent));
         }
-        let across = tab.across;
+        let tooltip = self.app.folders.tab(id).and_then(|t| t.node()).map_or_else(
+            || tab.name.to_string(),
+            |node| words::paths::sentence(&self.app, &node),
+        );
         // Rows let go on a tab are sent to its folder without bringing it forward.
         let lit = mix(t.behind, p.accent_fill, 0.34);
         let face = face
@@ -784,12 +535,9 @@ impl Desktop {
                 cx.notify()
             }));
         face.tap(("behind", id), cx, move |d: &mut Self| {
-            if across {
-                d.app.folders.active = d.app.folders.active.opposite();
-            } else {
-                d.apply(Action::Bring(id))
-            }
+            d.apply(Action::Bring(id))
         })
+        .tooltip(hint(tooltip, p))
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |d, e: &MouseDownEvent, _, cx| {

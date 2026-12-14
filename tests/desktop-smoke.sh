@@ -111,7 +111,7 @@ sleep 1
 select_and_send() {
     xdotool mousemove --window "$win" "$1" 86 click 1
     sleep 0.2
-    # Both directions share the one arrow on the seam between the folders.
+    # Upload and Download share the same position between the folders.
     xdotool mousemove --window "$win" 620 23 click 1
     for _ in {1..50}; do
         if [[ -f $2 ]]; then return; fi

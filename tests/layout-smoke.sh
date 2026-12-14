@@ -22,11 +22,14 @@ capture() {
 mkdir -p "$XDG_CONFIG_HOME/elsewhere"
 printf '{"reduce_motion":true,"dark":true,"bandwidth_kib":256}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
 touch "$remote"/test-{01..35}
-head -c 2097152 /dev/zero > "$local_dir/Zoom.bin"
+# Sort the transfer inside the visible part of the destination folder.
+head -c 2097152 /dev/zero > "$local_dir/Studio.bin"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 size 1240
+capture dark 1240 idle
 # Choose Copy by name, skipping the menu heading and group spacing.
 click "$(pixels 245)" "$(pixels 116)"
+capture dark 1240 selection
 key shift+F10
 xdotool type --delay 25 copy
 key Return
@@ -65,7 +68,14 @@ for theme in dark light; do
         done
     done
 done
-# A keyboard-only resolution must still act on the original nested job.
+# Review opens the real sheet at the minimum width. Closing the sheet
+# keeps the decision pending. Hiding the notice must leave it on Ctrl+Shift+J.
+click "$(pixels 258)" "$(pixels 461)"
+capture light 390 review
+key Escape
+capture light 390 returned
+click "$(pixels 311)" "$(pixels 461)"
+capture light 390 dismissed
 key ctrl+shift+j
 key k
 key Return
@@ -76,5 +86,15 @@ click "$(pixels 240)" "$(pixels 172)"
 key ctrl+Return
 sleep 1
 capture light 1240 running
-expect_file "$remote/Zoom.bin" "$local_dir/Zoom.bin"
-echo "Verified keyboard menus, nested paste, filtered conflict and layouts at scale $scale"
+expect_file "$remote/Studio.bin" "$local_dir/Studio.bin"
+kill "$pid"
+wait "$pid" || true
+pid=
+# A folder with a single very long name must leave room for the toolbar.
+long="$local_dir/assets/long-folder-name-with-extra-details-for-a-particular-deployment"
+mkdir -p "$long"
+printf '{"reduce_motion":true,"dark":true}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
+start_workspace "$long" "studio:~/sites/Atlas"
+size 1240
+capture dark 1240 long
+echo "Verified rails, keyboard menus, nested paste, review notices and layouts at scale $scale"

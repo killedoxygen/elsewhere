@@ -72,7 +72,6 @@ fn opens(look: &Look) -> impl IntoElement {
 /// its own. What a transfer is doing is said at its end.
 fn compact(entry: &Entry, mark: &Mark, selected: bool, look: &Look) -> kit::Line {
     let p = look.palette;
-    // A column is too narrow for a sentence: what is being asked is said above them.
     let line = row::face(entry, mark, selected, look).note(None);
     let said = mark.amount.clone().or_else(|| mark.when.clone());
     match said {

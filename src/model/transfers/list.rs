@@ -117,6 +117,7 @@ impl Jobs {
             })
             .collect()
     }
+    /// Only incoming work belongs to the folder. Reviews and failures stay in Transfers.
     /// Reuse membership between frames. Only live byte counts change
     /// without going through track(). Cache at most the two front folders.
     pub fn incoming(&mut self, root: &Node, waiting: usize) -> Arc<[usize]> {
@@ -134,9 +135,6 @@ impl Jobs {
             .take(waiting)
             .collect();
         rows.extend(self.running().filter(here));
-        for group in [Group::Failed, Group::Review] {
-            rows.extend(self.group(group).iter().filter(here));
-        }
         let found = Arc::<[usize]>::from(rows);
         if self.index.incoming.len() >= 2 {
             self.index.incoming.clear()

@@ -70,6 +70,12 @@ impl Desktop {
                 move |d| d.keep(path.clone(), !kept),
             );
         }
+        if app.listing(side) && app.listing(side.opposite()) {
+            let at = point(px(self.layout.left_of(side) + 32.), px(48.));
+            m.run(Icon::Swap, "Both folders…", "", move |d| {
+                d.open_menu(Menu::Pair, at)
+            });
+        }
         m.gap();
         m.heading("View");
         for (index, mode) in Mode::ALL.into_iter().enumerate() {
@@ -130,14 +136,8 @@ impl Desktop {
             });
         }
         // Sending comes first, and says where to.
-        if app.listing(across) {
-            let other = app.folders.front(across);
-            let verb = match (here, other.is_here()) {
-                (true, false) => "Upload",
-                (false, true) => "Download",
-                _ => "Copy",
-            };
-            let to = self.receivers(side);
+        if let Some(verb) = self.send_verb(side) {
+            let (to, _) = self.receivers(side);
             let what = if several {
                 format!("{verb} {count} to {to}")
             } else {
