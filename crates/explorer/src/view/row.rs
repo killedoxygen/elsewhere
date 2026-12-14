@@ -253,18 +253,23 @@ pub(super) fn draw<H: Host>(
 /// no room for buttons. It is drawn above them, as a row of a list would be.
 pub(super) fn asking<H: Host>(ghost: &Ghost, key: Key, look: &Look, cx: &Context<H>) -> AnyElement {
     let target = Target::Ghost(ghost.id);
-    let line = answers(
-        face(&ghost.entry, &ghost.mark, false, look),
-        &ghost.mark,
-        key,
-        target,
-        look,
-        cx,
-    );
+    let line = face(&ghost.entry, &ghost.mark, false, look);
+    let line = if ghost.mark.answers.is_empty() {
+        cells(
+            line,
+            &ghost.entry,
+            &ghost.mark,
+            look.details.fitting(look.width),
+            look,
+        )
+    } else {
+        answers(line, &ghost.mark, key, target, look, cx)
+    };
     let id = ghost.id;
     kit::slot(
         line.into_div()
             .id(("asking", id))
+            .tooltip(hint(ghost.entry.name.clone(), look.palette))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |host, _, w, cx| {
                 cx.stop_propagation();

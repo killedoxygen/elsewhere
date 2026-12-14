@@ -32,11 +32,10 @@ pub(in crate::ui) struct Arrival {
 pub(in crate::ui) struct Landing {
     /// By the path under the folder: a name, or several joined by slashes in a tree.
     pub rows: HashMap<String, Arrival>,
+    /// Rows outside the current view stay actionable without stealing scroll focus.
+    pub pinned: Vec<Ghost>,
     /// The ones not listed yet, which get rows of their own.
     pub ghosts: Vec<Ghost>,
-    /// The ones waiting for an answer, listed or not, for layouts that ask above their
-    /// own shape.
-    pub asking: Vec<Ghost>,
 }
 
 /// Waiting files past this many are counted in the heading, not drawn.
@@ -229,7 +228,6 @@ impl Desktop {
                     .insert(relative, arrival(index, job, room(*id)));
             }
         }
-        // Whatever is not listed yet gets a row of its own, where it will sort.
         for (id, _) in &fronts {
             let Some(landing) = self.landing.get_mut(id) else {
                 continue;
@@ -237,20 +235,27 @@ impl Desktop {
             let Some(tab) = self.app.folders.tab(*id) else {
                 continue;
             };
-            for (name, arrival) in &landing.rows {
-                let listed = !name.contains('/') && tab.folder.find(name).is_some();
-                let asking = !arrival.replies.is_empty();
-                if name.contains('/') || (listed && !asking) {
+            let pane = &tab.folder;
+            let state = self.states.get(id).unwrap_or(&self.blank);
+            let mut candidates = Vec::new();
+            for (relative, arrival) in &landing.rows {
+                let job = &self.app.jobs[arrival.job];
+                let name = job.task.to.name();
+                let nested = relative.contains('/');
+                let under = nested.then(|| job.task.to.parent().location());
+                let listed = pane.displayed(relative);
+                let visible = listed.is_some() || pane.shows_arrival(under.as_ref(), name);
+                let attention = !arrival.replies.is_empty() || arrival.mark.moving;
+                if !attention && (listed.is_some() || !visible) {
                     continue;
                 }
-                let job = &self.app.jobs[arrival.job];
                 let source = job.progress.source.get();
                 let ghost = Ghost {
                     id: arrival.id,
                     entry: Entry {
-                        name: name.clone(),
-                        kind: source.map_or(job.task.kind, |meta| meta.kind),
-                        size: source.map_or(0, |meta| meta.size),
+                        name: name.to_owned(),
+                        kind: source.map_or(job.task.kind, |m| m.kind),
+                        size: source.map_or(0, |m| m.size),
                         modified: None,
                         hidden: name.starts_with('.'),
                         target: None,
@@ -258,15 +263,42 @@ impl Desktop {
                         permissions: None,
                     },
                     mark: arrival.mark.clone(),
-                    under: None,
+                    under,
                 };
-                if asking {
-                    landing.asking.push(ghost.clone());
+                if visible && listed.is_none() {
+                    landing.ghosts.push(ghost.clone());
                 }
-                if !listed {
-                    landing.ghosts.push(ghost);
+                if attention {
+                    candidates.push((relative, listed, ghost))
                 }
             }
+            let lines = view::Lines::new(pane, &mut landing.ghosts);
+            let positions: HashMap<_, _> = landing
+                .ghosts
+                .iter()
+                .enumerate()
+                .map(|(i, g)| (g.id, lines.ghost_line(i)))
+                .collect();
+            for (relative, listed, mut ghost) in candidates {
+                let line = listed
+                    .map(|r| lines.line_of(r))
+                    .or_else(|| positions.get(&ghost.id).copied());
+                let compact = matches!(
+                    pane.mode(),
+                    explorer::folder::Mode::Icons | explorer::folder::Mode::Columns
+                );
+                if (compact && !ghost.mark.answers.is_empty())
+                    || !line.is_some_and(|line| state.sees(pane.mode(), line))
+                {
+                    if let Some((parent, _)) = relative.rsplit_once('/') {
+                        ghost.entry.name = format!("{} in {parent}", ghost.entry.name);
+                    }
+                    landing.pinned.push(ghost);
+                }
+            }
+            landing
+                .pinned
+                .sort_by_key(|g| (g.mark.answers.is_empty(), g.id));
         }
     }
 
@@ -275,20 +307,29 @@ impl Desktop {
         let fronts: Vec<Node> = [Side::Left, Side::Right]
             .into_iter()
             .filter(|&side| self.visible(side))
+            .filter(|&side| !self.comparing() && !self.searching(self.app.folders.front(side).id))
             .filter_map(|side| self.app.node(side))
             .collect();
         self.app
             .jobs
             .group(crate::model::Group::Review)
             .iter()
-            .all(|index| fronts.contains(&self.app.jobs[index].task.to.parent()))
+            .all(|index| {
+                fronts
+                    .iter()
+                    .any(|folder| self.app.jobs[index].task.to.within(folder))
+            })
     }
 
     /// Do what a button on a row says about the transfer the row is about.
     pub(in crate::ui) fn reply(&mut self, tab: TabId, id: u64, choice: usize) {
         let Some((index, reply)) = self.landing.get(&tab).and_then(|landing| {
             let arrival = landing.rows.values().find(|arrival| arrival.id == id)?;
-            Some((arrival.job, *arrival.replies.get(choice)?))
+            let (index, job) = self.app.jobs.find(id)?;
+            let reply = *arrival.replies.get(choice)?;
+            // A completed or retried job may have moved since this row was drawn.
+            (self::arrival(index, job, Room::None).replies.get(choice) == Some(&reply))
+                .then_some((index, reply))
         }) else {
             return;
         };

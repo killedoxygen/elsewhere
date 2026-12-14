@@ -79,6 +79,8 @@ pub struct Folder {
     pub scroll_to: Option<usize>,
     tree: Tree,
     branches: HashMap<Location, Branch>,
+    /// Built only while transfers need to locate names in the displayed order.
+    paths: std::sync::OnceLock<HashMap<String, usize>>,
     /// Each read branch in this folder's order, worked out when either changes.
     orders: order::Branches,
     /// The branches on show were read before the folder was last read.
@@ -124,6 +126,7 @@ impl Folder {
             tree: Tree::default(),
             branches: HashMap::new(),
             orders: Default::default(),
+            paths: Default::default(),
             stale: false,
         }
     }
@@ -504,6 +507,41 @@ impl Folder {
         }
     }
 
+    /// The destination shared by Paste, New file and New folder.
+    pub fn insertion_parent(&self) -> Option<usize> {
+        let row = self.focus.filter(|&row| row < self.rows())?;
+        if self.unfolded(row) == Some(true) {
+            Some(row)
+        } else {
+            self.parent_row(row)
+        }
+    }
+
+    /// Locate an already visible entry without mistaking a namesake in another folder.
+    pub fn displayed(&self, relative: &str) -> Option<usize> {
+        self.paths
+            .get_or_init(|| {
+                (0..self.rows())
+                    .map(|i| (self.relative(i).into_owned(), i))
+                    .collect()
+            })
+            .get(relative)
+            .copied()
+    }
+
+    /// Never show a placeholder at the root for a file inside a closed branch.
+    pub fn shows_arrival(&self, under: Option<&Location>, name: &str) -> bool {
+        if !self.show_hidden && name.starts_with('.') {
+            return false;
+        }
+        if let Some(parent) = under {
+            return self.nested()
+                && self.tree.open.contains(parent)
+                && self.tree.lists.iter().any(|(at, _)| at == parent);
+        }
+        self.search.is_empty() || name.to_lowercase().contains(&self.search.to_lowercase())
+    }
+
     /// The row of the folder this row is inside.
     pub fn parent_row(&self, row: usize) -> Option<usize> {
         self.nested()
@@ -607,6 +645,7 @@ impl Folder {
 
     /// Lay the tree's rows out again after anything that changes them.
     fn reflow(&mut self) {
+        self.paths.take();
         self.orders.sync(
             &self.branches,
             self.column,

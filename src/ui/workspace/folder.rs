@@ -93,12 +93,7 @@ impl Desktop {
         let tab = self.app.folders.front(side);
         let pane = &tab.folder;
         let within = pane
-            .focus
-            .filter(|&row| row < pane.rows())
-            .and_then(|row| match pane.unfolded(row) {
-                Some(true) => Some(row),
-                _ => pane.parent_row(row),
-            })
+            .insertion_parent()
             .map(|row| pane.relative(row).into_owned())
             .unwrap_or_default();
         self.view.name(Naming {
@@ -322,11 +317,15 @@ impl Host for Desktop {
         let mut asking = self
             .landing
             .get(&key)
-            .map(|landing| landing.asking.clone())
+            .map(|landing| landing.pinned.clone())
             .unwrap_or_default();
         let Some(tab) = self.app.folders.tab(key) else {
             return asking;
         };
+        let compact = matches!(
+            tab.folder.mode(),
+            explorer::folder::Mode::Icons | explorer::folder::Mode::Columns
+        );
         for (&id, edit) in &self.app.edits {
             if edit.pending.is_none() || edit.uploading.is_some() {
                 continue;
@@ -334,7 +333,9 @@ impl Host for Desktop {
             let Some(row) = tab.folder.find(edit.copy.original.name()) else {
                 continue;
             };
-            if self.node_of(key, row).as_ref() != Some(&edit.copy.original) {
+            if (!compact && self.state(key).sees(tab.folder.mode(), row))
+                || self.node_of(key, row).as_ref() != Some(&edit.copy.original)
+            {
                 continue;
             }
             let entry = tab.folder.at(row);

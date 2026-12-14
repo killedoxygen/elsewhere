@@ -19,7 +19,6 @@ impl Desktop {
     pub(super) fn workspace(&mut self, cx: &Context<Self>) -> Div {
         let l = self.layout;
         let p = self.palette;
-        self.land();
         let mut layout = row().size_full().relative().items_stretch();
         if l.shelf > 0. {
             // The shelf keeps its full internal measure as it is exposed.

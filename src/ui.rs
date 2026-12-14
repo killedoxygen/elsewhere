@@ -475,10 +475,19 @@ impl Render for Desktop {
         if std::mem::take(&mut self.app.asking) && !self.answer_in_view() {
             self.view.transfers = true;
         }
+        self.land();
         for side in [Side::Left, Side::Right] {
-            let tab = self.app.folders.front_mut(side);
-            let state = self.states.entry(tab.id).or_default();
-            state.follow(&mut tab.folder);
+            let tab = self.app.folders.front(side);
+            let id = tab.id;
+            let ghosts = if tab.folder.scroll_to.is_some() {
+                explorer::view::Host::ghosts(self, id)
+            } else {
+                Vec::new()
+            };
+            self.states
+                .entry(id)
+                .or_default()
+                .follow(&mut self.app.folders.front_mut(side).folder, ghosts);
         }
         match self.shown_login() {
             Some(id) => self.sync_login(id, w, cx),

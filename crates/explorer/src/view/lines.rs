@@ -4,7 +4,7 @@
 use super::Ghost;
 use crate::Folder;
 
-pub(super) struct Lines {
+pub struct Lines {
     /// The line each ghost is drawn on, in order, and how deep it sits.
     at: Vec<(usize, usize)>,
 }
@@ -59,12 +59,28 @@ impl Lines {
         }
     }
 
+    pub fn ghost_line(&self, position: usize) -> usize {
+        self.at[position].0
+    }
+
+    /// Convert a real row to a display index, accounting for placeholders above it.
+    pub fn line_of(&self, row: usize) -> usize {
+        let mut line = row;
+        for &(at, _) in &self.at {
+            if at > line {
+                break;
+            }
+            line += 1;
+        }
+        line
+    }
+
     /// How many lines there are for this many rows.
     pub fn count(&self, rows: usize) -> usize {
         rows + self.at.len()
     }
 
-    pub fn resolve(&self, line: usize) -> Line {
+    pub(super) fn resolve(&self, line: usize) -> Line {
         match self.at.binary_search_by_key(&line, |&(at, _)| at) {
             Ok(ghost) => Line::Ghost(ghost, self.at[ghost].1),
             Err(before) => Line::Row(line - before),
@@ -140,6 +156,8 @@ mod tests {
         ];
         let lines = Lines::new(&folder, &mut ghosts);
         assert_eq!(drawn(&folder, &lines, &ghosts), ["A", "b", "C", "d", "E"]);
+        assert_eq!(lines.line_of(0), 1);
+        assert_eq!(lines.line_of(1), 3);
     }
 
     #[test]

@@ -476,3 +476,28 @@ fn parent_order_is_reused_and_only_new_listings_and_sort_changes_invalidate_it()
     folder.supply(at.clone(), Err("disconnected".into()));
     assert!(folder.branch_order(&at).is_none());
 }
+
+#[test]
+fn insertion_and_arrivals_follow_expanded_branches_and_filters() {
+    let mut folder = tree();
+    let src = folder.location(0);
+    folder.select(0, false, false);
+    assert_eq!(folder.insertion_parent(), None);
+    folder.unfold(0, true);
+    folder.supply(src.clone(), Ok(vec![named("app.ts", Kind::File, 1)]));
+    assert_eq!(folder.insertion_parent(), Some(0));
+    let child = folder.displayed("src/app.ts").unwrap();
+    folder.select(child, false, false);
+    assert_eq!(folder.insertion_parent(), Some(0));
+    assert_ne!(folder.displayed("app.ts"), Some(child));
+    assert!(folder.shows_arrival(Some(&src), "new"));
+    assert!(!folder.shows_arrival(Some(&src), ".hidden"));
+    folder.unfold(0, false);
+    assert!(!folder.shows_arrival(Some(&src), "new"));
+    assert_eq!(folder.displayed("src/app.ts"), None);
+    folder.search = "TEST".into();
+    folder.filter();
+    assert_eq!(folder.displayed("app.ts"), None);
+    assert!(!folder.shows_arrival(None, "new"));
+    assert!(folder.shows_arrival(None, "tests.md"));
+}

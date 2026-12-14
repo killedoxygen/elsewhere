@@ -39,6 +39,7 @@ pub use empty::{Empty, Mend};
 pub use headings::headings;
 pub use headings::summary;
 pub use keys::key;
+pub use lines::Lines;
 pub use object::object_for;
 pub use row::listed;
 
@@ -234,6 +235,22 @@ pub struct State {
 }
 
 impl State {
+    /// The last laid-out viewport, excluding partially visible action rows.
+    pub fn sees(&self, mode: Mode, line: usize) -> bool {
+        let list = self.list.0.borrow();
+        let Some(size) = &list.last_item_size else {
+            return false;
+        };
+        let item = if mode == Mode::Icons {
+            line / self.across.get().max(1)
+        } else {
+            line
+        };
+        let h = size.item.height;
+        let y = h * item as f32 + list.base_handle.offset().y;
+        y >= px(0.) && y + h <= list.base_handle.bounds().size.height - px(4.)
+    }
+
     /// What is being typed to jump to a name, while it is still fresh.
     pub fn typing(&self) -> Option<String> {
         self.typed
@@ -257,10 +274,11 @@ impl State {
 
 impl State {
     /// Scroll to the row a folder asked to have in view. Call once a frame, before drawing.
-    pub fn follow(&self, folder: &mut Folder) {
+    pub fn follow(&self, folder: &mut Folder, mut ghosts: Vec<Ghost>) {
         let Some(row) = folder.scroll_to.take() else {
             return;
         };
+        let row = lines::Lines::new(folder, &mut ghosts).line_of(row);
         let item = match folder.mode() {
             Mode::Icons => row / self.across.get().max(1),
             _ => row,
@@ -344,25 +362,24 @@ pub fn folder<H: Host>(host: &mut H, key: Key, cx: &Context<H>) -> AnyElement {
     };
     let look = host.look(key);
     let ghosts = host.ghosts(key);
-    if folder.rows() == 0 && ghosts.is_empty() && folder.mode() != Mode::Columns {
+    let pinned = host.asking(key);
+    if folder.rows() == 0
+        && ghosts.is_empty()
+        && pinned.is_empty()
+        && folder.mode() != Mode::Columns
+    {
         let empty = host.empty(key).unwrap_or_else(|| Empty::of(folder));
         return empty::draw(empty, key, &look, cx).into_any_element();
     }
-    let listed = matches!(folder.mode(), Mode::List | Mode::Tree);
     let body = match folder.mode() {
         Mode::List | Mode::Tree => list::draw(host, key, ghosts, cx).into_any_element(),
         Mode::Icons => grid::draw(host, key, &look, ghosts, cx).into_any_element(),
         Mode::Columns => columns::draw(host, key, &look, ghosts, cx).into_any_element(),
     };
-    // Tiles and columns have no room for buttons, so what is asking is asked above them.
-    let asking: Vec<AnyElement> = if listed {
-        Vec::new()
-    } else {
-        host.asking(key)
-            .iter()
-            .map(|ghost| row::asking(ghost, key, &look, cx))
-            .collect()
-    };
+    let asking: Vec<AnyElement> = pinned
+        .iter()
+        .map(|g| row::asking(g, key, &look, cx))
+        .collect();
     let p = look.palette;
     div()
         .id(("explorer", key))
@@ -374,6 +391,9 @@ pub fn folder<H: Host>(host: &mut H, key: Key, cx: &Context<H>) -> AnyElement {
         .when(!asking.is_empty(), |area| {
             area.child(
                 div()
+                    .id(("pending", key))
+                    .max_h(px(3. * kit::metric::ROW + 8.))
+                    .overflow_y_scroll()
                     .flex_none()
                     .pt(px(4.))
                     .pb(px(4.))

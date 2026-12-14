@@ -26,10 +26,14 @@ impl Desktop {
                 d.name_new(side, Named::File)
             });
             let waiting = app.pasteable();
+            let destination = pane
+                .insertion_parent()
+                .map(|row| format!("into {}", pane.at(row).name))
+                .unwrap_or_else(|| "here".into());
             let paste = if waiting > 0 {
-                format!("Paste {waiting} here")
+                format!("Paste {waiting} {destination}")
             } else {
-                "Paste here".to_owned()
+                format!("Paste {destination}")
             };
             m.action(Icon::Clipboard, paste, "Ctrl V", Action::Paste(side));
         }

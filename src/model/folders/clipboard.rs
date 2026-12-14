@@ -62,11 +62,19 @@ impl Clipboard {
         }
         Ok(())
     }
+    fn matches_local(&self, paths: &[PathBuf]) -> bool {
+        paths.len() == self.references.len()
+            && paths
+                .iter()
+                .zip(&self.references)
+                .all(|(p, (node, _))| matches!(node,Node::Local(old) if p==old))
+    }
     fn read(&mut self) -> Result<Vec<(Node, Kind)>> {
         if let Ok(paths) = self.system()?.get().file_list()
             && !paths.is_empty()
         {
-            if self.export.as_ref().is_some_and(|e| paths == e.paths) {
+            if self.export.as_ref().is_some_and(|e| paths == e.paths) || self.matches_local(&paths)
+            {
                 return Ok(self.references.clone());
             }
             return Ok(paths
@@ -175,7 +183,7 @@ impl Model {
     }
 
     pub fn paste(&mut self, side: Side) {
-        let moving = std::mem::take(&mut self.clipboard.cut);
+        let cut = std::mem::take(&mut self.clipboard.cut);
         match self.clipboard.read() {
             Ok(items) => {
                 if let Some(host) = items
@@ -186,9 +194,23 @@ impl Model {
                     self.notice(format!("Connect to {host} again before pasting."));
                     return;
                 }
-                let Some(folder) = self.node(side) else {
-                    return;
-                };
+                let tab = self.folders.front(side);
+                let Some(mut folder) = tab.node() else { return };
+                if let Some(row) = tab.folder.insertion_parent() {
+                    folder = Node::from_location(
+                        &tab.folder.location(row),
+                        tab.host().unwrap_or_default(),
+                    );
+                }
+                // Clipboard ownership can change between Cut and Paste. Never move a
+                // file from the system clipboard unless it was in that exact cut.
+                let moving = cut && items == self.clipboard.references;
+                if items
+                    .iter()
+                    .any(|(node, _)| &folder == node || folder.within(node))
+                {
+                    return self.notice("Choose a destination outside the folder you’re pasting.");
+                }
                 if !moving {
                     return self.send_to(items, &[folder]);
                 }
