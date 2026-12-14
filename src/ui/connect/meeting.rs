@@ -444,7 +444,11 @@ impl Desktop {
         let (say, qualify, body) = self.question(challenge, cx);
         let at = step_of(&challenge.question);
         let place = &challenge.endpoint;
-        let (login, address) = place.rsplit_once('@').unwrap_or(("", place));
+        let service = engine::address::service::Address::parse(place).ok();
+        let (login, address) = match &service {
+            Some(s) => (s.user.as_str(), s.hostname.as_str()),
+            None => place.rsplit_once('@').unwrap_or(("", place.as_str())),
+        };
         let steps = [
             (None, format!("Reached {address}")),
             (
@@ -452,7 +456,13 @@ impl Desktop {
                 match (&challenge.question, at) {
                     (Question::Verify { .. }, _) => "It is new to this computer".to_owned(),
                     (Question::Insecure, _) => "It does not encrypt".to_owned(),
-                    _ => "Its key is the one this computer knows".to_owned(),
+                    _ => match &service {
+                        None => "Its key is the one this computer knows".to_owned(),
+                        Some(s) if s.cleartext => {
+                            format!("{} without encryption", s.protocol.label())
+                        }
+                        Some(s) => format!("{} over TLS", s.protocol.label()),
+                    },
                 },
             ),
             (

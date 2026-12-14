@@ -128,6 +128,9 @@ key ctrl+e
 expect_file "$root/editing"
 working=$(cat "$root/editing")
 echo saved > "$working"
+sleep 2
+if cmp -s "$remote/README.md" "$working"; then echo "Save uploaded without confirmation" >&2; exit 1; fi
+click 1171 172
 expect_file "$remote/README.md" "$working"
 
 # A competing edit must survive saving the working copy. The file asks on its own
@@ -136,6 +139,8 @@ sleep 0.5
 echo concurrent > "$remote/README.md"
 echo mine > "$working"
 sleep 2
+click 1171 172
+sleep .8
 click 1190 172
 expect_file "$remote/README copy.md" "$working"
 grep -qx concurrent "$remote/README.md"
@@ -187,7 +192,7 @@ key ctrl+shift+f
 xdotool type 'nested.txt'
 key Return
 sleep 0.5
-click 520 388
+key Return
 sleep 0.5
 key ctrl+Return
 expect_file "$remote/nested.txt" "$local_dir/assets/nested.txt"
@@ -197,10 +202,10 @@ sleep 0.5
 click 270 144
 key ctrl+i
 sleep 0.3
-click 742 420
-click 742 447
-click 653 473
-click 738 513
+click 742 456
+click 742 482
+click 653 508
+click 738 549
 for _ in {1..50}; do
     [[ $(stat -c %a "$local_dir/Home.txt") == 750 ]] && break
     sleep 0.1
@@ -215,7 +220,7 @@ xdotool type 'v2-Home'
 key Return
 expect_file "$local_dir/v2-Home.txt"
 key ctrl+comma
-click 520 520
+click 520 556
 click 807 410
 xdotool type 'studio'
 key Return
