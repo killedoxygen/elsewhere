@@ -141,7 +141,7 @@ The repository is a Cargo workspace. The app is at the root and three libraries 
 
 `cargo test --locked` runs an encrypted client and server over memory streams with synthetic keys and files. On Linux, run `cargo build --locked` and `tests/builtin-smoke.sh` to drive the desktop against a temporary loopback server with an empty executable search path. This needs Xvfb, xauth, xdotool and Python 3. With the optional OpenSSH test tools installed, `cargo test --locked openssh_ -- --ignored` also exercises an independent server over local pipes.
 
-On Linux, `tests/layout-smoke.sh` checks native layouts with Pillow at two display scales. `tests/accessibility-smoke.sh` checks focus and checkbox state on a private AT-SPI bus using the system Python and PyGObject. `tests/disk-full.sh` fills a disposable 4 MiB memory filesystem and checks that a replacement can resume. It requires user and mount namespaces.
+On Linux, `tests/layout-smoke.sh` checks native layouts with ImageMagick and Pillow at two display scales. `tests/accessibility-smoke.sh` checks focus and checkbox state on a private AT-SPI bus using the system Python and PyGObject. `tests/disk-full.sh` fills a disposable 4 MiB memory filesystem and checks that a replacement can resume. It requires user and mount namespaces.
 
 Run `python3 tests/automation.py` after a debug build for headless automation and interrupted-copy tests. On Linux, `tests/keychain.sh` uses a disposable D-Bus session and GNOME Keyring. The independent loopback servers in `python3 tests/protocols.py` need `pyftpdlib`, `pyOpenSSL`, `wsgidav`, `cheroot` and `moto[server]` in a Python environment. The test creates a short-lived certificate authority and trusts it only inside its test processes.
 

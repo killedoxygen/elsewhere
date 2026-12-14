@@ -4,13 +4,13 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from PIL import ImageGrab
+from PIL import Image
 
 window, factor, theme, width, state = sys.argv[1:]
 scale = float(factor)
 geometry = dict(line.split("=") for line in subprocess.check_output(
     ["xdotool", "getwindowgeometry", "--shell", window], text=True).splitlines())
-x, y, w, h = (int(geometry[k]) for k in ("X", "Y", "WIDTH", "HEIGHT"))
+w, h = int(geometry["WIDTH"]), int(geometry["HEIGHT"])
 assert abs(w - int(width) * scale) <= 1, (width, w, scale)
 name = f"{theme}-{width}-{factor}-{state}"
 dark = theme == "dark"
@@ -38,7 +38,7 @@ def inspect(frame):
         # the name share its centre, regardless of scale or path depth.
         line = frame.crop((0, round(24 * scale), w // 2, round(24 * scale) + 1))
         paper = [x for x in range(line.width) if min(line.getpixel((x, 0))) > 210]
-        assert paper, name
+        assert paper, (name, frame.size, line.getextrema())
         start = min(paper)
         end = max(paper)
         assert 85 * scale <= end - start <= 220 * scale, (name, start, end)
@@ -81,8 +81,13 @@ def inspect(frame):
     assert bands and 20 * scale <= bands[-1] - bands[0] <= 28 * scale, (name, bands)
 
 
-for attempt in range(10):
-    frame = ImageGrab.grab((x, y, x + w, y + h), xdisplay=os.environ["DISPLAY"]).convert("RGB")
+# Read this drawable directly. Root-window captures can include the surrounding
+# Xvfb desktop, especially during the first configure event on a slow runner.
+deadline = time.monotonic() + 6
+while True:
+    pixels = subprocess.check_output(
+        ["import", "-silent", "-window", window, "-depth", "8", "rgb:-"], timeout=8)
+    frame = Image.frombytes("RGB", (w, h), pixels)
     if folder := os.environ.get("ELSEWHERE_SCREENSHOTS"):
         Path(folder).mkdir(parents=True, exist_ok=True)
         frame.save(Path(folder) / f"{name}.png")
@@ -90,6 +95,9 @@ for attempt in range(10):
         inspect(frame)
         break
     except AssertionError:
-        if attempt == 9:
+        if time.monotonic() >= deadline:
+            if folder := os.environ.get("ELSEWHERE_FAILED_FRAMES"):
+                Path(folder).mkdir(parents=True, exist_ok=True)
+                frame.save(Path(folder) / f"{name}.png")
             raise
         time.sleep(.12)

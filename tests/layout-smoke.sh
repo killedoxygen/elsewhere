@@ -12,6 +12,7 @@ source "$(dirname "$0")/workspace-fixture.sh"
 scale=$GPUI_X11_SCALE_FACTOR
 pixels() { awk -v x="$1" -v s="$scale" 'BEGIN{print int(x*s+0.5)}'; }
 size() {
+    xdotool windowmove "$win" 0 0
     xdotool windowsize "$win" "$(pixels "$1")" "$(pixels 500)"
     xdotool mousemove --window "$win" 4 4
     sleep .35
