@@ -82,8 +82,17 @@ async fn protocol_round_trip() -> Result<()> {
         progress.configure(true, None);
         job.run(engine.clone(), progress).await?;
         assert_eq!(dest.file(&engine.pool).await?.size, 0);
-        dest.remove_file(&engine.pool).await?;
+        let remote = engine.pool.values().next().unwrap();
+        let delete = crate::files::edit(
+            &root.location(),
+            Some(remote),
+            crate::files::Edit::Delete("data set".into(), Kind::Folder),
+        )
+        .await;
         if a.protocol == Protocol::WebDav {
+            assert!(delete.is_err());
+            assert!(dest.stamp(&engine.pool).await?.is_some());
+            dest.remove_file(&engine.pool).await?;
             assert!(
                 client_for(&engine)?
                     .remove("/data set", true)
@@ -91,7 +100,8 @@ async fn protocol_round_trip() -> Result<()> {
                     .is_err()
             );
         } else {
-            client_for(&engine)?.remove("/data set", true).await?;
+            delete?;
+            assert!(folder.stamp(&engine.pool).await?.is_none());
         }
     }
     Ok(())

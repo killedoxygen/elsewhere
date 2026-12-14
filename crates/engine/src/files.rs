@@ -190,36 +190,8 @@ pub enum Edit {
     Take(Location),
 }
 
-/// Folders nested deeper than this are not walked when removing.
-const DEPTH: usize = 128;
-
-/// Remove one thing on a host, and everything under it if it is a folder. Links are
-/// removed, never followed.
-async fn remove_tree(remote: &Remote, path: &str, kind: Kind, depth: usize) -> Result<()> {
-    let folder = kind == Kind::Folder;
-    if folder {
-        anyhow::ensure!(depth < DEPTH, "Folder tree exceeds {DEPTH} levels");
-        for entry in read_remote(remote, path).await? {
-            Box::pin(remove_tree(
-                remote,
-                &join(path, &entry.name),
-                entry.kind,
-                depth + 1,
-            ))
-            .await?;
-        }
-    }
-    if let Some(provider) = remote.storage() {
-        return provider.remove(path, folder).await;
-    }
-    let fs = remote.sftp()?;
-    if folder {
-        fs.remove_dir(path).await?
-    } else {
-        fs.remove_file(path).await?
-    }
-    Ok(())
-}
+mod removal;
+use removal::remove_tree;
 
 pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<()> {
     for name in match &op {
@@ -290,7 +262,7 @@ pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<(
             };
             match op {
                 Edit::Delete(name, kind) => {
-                    return remove_tree(remote, &path(&name), kind, 0).await;
+                    return remove_tree(remote, &path(&name), kind).await;
                 }
                 Edit::Trash(_) => bail!("Only this computer has a trash."),
                 Edit::Take(Location::Remote(from)) => {
@@ -349,6 +321,17 @@ pub fn restore(paths: &[std::path::PathBuf]) -> Result<()> {
                 .or_insert_with(|| item.clone());
             if item.time_deleted > slot.time_deleted {
                 *slot = item;
+            }
+        }
+        anyhow::ensure!(
+            paths.iter().all(|path| newest.contains_key(path)),
+            "Some items are no longer in the trash."
+        );
+        for path in newest.keys() {
+            match path.symlink_metadata() {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e.into()),
+                Ok(_) => bail!("A file or folder already exists at {}.", path.display()),
             }
         }
         trash::os_limited::restore_all(newest.into_values())?;
