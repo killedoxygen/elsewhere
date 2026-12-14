@@ -128,6 +128,11 @@ impl Desktop {
             Place::Here => m.title("This computer", ""),
             Place::Asking => m.title("Nowhere yet", ""),
         }
+        if !app.folders.is_front(id) && (tab.ticked || app.stage(id) == Stage::Open) {
+            m.toggle("Add as extra destination", "", tab.ticked, move |d| {
+                d.apply(Action::Tick(id))
+            });
+        }
         if tab.place != Place::Asking {
             m.action(Icon::GoTo, "Move across the seam", "", Action::Cross(id));
             m.action(Icon::Copy, "Open again behind", "", Action::Again(id));

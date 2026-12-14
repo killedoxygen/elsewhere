@@ -15,7 +15,7 @@ The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, i
 
 A window opens with a folder on this computer on the left and a question on the right: **Where to?** Enter an alias, `user@host:port`, `studio:~/sites/atlas` or `sftp://user@host:2222/srv/data`, or pick one of the places listed under the field. A folder on this computer is as good an answer as a host. For separate fields, choose **Enter details** or press Shift+Tab, pick a protocol and choose **Connect**.
 
-Each folder is a tab on the rail above it. The plus beside a tab opens another folder behind it, and either kind of folder can be on either side. A tab's menu moves it across the seam, opens the same folder again, reconnects, disconnects or closes it. Tick a tab that stands behind on the far side to send to it as well as to the folder in front.
+Each folder is a tab on the rail above it. The plus beside a tab opens another folder behind it, and either kind of folder can be on either side. A tab's menu moves it across the seam, opens the same folder again, reconnects, disconnects or closes it.
 
 To start with the current local folder and a specific remote folder, run `elsewhere . studio:~/sites/atlas`.
 
@@ -46,7 +46,9 @@ Simple SSH aliases with a literal `HostName` and optional `User` and `Port` can 
 
 Each tab shows the current folder and, for remote folders, the host. Click its name to edit the path. Use the chevron to copy the path or jump to an enclosing folder. The folder menu includes **Both folders** for comparing, pairing and swapping sides.
 
-Select files in either pane to reveal **Upload**, **Download** or **Copy** between the tabs. Hover over the action to check its destination. On narrow windows the other pane is available through the tab switcher.
+Drag files from either pane to the other, onto a subfolder, or straight onto a tab. You can start a download while an upload is running. Each drop copies only to the destination under the pointer. Esc cancels the drag and keeps your selection. In narrow windows, the other pane stays visible as a tab.
+
+To copy to several folders at once, right-click a background tab in the destination pane and choose **Add as extra destination**. Use Ctrl+Enter or the transfer command in the file menu to send to the open folder and any checked tabs.
 
 Use Command in place of Ctrl on macOS.
 
@@ -86,7 +88,7 @@ Use Command in place of Ctrl on macOS.
 | Ctrl+, | Settings |
 | ? | Every key |
 
-Drag between folders, onto a folder's row, or drop desktop files onto any folder. For the reverse trip, choose **Copy for the file manager** and keep Elsewhere open until you paste.
+You can also drop desktop files onto any folder. For the reverse trip, choose **Copy for the file manager** and keep Elsewhere open until you paste.
 
 You can follow progress in the destination folder. A notification collects conflicts, failed transfers and saved edits. Choose **Review** to see what needs your attention. Dismissing the notification leaves every decision available in **Transfers** (Ctrl+J).
 

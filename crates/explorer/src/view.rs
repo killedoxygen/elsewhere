@@ -34,7 +34,7 @@ mod list;
 mod object;
 mod row;
 
-pub use drag::Dragged;
+pub use drag::{Destination, Dropped, receive};
 pub use empty::{Empty, Mend};
 pub use headings::headings;
 pub use headings::summary;
@@ -48,7 +48,7 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use kit::Palette;
-use std::{cell::Cell, path::PathBuf, time::Instant};
+use std::{cell::Cell, time::Instant};
 
 /// Which folder a host means. Hosts choose their own keys.
 pub type Key = u64;
@@ -203,16 +203,10 @@ pub enum Intent {
     Up,
     /// A ghost row was clicked.
     Ghost(u64),
-    /// Rows dragged from a folder were let go here, on a folder row or on the folder.
+    /// The chosen files were released over this destination.
     Drop {
-        from: Key,
-        generation: u64,
-        onto: Option<usize>,
-    },
-    /// Files dragged from another program were let go here.
-    DropPaths {
-        paths: Vec<PathBuf>,
-        onto: Option<usize>,
+        files: Dropped,
+        onto: Destination,
     },
     /// The button under an empty folder's sentence was pressed.
     Mend,
@@ -347,7 +341,7 @@ pub fn folder<H: Host>(host: &mut H, key: Key, cx: &Context<H>) -> AnyElement {
         Mode::Icons => grid::draw(host, key, &look, ghosts, cx).into_any_element(),
         Mode::Columns => columns::draw(host, key, &look, ghosts, cx).into_any_element(),
     };
-    div()
+    let area = div()
         .id(("explorer", key))
         .role(Role::ListBox)
         .aria_label(path)
@@ -380,43 +374,15 @@ pub fn folder<H: Host>(host: &mut H, key: Key, cx: &Context<H>) -> AnyElement {
                 );
                 cx.notify()
             }),
+        );
+    area.when(!look.stale, |area| {
+        receive(
+            area,
+            key,
+            Destination::Folder,
+            move |s| s.bg(p.selected_idle),
+            cx,
         )
-        .drag_over::<Dragged>(move |style, dragged, _, _| {
-            if dragged.from != key {
-                style.bg(p.selected_idle)
-            } else {
-                style
-            }
-        })
-        .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(p.selected_idle))
-        .on_drop(cx.listener(move |host, dragged: &Dragged, w, cx| {
-            cx.stop_propagation();
-            if dragged.from != key {
-                host.act(
-                    key,
-                    Intent::Drop {
-                        from: dragged.from,
-                        generation: dragged.generation,
-                        onto: None,
-                    },
-                    w,
-                    cx,
-                );
-                cx.notify()
-            }
-        }))
-        .on_drop(cx.listener(move |host, paths: &ExternalPaths, w, cx| {
-            cx.stop_propagation();
-            host.act(
-                key,
-                Intent::DropPaths {
-                    paths: paths.paths().to_vec(),
-                    onto: None,
-                },
-                w,
-                cx,
-            );
-            cx.notify()
-        }))
-        .into_any_element()
+    })
+    .into_any_element()
 }

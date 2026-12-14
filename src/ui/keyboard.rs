@@ -15,6 +15,15 @@ impl Desktop {
         let m = e.keystroke.modifiers;
         let command = m.secondary(cx);
         let key = e.keystroke.key.as_str();
+        // Escape cancels the gesture without clearing the selection. Do not
+        // change the folder under a drag via a keyboard shortcut.
+        if cx.has_active_drag() {
+            if key == "escape" {
+                cx.stop_active_drag(w);
+                cx.stop_propagation();
+            }
+            return;
+        }
         let active = self.app.folders.active;
         let front = self.app.folders.front(active).id;
         let stage = self.app.stage(front);

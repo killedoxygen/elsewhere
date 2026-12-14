@@ -23,7 +23,7 @@ use std::path::PathBuf;
 
 #[derive(Clone)]
 pub enum Action {
-    /// Make this pane the source for keyboard commands and transfers.
+    /// Give this pane keyboard focus.
     Focus(Side),
     Navigate(Side, Location),
     /// Go somewhere and select a name there once it is listed.
@@ -180,11 +180,7 @@ impl Desktop {
             Action::Edit(folder, edit) => app.edit(folder, edit),
             Action::Send(side) => {
                 if app.listing(side.opposite()) {
-                    let before = app.jobs.len();
                     app.send(side);
-                    if app.jobs.len() > before {
-                        self.motion.sent(side);
-                    }
                 } else {
                     // Nowhere to send to yet: the other side is asked where.
                     app.folders.active = side.opposite();

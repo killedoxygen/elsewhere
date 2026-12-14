@@ -106,7 +106,6 @@ impl Desktop {
         if let Some(entry) = entry {
             facts.push(format::bytes(entry.size));
         }
-        let across = side.opposite();
         let mut head = row()
             .gap(px(10.))
             .child(self.sentence(name, facts.join(", ")).flex_1());
@@ -122,14 +121,7 @@ impl Desktop {
                 },
             ));
         }
-        if self.app.listing(across) {
-            let here = self.app.folders.front(side).is_here();
-            let there = self.app.folders.front(across).is_here();
-            let verb = match (here, there) {
-                (true, false) => "Upload",
-                (false, true) => "Download",
-                _ => "Copy across",
-            };
+        if let Some(verb) = self.send_verb(side) {
             head = head.child(
                 primary(verb, p).tap("send-preview", cx, move |d: &mut Self| {
                     d.dismiss();

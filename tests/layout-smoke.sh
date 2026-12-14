@@ -9,6 +9,7 @@ if [[ ${1:-} != --in-xvfb ]]; then
     exit
 fi
 source "$(dirname "$0")/workspace-fixture.sh"
+source "$(dirname "$0")/drag-fixture.sh"
 scale=$GPUI_X11_SCALE_FACTOR
 pixels() { awk -v x="$1" -v s="$scale" 'BEGIN{print int(x*s+0.5)}'; }
 size() {
@@ -83,19 +84,51 @@ key Return
 expect_file "$remote/assets/Home copy.txt" "$local_dir/Home.txt"
 size 1240
 key ctrl+1
+key Home
 click "$(pixels 240)" "$(pixels 172)"
 key ctrl+Return
 sleep 1
 capture light 1240 running
+# Pull a file into a subfolder while the upload is still in progress.
+# The opposite pane still has its own selection and keyboard focus.
+pick_up "$(pixels 812)" "$(pixels 172)"
+drag_to "$(pixels 130)" "$(pixels 86)"
+capture light 1240 dragging
+xdotool mouseup 1
+expect_file "$local_dir/assets/server.txt" "$remote/server.txt"
+test ! -e "$local_dir/server.txt"
+test ! -e "$remote/Studio.bin"
+# Keep a second drag in hand while an arrival refreshes its source listing.
+pick_up "$(pixels 812)" "$(pixels 116)"
+drag_to "$(pixels 190)" "$(pixels 286)"
 expect_file "$remote/Studio.bin" "$local_dir/Studio.bin"
+sleep .5
+xdotool mouseup 1
+expect_file "$local_dir/elsewhere.png" "$remote/elsewhere.png"
 kill "$pid"
 wait "$pid" || true
 pid=
 # A folder with a single very long name must leave room for the toolbar.
 long="$local_dir/assets/long-folder-name-with-extra-details-for-a-particular-deployment"
 mkdir -p "$long"
+echo red > "$long/red.txt"
+echo blue > "$long/blue.txt"
 printf '{"reduce_motion":true,"dark":true}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
 start_workspace "$long" "studio:~/sites/Atlas"
 size 1240
 capture dark 1240 long
-echo "Verified rails, keyboard menus, nested paste, review notices and layouts at scale $scale"
+# An unusually long title must leave the other pane available for a drop.
+# Escape cancels the gesture and the next drag can reuse the same selection.
+click "$(pixels 80)" "$(pixels 86)"
+key ctrl+a
+size 390
+pick_up "$(pixels 92)" "$(pixels 86)"
+drag_to "$(pixels 248)" "$(pixels 21)"
+key Escape
+xdotool mouseup 1
+sleep .35
+test ! -e "$remote/red.txt" && test ! -e "$remote/blue.txt" || exit 1
+drag_file "$(pixels 92)" "$(pixels 86)" "$(pixels 248)" "$(pixels 21)"
+expect_file "$remote/red.txt" "$long/red.txt"
+expect_file "$remote/blue.txt" "$long/blue.txt"
+echo "Verified rails, overlapping transfers, compact drag, review notices and layouts at scale $scale"

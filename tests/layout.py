@@ -26,6 +26,13 @@ def inspect(frame):
         assert min(high for _, high in center.getextrema()) > 240, name
         return
     assert max(r, g, b) < 70 if dark else min(r, g, b) > 200, (name, r, g, b)
+    if state == "dragging":
+        # A grab far from the source icon still puts the file name next to
+        # the pointer at (130, 86), inside the blank part of the second row.
+        chip = frame.crop(tuple(round(v * scale) for v in (148, 103, 241, 124)))
+        ink = sum(n for n, color in chip.getcolors(chip.width * chip.height) if max(color) < 138)
+        assert ink > 30 * scale ** 2, (name, ink)
+        return
     if state == "running":
         # A coral progress fill must span multiple rows of pixels inside the list.
         area = frame.crop((w // 2, int(75 * scale), w, int(285 * scale)))
@@ -47,13 +54,15 @@ def inspect(frame):
         rows = [y for y in range(ink.height) if any(
             max(ink.getpixel((x, y))) < 100 for x in range(ink.width))]
         assert rows and abs(rows[0] + rows[-1] + 1 - ink.height) <= 3 * scale, (name, rows)
-        seam = frame.crop((w // 2 - round(49 * scale), round(10 * scale),
-                           w // 2 + round(49 * scale), round(38 * scale)))
-        colors = seam.getcolors(seam.width * seam.height)
-        if state == "selection":
-            assert sum(n for n, (r, g, b) in colors if r > 210 and g < 120) > 1600 * scale ** 2, name
-        else:
-            assert all(max(color) < 40 for _,color in colors), (name, colors[:8])
+        # Both rails keep the same edge with or without a selection. The
+        # remote tab begins just across the split, leaving no action slot.
+        seam = w // 2
+        y = round(24 * scale)
+        red = [x for x in range(seam, w) if frame.getpixel((x, y))[0] > 210
+               and frame.getpixel((x, y))[1] < 120]
+        assert red and abs(min(red) - seam - 8 * scale) <= 1, (name, red[:4])
+        assert all(max(frame.getpixel((x, y))) < 40
+                   for x in range(seam - round(8 * scale), seam + round(7 * scale))), name
         return
 
     # A decision must never insert a row in the folder. The single Review

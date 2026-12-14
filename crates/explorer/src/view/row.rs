@@ -1,6 +1,6 @@
 //! One listed thing, drawn as a line. Every state it can be in keeps the one row height
 //! and says what is true of the file in words beside its name.
-use super::{Details, Dragged, Host, Intent, Key, Look, Mark, Target, object_for};
+use super::{Destination, Details, Host, Intent, Key, Look, Mark, Target, drag, object_for};
 use crate::{Entry, Kind};
 use gpui::{prelude::*, *};
 use kit::{Align, Line, format, hint, line, opener, row};
@@ -19,18 +19,8 @@ pub(super) struct Shown<'a> {
     pub above: bool,
     pub below: bool,
     pub mark: Mark,
-    /// The listing this row belongs to, and what a drag of it is called.
+    /// The listing this row belongs to.
     pub generation: u64,
-    pub dragging: SharedString,
-}
-
-/// What a drag of this row is called while it follows the pointer.
-pub(super) fn dragging(entry: &Entry, selected: bool, chosen: usize) -> SharedString {
-    if selected && chosen > 1 {
-        format!("{chosen} items").into()
-    } else {
-        entry.name.clone().into()
-    }
 }
 
 /// The part every layout shares: the object, the name or the field it is typed in, the
@@ -187,7 +177,6 @@ pub(super) fn draw<H: Host>(
         below,
         mark,
         generation,
-        dragging,
     } = shown;
     let mut line = face(entry, &mark, selected, look)
         .indent(depth)
@@ -207,7 +196,6 @@ pub(super) fn draw<H: Host>(
         target,
         selected,
         generation,
-        dragging,
         look,
         cx,
     )
@@ -228,7 +216,6 @@ pub(super) fn react<H: Host>(
     target: Target,
     selected: bool,
     generation: u64,
-    dragging: SharedString,
     look: &Look,
     cx: &Context<H>,
 ) -> Stateful<Div> {
@@ -256,7 +243,6 @@ pub(super) fn react<H: Host>(
             row,
             selected,
             generation,
-            dragging,
             entry.kind == Kind::Folder,
             look,
             cx,
@@ -273,7 +259,6 @@ fn interact<H: Host>(
     row: usize,
     selected: bool,
     generation: u64,
-    dragging: SharedString,
     folder: bool,
     look: &Look,
     cx: &Context<H>,
@@ -331,87 +316,17 @@ fn interact<H: Host>(
                 host.act(key, select(false, false), w, cx);
                 cx.notify()
             }
-        }))
-        .on_drag(
-            Dragged {
-                from: key,
-                generation,
-                label: dragging,
-                palette: look.palette,
-            },
-            |dragged, _, _, cx| cx.new(|_| dragged.clone()),
-        );
-    if folder {
-        receive(line, key, row, look, cx)
+        }));
+    let line = drag::draggable(line, key, drag::Pickup::Selection(row), look, cx);
+    if folder && !look.stale {
+        drag::receive(
+            line,
+            key,
+            Destination::Row(row),
+            drag::subfolder(look.palette),
+            cx,
+        )
     } else {
         line
     }
-}
-
-/// A folder takes what is dropped on it.
-fn receive<H: Host>(
-    line: Stateful<Div>,
-    key: Key,
-    row: usize,
-    look: &Look,
-    cx: &Context<H>,
-) -> Stateful<Div> {
-    let p = look.palette;
-    let hint = div()
-        .rounded(px(5.))
-        .px(px(6.))
-        .bg(p.ink)
-        .text_color(p.surface)
-        .text_size(px(12.))
-        .line_height(px(20.))
-        .child("Copy here");
-    let mask = kit::row()
-        .absolute()
-        .inset_0()
-        .justify_end()
-        .items_start()
-        .pt(px(4.))
-        .pr(px(6.))
-        .opacity(0.)
-        .drag_over::<Dragged>(|s, _, _, _| s.opacity(1.))
-        .drag_over::<ExternalPaths>(|s, _, _, _| s.opacity(1.))
-        .child(
-            kit::row()
-                .w(px(look.details.widths.get(super::Edge::Modified) + 6.))
-                .max_w_full()
-                .bg(p.surface.blend(p.selected))
-                .justify_end()
-                .child(hint),
-        );
-    line.relative()
-        .child(mask)
-        .drag_over::<Dragged>(move |style, _, _, _| style.bg(p.selected))
-        .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(p.selected))
-        .on_drop(cx.listener(move |host, dragged: &Dragged, w, cx| {
-            cx.stop_propagation();
-            host.act(
-                key,
-                Intent::Drop {
-                    from: dragged.from,
-                    generation: dragged.generation,
-                    onto: Some(row),
-                },
-                w,
-                cx,
-            );
-            cx.notify()
-        }))
-        .on_drop(cx.listener(move |host, paths: &ExternalPaths, w, cx| {
-            cx.stop_propagation();
-            host.act(
-                key,
-                Intent::DropPaths {
-                    paths: paths.paths().to_vec(),
-                    onto: Some(row),
-                },
-                w,
-                cx,
-            );
-            cx.notify()
-        }))
 }

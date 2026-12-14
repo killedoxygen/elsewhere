@@ -25,8 +25,11 @@ const TUCK: f32 = 17.;
 /// The back sheet of the folder in front, showing under its tabs.
 const RIM: f32 = 2.;
 const GAP: f32 = 7.;
+const EDGE: f32 = 8.;
+/// Keep the far pane within reach even if the current pane has many tabs.
+const OTHER_MAX: f32 = 108.;
 // Only the area above the rim belongs to the tab label.
-pub(super) const CENTRE: f32 = RAIL - (FRONT + RIM) / 2.;
+const CENTRE: f32 = RAIL - (FRONT + RIM) / 2.;
 pub(super) const LIFT: f32 = RAIL - CENTRE - metric::CONTROL / 2.;
 const SCALE: u32 = 3;
 /// What a tab behind says when something in it is waiting for an answer.
@@ -101,8 +104,8 @@ struct Behind {
     id: TabId,
     name: SharedString,
     here: bool,
-    /// It can be ticked to receive what is sent across, and whether it is.
-    tick: Option<bool>,
+    /// Explicit extra destination for the keyboard and menu commands.
+    ticked: bool,
     /// How far along what is arriving into it is.
     arriving: Option<f32>,
     /// Something that arrived in it is waiting for an answer.
@@ -166,31 +169,26 @@ impl Desktop {
         }
     }
 
-    fn behind(&self, tab: &Tab, side: Side, across: bool) -> Behind {
-        let active = self.app.folders.active;
-        let listing = self.app.stage(tab.id) == Stage::Open;
-        // Folders across the seam from where you are can be ticked to receive as well.
-        let tick =
-            (side != active && listing && !across && !self.layout.compact).then_some(tab.ticked);
+    fn behind(&self, tab: &Tab, other_pane: bool) -> Behind {
         let arriving = tab
             .node()
             .and_then(|node| words::jobs::arriving(&self.app.jobs, &node));
         let asking = self.app.login(tab.id).is_some();
         let name = self.tab_name(tab);
         let mut width = 24. + self.wide(&name, PLAIN).clamp(34., 132.);
-        if tick.is_some() {
+        if tab.ticked {
             width += 16. + GAP;
         }
         if asking {
             width += GAP + self.wide(ASKING, PLAIN);
-        } else if arriving.is_some() {
+        } else if arriving.is_some() && !other_pane {
             width += GAP + self.wide("100%", PLAIN);
         }
         Behind {
             id: tab.id,
             name: name.into(),
             here: tab.is_here(),
-            tick,
+            ticked: tab.ticked,
             arriving,
             asking,
             width,
@@ -198,14 +196,14 @@ impl Desktop {
     }
 
     /// What stands on a rail before its tabs: the lights on macOS, the button that brings
-    /// the shelf back, or room for the transfer action.
+    /// the shelf back, or a small inset beside the divider.
     fn rail_start(&self, first: bool, cx: &Context<Self>) -> Vec<Piece> {
         let p = self.palette;
         let l = self.layout;
         let mac = cfg!(target_os = "macos");
         let mut pieces = Vec::new();
         if !first {
-            pieces.push(Piece::space(self.seam_inset()));
+            pieces.push(Piece::space(EDGE));
         } else if l.shelf > 0. {
             // Reserve the rest of the toggle's space while the shelf is narrower
             // than the button (and the system window controls on macOS).
@@ -270,11 +268,6 @@ impl Desktop {
                 .spare(),
             );
         }
-        if l.compact
-            && let Some(send) = self.send_button(cx)
-        {
-            pieces.push(Piece::new(super::seam::COMPACT, send.mb(px(LIFT))));
-        }
         if last && l.shelf == 0. {
             let jobs = self.transfer_badge();
             let count = (jobs > 0 && l.pane(side) >= 420.).then(|| {
@@ -316,7 +309,7 @@ impl Desktop {
                 kit::window::buttons(self.chrome.maximized, p, cx).mb(px(LIFT)),
             ));
         }
-        pieces.push(Piece::space(if last { 8. } else { self.seam_inset() }));
+        pieces.push(Piece::space(EDGE));
         pieces
     }
 
@@ -332,32 +325,45 @@ impl Desktop {
             && (self.view.filter == Some(side) || self.view.path == Some(side));
         let width = l.pane(side);
         let tone = Tone::of(front.is_here(), p);
-        let start = self.rail_start(l.compact || side == Side::Left, cx);
+        let mut start = self.rail_start(l.compact || side == Side::Left, cx);
         let mut end = self.rail_end(side, listing, editing, cx);
+        // The far pane is a permanent drop target, even when the remaining
+        // background tabs have to go in the overflow menu.
+        if l.compact {
+            let other = self.behind(app.folders.front(side.opposite()), true);
+            let slot = Slot {
+                x: 0.,
+                width: other.width.min(OTHER_MAX),
+                tucked: false,
+            };
+            let piece = Piece::new(
+                slot.width,
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(px(slot.width))
+                    .h(px(RAIL))
+                    .child(self.back_tab(other, slot, cx)),
+            );
+            if side == Side::Right {
+                start.push(piece);
+            } else {
+                end.insert(0, piece);
+            }
+        }
         let beside: f32 = start.iter().chain(&end).map(|piece| piece.width).sum();
 
-        // The tabs behind the front one, in the order they stand. A window showing one
-        // side at a time puts the other side's folder among them.
+        // A tab's position within its own pane never depends on keyboard focus.
         let stack: Vec<&Tab> = app.folders.stack(side).collect();
         let at = stack.iter().position(|tab| tab.id == id).unwrap_or(0);
         let mut before: Vec<Behind> = stack[..at]
             .iter()
-            .map(|tab| self.behind(tab, side, false))
+            .map(|tab| self.behind(tab, false))
             .collect();
         let mut after: Vec<Behind> = stack[at + 1..]
             .iter()
-            .map(|tab| self.behind(tab, side, false))
+            .map(|tab| self.behind(tab, false))
             .collect();
-        if l.compact {
-            let other = app.folders.front(side.opposite());
-            let across = self.behind(other, side.opposite(), true);
-            if side == Side::Right {
-                before.insert(0, across)
-            } else {
-                after.push(across)
-            }
-        }
-
         let face = self.front(front, listing);
         let plan = plan(&Measured {
             room: width - beside,
@@ -410,6 +416,15 @@ impl Desktop {
         } else {
             self.tab_path(tab, side, face, plan.front_width, tone, cx)
         };
+        let tab = tab.when(self.accepts_drop(id) && !editing, |face| {
+            view::receive(
+                face,
+                id,
+                view::Destination::Folder,
+                move |s| s.bg(mix(tone.fill, tone.ink, 0.18)),
+                cx,
+            )
+        });
         group = group.child(tab).child(
             img(shoulder(tone.fill))
                 .object_fit(ObjectFit::Fill)
@@ -486,29 +501,15 @@ impl Desktop {
                 self.app.preferences.reduce_motion,
             ));
         }
-        if let Some(on) = tab.tick {
-            let tone = Palette {
-                surface: t.behind,
-                ink_4: mix(p.ink, t.behind, 0.3),
-                ..p
-            };
-            face = face.child(
-                tick(on, false, tone)
-                    .id(("tick", id))
-                    .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |d, _, _, cx| {
-                        cx.stop_propagation();
-                        d.apply(Action::Tick(id));
-                        cx.notify()
-                    }))
-                    .tooltip(hint("Also send to this folder", p)),
-            );
+        if tab.ticked {
+            face = face.child(glyph(Icon::Check, t.behind_ink).size(px(16.)).flex_none());
         }
         face = face.child(label(tab.name.clone()).flex_1());
         if tab.asking {
             face = face.child(word(ASKING).text_color(p.accent));
-        } else if let Some(share) = tab.arriving {
+        } else if let Some(share) = tab.arriving
+            && !(self.layout.compact && self.app.folders.is_front(id))
+        {
             face = face.child(word(percent(share)).text_color(p.accent));
         }
         let tooltip = self.app.folders.tab(id).and_then(|t| t.node()).map_or_else(
@@ -517,23 +518,9 @@ impl Desktop {
         );
         // Rows let go on a tab are sent to its folder without bringing it forward.
         let lit = mix(t.behind, p.accent_fill, 0.34);
-        let face = face
-            .drag_over::<explorer::view::Dragged>(move |style, _, _, _| style.bg(lit))
-            .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(lit))
-            .on_drop(
-                cx.listener(move |d, dragged: &explorer::view::Dragged, _, cx| {
-                    cx.stop_propagation();
-                    d.drop_on_tab(id, dragged.from, dragged.generation);
-                    cx.notify()
-                }),
-            )
-            .on_drop(cx.listener(move |d, paths: &ExternalPaths, _, cx| {
-                cx.stop_propagation();
-                if let Some(to) = d.app.folders.tab(id).and_then(|tab| tab.node()) {
-                    d.apply(Action::Drop(paths.paths().to_vec(), to));
-                }
-                cx.notify()
-            }));
+        let face = face.when(self.accepts_drop(id), |face| {
+            view::receive(face, id, view::Destination::Folder, move |s| s.bg(lit), cx)
+        });
         face.tap(("behind", id), cx, move |d: &mut Self| {
             d.apply(Action::Bring(id))
         })
@@ -562,26 +549,6 @@ impl Desktop {
         let path = words::paths::shorten(&pane.path.label(), &pane.home.label());
         self.app.folders.active = side;
         self.view.open_path(side, path);
-    }
-
-    /// Send what was picked up in one folder to the folder of a tab it was let go on.
-    fn drop_on_tab(&mut self, onto: TabId, from: TabId, generation: u64) {
-        let current = self
-            .app
-            .folders
-            .tab(from)
-            .is_some_and(|tab| tab.folder.generation == generation);
-        let source = self.app.folders.side_of(from);
-        let to = self
-            .app
-            .folders
-            .tab(onto)
-            .filter(|_| self.app.stage(onto) == Stage::Open)
-            .and_then(|tab| tab.node());
-        if let (Some(source), Some(to), true) = (source, to, current && onto != from) {
-            let items = self.app.selection(source);
-            self.apply(Action::SendTo(items, to));
-        }
     }
 
     /// Show or put away the shelf, and remember the choice.

@@ -52,7 +52,11 @@ impl Desktop {
     /// What the heading of a folder says when the other side has something chosen.
     fn matching_names(&self, side: Side) -> Option<String> {
         let from = self.app.folders.active;
-        if side == from || self.view.path.is_some() || self.view.naming.is_some() {
+        if side == from
+            || !self.app.pane(side).selected.is_empty()
+            || self.view.path.is_some()
+            || self.view.naming.is_some()
+        {
             return None;
         }
         self.send_verb(from)?;
@@ -371,10 +375,9 @@ impl Host for Desktop {
         let Some(side) = self.app.folders.side_of(key) else {
             return;
         };
-        if !self.app.folders.is_front(key) {
-            return;
-        }
         match intent {
+            Intent::Drop { files, onto } => self.drop_files(key, files, onto),
+            _ if !self.app.folders.is_front(key) => (),
             Intent::Focus => {
                 if self.view.naming.is_some() {
                     self.finish_naming(true);
@@ -416,45 +419,6 @@ impl Host for Desktop {
             Intent::Up => self.apply(Action::History(side, explorer::folder::Nav::Go)),
             Intent::Ghost(NAMING) => (),
             Intent::Ghost(id) => self.details(id),
-            Intent::Drop {
-                from,
-                generation,
-                onto,
-            } => {
-                let current = self
-                    .app
-                    .folders
-                    .tab(from)
-                    .is_some_and(|tab| tab.folder.generation == generation);
-                let Some(source) = self.app.folders.side_of(from) else {
-                    return;
-                };
-                let to = match onto {
-                    Some(row) => self.node_of(key, row),
-                    None => self.app.folders.tab(key).and_then(|tab| tab.node()),
-                };
-                if let Some(to) = to
-                    && current
-                    && !self.comparing()
-                    && self.view.dialog.is_none()
-                    && self.app.folders.is_front(from)
-                {
-                    let items = self.app.selection(source);
-                    self.apply(Action::SendTo(items, to));
-                }
-            }
-            Intent::DropPaths { paths, onto } => {
-                let to = match onto {
-                    Some(row) => self.node_of(key, row),
-                    None => self.app.folders.tab(key).and_then(|tab| tab.node()),
-                };
-                if let Some(to) = to
-                    && !self.comparing()
-                    && self.view.dialog.is_none()
-                {
-                    self.apply(Action::Drop(paths, to));
-                }
-            }
             Intent::Mend => {
                 let Some(tab) = self.app.folders.tab(key) else {
                     return;

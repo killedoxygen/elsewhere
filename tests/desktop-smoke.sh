@@ -108,22 +108,20 @@ xdotool key --delay 80 Tab Tab Tab
 xdotool type --delay 25 '~'
 xdotool key --delay 70 Return
 sleep 1
-select_and_send() {
-    xdotool mousemove --window "$win" "$1" 86 click 1
-    sleep 0.2
-    # Upload and Download share the same position between the folders.
-    xdotool mousemove --window "$win" 620 23 click 1
+source "$(dirname "$0")/drag-fixture.sh"
+drag_across() {
+    drag_file "$1" 86 "$2" 348
     for _ in {1..50}; do
-        if [[ -f $2 ]]; then return; fi
+        if [[ -f $3 ]]; then return; fi
         sleep 0.1
     done
     cat "$root/server.log" >&2 || true
-    echo "Missing transfer destination $2" >&2
+    echo "Missing transfer destination $3" >&2
     exit 1
 }
-select_and_send 275 "$root/remote/upload.txt"
+drag_across 275 809 "$root/remote/upload.txt"
 sleep 0.4
-select_and_send 809 "$HOME/download.txt"
+drag_across 809 275 "$HOME/download.txt"
 cmp "$HOME/upload.txt" "$root/remote/upload.txt"
 cmp "$root/remote/download.txt" "$HOME/download.txt"
 

@@ -9,7 +9,6 @@ const SHELF: SpringConfig = SpringConfig::new(1156., 68., 1.);
 const OPEN: Duration = Duration::from_millis(130);
 const LIFT: Duration = Duration::from_millis(160);
 const LAND: Duration = Duration::from_millis(650);
-const SEND: Duration = Duration::from_millis(230);
 const SAMPLE: Duration = Duration::from_millis(100);
 pub(super) const WAIT: Duration = Duration::from_millis(260);
 pub(super) const SLOW: Duration = Duration::from_millis(1500);
@@ -27,7 +26,6 @@ pub(super) struct Motion {
     shelf: Response,
     veil: Response,
     panes: [Pane; 2],
-    sent: Option<(Side, Instant)>,
 }
 
 /// The timestamp changes when we navigate, but stays put on a background
@@ -77,16 +75,7 @@ impl Motion {
             shelf: Response::default(),
             veil: Response::default(),
             panes: Default::default(),
-            sent: None,
         }
-    }
-
-    pub fn sent(&mut self, from: Side) {
-        self.sent = Some((from, Instant::now()));
-    }
-
-    pub fn flight(&self) -> Option<f32> {
-        self.sent.map(|(_, at)| elapsed(self.now, Some(at), SEND))
     }
 
     pub fn veil(&self) -> f32 {
@@ -149,13 +138,6 @@ impl Desktop {
             .motion
             .veil
             .advance(now, f32::from(modal), CONTROL, reduced);
-        if let Some((from, at)) = self.motion.sent {
-            if reduced || from != self.shown() || now.duration_since(at) >= SEND {
-                self.motion.sent = None;
-            } else {
-                moving = true;
-            }
-        }
         let comparing = self.comparing();
         for side in [Side::Left, Side::Right] {
             if !self.visible(side) {

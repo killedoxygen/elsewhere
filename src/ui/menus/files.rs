@@ -137,7 +137,7 @@ impl Desktop {
         }
         // Sending comes first, and says where to.
         if let Some(verb) = self.send_verb(side) {
-            let (to, _) = self.receivers(side);
+            let to = self.receivers(side);
             let what = if several {
                 format!("{verb} {count} to {to}")
             } else {

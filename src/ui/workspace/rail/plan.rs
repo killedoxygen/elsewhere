@@ -131,17 +131,21 @@ pub(super) fn plan(m: &Measured) -> Plan {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{EDGE, OTHER_MAX};
     use super::*;
     use kit::window::{BUTTONS, LIGHTS};
 
     #[test]
     fn bounded_under_fractional_resize_and_native_window_controls() {
         for width in (300..=840).map(|i| i as f32 + 0.5) {
-            // Left on macOS, right with client decorations, and a compact rail.
+            // In a compact window the other pane keeps its own slot. Native
+            // controls and the Transfers button must also fit at minimum width.
             for chrome in [
-                LIGHTS + 55.,
-                44. + BUTTONS + 30. + 8.,
-                8. + BUTTONS + 30. + 78. + 8.,
+                LIGHTS + EDGE,
+                EDGE * 2. + BUTTONS + 30.,
+                EDGE * 2.,
+                LIGHTS + EDGE + 30. + OTHER_MAX,
+                EDGE * 2. + BUTTONS + 30. + OTHER_MAX,
             ] {
                 if width < 390. && chrome > 200. {
                     continue;

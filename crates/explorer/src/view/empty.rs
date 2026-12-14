@@ -108,7 +108,7 @@ pub(super) fn draw<H: Host>(empty: Empty, key: Key, look: &Look, cx: &Context<H>
         );
     }
     let p = look.palette;
-    message
+    let area = message
         .opacity(look.opacity)
         .size_full()
         .id(("empty", key))
@@ -134,42 +134,14 @@ pub(super) fn draw<H: Host>(empty: Empty, key: Key, look: &Look, cx: &Context<H>
                 );
                 cx.notify()
             }),
+        );
+    area.when(!look.stale, |area| {
+        super::receive(
+            area,
+            key,
+            super::Destination::Folder,
+            move |s| s.bg(p.selected_idle),
+            cx,
         )
-        .drag_over::<super::Dragged>(move |style, dragged, _, _| {
-            if dragged.from != key {
-                style.bg(p.selected_idle)
-            } else {
-                style
-            }
-        })
-        .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(p.selected_idle))
-        .on_drop(cx.listener(move |host, dragged: &super::Dragged, w, cx| {
-            cx.stop_propagation();
-            if dragged.from != key {
-                host.act(
-                    key,
-                    Intent::Drop {
-                        from: dragged.from,
-                        generation: dragged.generation,
-                        onto: None,
-                    },
-                    w,
-                    cx,
-                );
-                cx.notify()
-            }
-        }))
-        .on_drop(cx.listener(move |host, paths: &ExternalPaths, w, cx| {
-            cx.stop_propagation();
-            host.act(
-                key,
-                Intent::DropPaths {
-                    paths: paths.paths().to_vec(),
-                    onto: None,
-                },
-                w,
-                cx,
-            );
-            cx.notify()
-        }))
+    })
 }

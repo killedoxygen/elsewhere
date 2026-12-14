@@ -1,9 +1,11 @@
-//! Keep a fixed gap between the rails. Only a selection with a destination
-//! puts an action there. The divider and both sets of captions stay clear.
+//! Interactions between panes. A drag supplies its own destination. Only
+//! keyboard and menu commands need to resolve the opposite pane.
 use super::*;
-
-pub(super) const COMPACT: f32 = 78.;
-const FULL: f32 = 98.;
+use engine::transfer::Node;
+use explorer::{
+    Kind,
+    view::{Destination, Dropped, Key},
+};
 
 fn verb(local: bool, destination_local: bool) -> &'static str {
     match (local, destination_local) {
@@ -14,37 +16,6 @@ fn verb(local: bool, destination_local: bool) -> &'static str {
 }
 
 impl Desktop {
-    pub(super) fn seam_inset(&self) -> f32 {
-        if self
-            .layout
-            .pane(Side::Left)
-            .min(self.layout.pane(Side::Right))
-            >= 380.
-        {
-            55.
-        } else {
-            44.
-        }
-    }
-
-    pub(super) fn seam(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
-        let width = self.button_width();
-        Some(
-            self.send_button(cx)?
-                .absolute()
-                .left(px(self.layout.seam - width / 2.))
-                .top(px(rail::CENTRE - metric::CONTROL / 2.)),
-        )
-    }
-
-    fn button_width(&self) -> f32 {
-        if self.layout.compact || self.seam_inset() < FULL / 2. {
-            COMPACT
-        } else {
-            FULL
-        }
-    }
-
     /// The seam can be dragged to give one folder more room. It shows only while it moves.
     pub(super) fn divider(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let l = self.layout;
@@ -78,9 +49,64 @@ impl Desktop {
             )
     }
 
+    pub(super) fn accepts_drop(&self, id: TabId) -> bool {
+        self.app.stage(id) == Stage::Open
+            && !self.comparing()
+            && !self.searching(id)
+            && self.view.dialog.is_none()
+            && self.shown_login().is_none()
+    }
+
+    /// A drop names exactly one destination, independently of keyboard focus,
+    /// extra destinations chosen for Ctrl+Enter, and other running transfers.
+    pub(super) fn drop_files(&mut self, key: Key, files: Dropped, onto: Destination) {
+        if !self.accepts_drop(key) {
+            return;
+        }
+        let Some(tab) = self.app.folders.tab(key) else {
+            return;
+        };
+        let to = match onto {
+            Destination::Folder => tab.node(),
+            Destination::Row(row) => self.node_of(key, row),
+            Destination::Column(path) => {
+                Some(Node::from_location(&path, tab.host().unwrap_or_default()))
+            }
+        };
+        let Some(to) = to else { return };
+        match files {
+            Dropped::External(paths) => self.apply(Action::Drop(paths, to)),
+            Dropped::Rows { from, root, items } => {
+                let Some(source) = self.app.folders.tab(from) else {
+                    return;
+                };
+                if !self.app.folders.is_front(from)
+                    || !self.accepts_drop(from)
+                    || source.folder.path != root
+                {
+                    return;
+                }
+                let host = source.host().unwrap_or_default();
+                let mut copies = Vec::with_capacity(items.len());
+                for (path, kind) in items {
+                    let file = Node::from_location(&path, host);
+                    if file == to || (kind == Kind::Folder && to.within(&file)) {
+                        return self.app.notice("A folder can’t be copied into itself.");
+                    }
+                    if file.parent() != to {
+                        copies.push((file, kind));
+                    }
+                }
+                if !copies.is_empty() {
+                    self.apply(Action::SendTo(copies, to));
+                }
+            }
+        }
+    }
+
     /// Include the folder as well as the machine, particularly when several
     /// tabs point to the same host. Only the first two need a label.
-    pub(in crate::ui) fn receivers(&self, from: Side) -> (String, usize) {
+    pub(in crate::ui) fn receivers(&self, from: Side) -> String {
         let mut tabs = self
             .app
             .folders
@@ -88,19 +114,18 @@ impl Desktop {
             .into_iter()
             .filter(|tab| self.app.stage(tab.id) == Stage::Open);
         let Some(first) = tabs.next() else {
-            return (String::new(), 0);
+            return String::new();
         };
         let name = self.tab_name(first);
         let Some(second) = tabs.next() else {
-            return (name, 1);
+            return name;
         };
         let total = 2 + tabs.count();
-        let text = if total == 2 {
+        if total == 2 {
             format!("{name} and {}", self.tab_name(second))
         } else {
             format!("{name} and {} more", total - 1)
-        };
-        (text, total)
+        }
     }
 
     /// A verb always names the operation, including in single-pane mode
@@ -118,77 +143,6 @@ impl Desktop {
         let source = app.folders.front(from);
         let target = app.folders.front(from.opposite());
         Some(verb(source.is_here(), target.is_here()))
-    }
-
-    pub(super) fn send_button(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
-        if self.view.path.is_some() || self.view.naming.is_some() {
-            return None;
-        }
-        let from = self.shown();
-        let verb = self.send_verb(from)?;
-        let count = self.app.pane(from).selected.len();
-        let (to, destinations) = self.receivers(from);
-        let description = format!(
-            "{verb} {} to {to}",
-            kit::format::count(count, "item", "items")
-        );
-        let title = if destinations > 1 {
-            format!("Send to {destinations}")
-        } else {
-            verb.to_owned()
-        };
-        let width = self.button_width();
-        let p = self.palette;
-        let direction = if from == Side::Left { 1. } else { -1. };
-        let icon = if from == Side::Left {
-            Icon::ArrowRight
-        } else {
-            Icon::ArrowLeft
-        };
-        let travel = self
-            .motion
-            .flight()
-            .map(|t| (direction * 20. * t * t * (3. - 2. * t)).round());
-        let mark = || {
-            let at = |x| {
-                glyph(icon, p.on_accent)
-                    .size(px(19.))
-                    .absolute()
-                    .top_0()
-                    .left(px(x))
-            };
-            let x = travel.unwrap_or(0.);
-            div()
-                .size(px(19.))
-                .relative()
-                .flex_none()
-                .overflow_hidden()
-                .child(at(x))
-                .when(travel.is_some(), |a| a.child(at(x - direction * 20.)))
-        };
-        let face = row()
-            .h_full()
-            .w_full()
-            .justify_center()
-            .gap(px(2.))
-            .when(width == FULL && from == Side::Right, |r| r.child(mark()))
-            .child(label(title).font_weight(STRONG).text_size(px(12.)))
-            .when(width == FULL && from == Side::Left, |r| r.child(mark()));
-        Some(
-            row()
-                .w(px(width))
-                .h(px(metric::CONTROL))
-                .flex_none()
-                .rounded(px(8.))
-                .bg(p.accent_fill)
-                .text_color(p.on_accent)
-                .hover(move |s| s.bg(kit::mix(p.accent_fill, p.on_accent, 0.09)))
-                .child(Reveal::Hint.show(("send-direction", from as usize), face))
-                .action("send", cx, Action::Send(from))
-                .role(Role::Button)
-                .aria_label(description.clone())
-                .tooltip(hint(self.keys(&description, "↵"), p)),
-        )
     }
 }
 

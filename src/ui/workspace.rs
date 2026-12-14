@@ -104,7 +104,7 @@ impl Desktop {
         };
         layout = layout.child(desk);
         if !l.compact {
-            layout = layout.child(self.divider(cx)).children(self.seam(cx));
+            layout = layout.child(self.divider(cx));
         }
         layout
     }

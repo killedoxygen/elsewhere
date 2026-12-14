@@ -428,23 +428,26 @@ impl Folder {
         self.selected.iter().map(|i| self.at(i))
     }
 
-    /// The selected entries with their paths under this folder. In the tree a path can be
-    /// several names deep; a folder chosen together with something inside it counts once.
+    /// A selected folder already includes its descendants. Use the actual
+    /// tree links so a large selection never scans every folder for every file.
+    pub(crate) fn selected_roots(&self) -> impl Iterator<Item = usize> + '_ {
+        self.selected.iter().filter(|&i| {
+            let mut parent = self.parent_row(i);
+            while let Some(p) = parent {
+                if self.selected.contains(&p) {
+                    return false;
+                }
+                parent = self.parent_row(p);
+            }
+            true
+        })
+    }
+
+    /// The selected entries with their paths under this folder.
     pub fn selected_paths(&self) -> Vec<(String, &Entry)> {
-        let mut paths: Vec<(String, &Entry)> = self
-            .selected
-            .iter()
+        self.selected_roots()
             .map(|i| (self.relative(i).into_owned(), self.at(i)))
-            .collect();
-        if self.nested() {
-            let folders: Vec<String> = paths
-                .iter()
-                .filter(|(_, e)| e.kind == Kind::Folder)
-                .map(|(path, _)| format!("{path}/"))
-                .collect();
-            paths.retain(|(path, _)| !folders.iter().any(|folder| path.starts_with(folder)));
-        }
-        paths
+            .collect()
     }
 
     pub fn select_all(&mut self) {

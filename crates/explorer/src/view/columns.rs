@@ -1,7 +1,7 @@
 //! A folder as columns: its parents to the left, and to the right the inside of whatever
 //! is selected, or what the selected file is.
 use super::{
-    Ghost, Host, Intent, Key, Look, Mark, Target,
+    Destination, Ghost, Host, Intent, Key, Look, Mark, Target, drag,
     lines::{Line, Lines},
     row,
 };
@@ -91,7 +91,6 @@ fn own_rows<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) -
     let mut ghosts = host.ghosts(key);
     let placed = Lines::new(folder, &mut ghosts);
     let rows = folder.rows();
-    let chosen = folder.selected.len();
     range
         .filter(|&at| at < placed.count(rows))
         .map(|at| {
@@ -105,7 +104,6 @@ fn own_rows<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) -
                         Target::Ghost(ghost.id),
                         false,
                         folder.generation,
-                        SharedString::default(),
                         &look,
                         cx,
                     )
@@ -120,7 +118,6 @@ fn own_rows<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) -
                         Target::Row(index),
                         selected,
                         folder.generation,
-                        row::dragging(entry, selected, chosen),
                         &look,
                         cx,
                     )
@@ -157,7 +154,16 @@ fn branch<H: Host>(
     )
     .size_full()
     .pt(px(4.));
-    pane(p.line).child(list)
+    let area = pane(p.line).child(list);
+    area.when(!look.stale, |area| {
+        drag::receive(
+            area,
+            key,
+            Destination::Column(at),
+            move |s| s.bg(p.selected_idle),
+            cx,
+        )
+    })
 }
 
 fn branch_rows<H: Host>(
@@ -200,30 +206,44 @@ fn branch_rows<H: Host>(
             if entry.kind == Kind::Folder {
                 shape = shape.trail(opens(&look));
             }
-            kit::slot(
-                shape
-                    .into_div()
-                    .id(("leads", index))
-                    .cursor_pointer()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |host, _, w, cx| {
-                            cx.stop_propagation();
-                            host.act(key, Intent::Focus, w, cx);
-                            host.act(
-                                key,
-                                Intent::Go {
-                                    to: to.clone(),
-                                    reveal: reveal.clone(),
-                                },
-                                w,
-                                cx,
-                            );
-                            cx.notify()
-                        }),
-                    ),
-            )
-            .into_any_element()
+            // Navigate on release. A drag must leave the visible column in place.
+            let place = at.child(&entry.name);
+            let line = shape
+                .into_div()
+                .id(("leads", index))
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |host, _, w, cx| {
+                    cx.stop_propagation();
+                    host.act(key, Intent::Focus, w, cx);
+                    host.act(
+                        key,
+                        Intent::Go {
+                            to: to.clone(),
+                            reveal: reveal.clone(),
+                        },
+                        w,
+                        cx,
+                    );
+                    cx.notify()
+                }));
+            let line = drag::draggable(
+                line,
+                key,
+                drag::Pickup::Single(place.clone(), entry.kind),
+                &look,
+                cx,
+            );
+            let line = line.when(entry.kind == Kind::Folder && !look.stale, |line| {
+                drag::receive(
+                    line,
+                    key,
+                    Destination::Column(place),
+                    drag::subfolder(p),
+                    cx,
+                )
+            });
+            kit::slot(line).into_any_element()
         })
         .collect()
 }

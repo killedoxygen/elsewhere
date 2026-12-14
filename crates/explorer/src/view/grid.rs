@@ -167,7 +167,6 @@ fn lines<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) -> V
     let placed = Lines::new(folder, &mut ghosts);
     let rows = folder.rows();
     let total = placed.count(rows);
-    let chosen = folder.selected.len();
     range
         .map(|n| {
             let mut tiles = flex()
@@ -186,7 +185,6 @@ fn lines<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) -> V
                             Target::Ghost(ghost.id),
                             false,
                             folder.generation,
-                            SharedString::default(),
                             &look,
                             cx,
                         )
@@ -208,7 +206,6 @@ fn lines<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) -> V
                             Target::Row(index),
                             selected,
                             folder.generation,
-                            row::dragging(entry, selected, chosen),
                             &look,
                             cx,
                         )

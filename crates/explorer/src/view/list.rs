@@ -38,7 +38,6 @@ fn lines<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) -> V
     let lines = Lines::new(folder, &mut ghosts);
     let rows = folder.rows();
     let tree = folder.mode() == Mode::Tree;
-    let chosen = folder.selected.len();
     let chosen_at = |row: usize| row < rows && folder.selected.contains(&row);
     range
         .filter(|&line| line < lines.count(rows))
@@ -57,7 +56,6 @@ fn lines<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) -> V
                         below: false,
                         mark: ghost.mark.clone(),
                         generation: folder.generation,
-                        dragging: SharedString::default(),
                     },
                     key,
                     &look,
@@ -86,7 +84,6 @@ fn lines<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) -> V
                         below: beside(Some(index + 1), Some(line + 1)),
                         mark: host.mark(key, index, entry),
                         generation: folder.generation,
-                        dragging: row::dragging(entry, selected, chosen),
                     },
                     key,
                     &look,
