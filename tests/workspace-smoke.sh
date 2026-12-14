@@ -6,83 +6,7 @@ if [[ ${1:-} != --in-xvfb ]]; then
     exec xvfb-run -a -s '-screen 0 1440x960x24' bash "$0" --in-xvfb
 fi
 
-app=${ELSEWHERE_BIN:-target/debug/elsewhere}
-root=$(mktemp -d)
-export root HOME="$root/home" XDG_CONFIG_HOME="$root/config" XDG_CACHE_HOME="$root/cache"
-export LIBGL_ALWAYS_SOFTWARE=1
-unset WAYLAND_DISPLAY SSH_AUTH_SOCK SSH_ASKPASS
-
-cleanup() {
-    if [[ -n ${pid:-} ]]; then
-        kill "$pid" 2>/dev/null || true
-        wait "$pid" || true
-    fi
-    rm -rf "$root"
-}
-trap cleanup EXIT
-
-local_dir="$root/Atlas"
-remote="$root/studio/sites/Atlas"
-mkdir -p "$HOME/.ssh" "$local_dir/assets" "$remote/assets" "$root/archive" "$root/bin"
-printf 'Host studio\nHost archive\n' > "$HOME/.ssh/config"
-echo local > "$local_dir/README.md"
-echo revised > "$remote/README.md"
-touch -d '2 days ago' "$remote/README.md"
-echo new > "$local_dir/Home.txt"
-chmod 644 "$local_dir/Home.txt"
-echo nested > "$local_dir/assets/nested.txt"
-echo keep > "$remote/server.txt"
-cp assets/elsewhere.png "$remote/elsewhere.png"
-
-cat > "$root/bin/ssh" <<'SCRIPT'
-#!/bin/bash
-case "$*" in
-    *"studio sftp") host=studio ;;
-    *"archive sftp") host=archive ;;
-    *) exit 1 ;;
-esac
-echo "$$" > "$root/$host.pid"
-exec /usr/lib/openssh/sftp-server -d "$root/$host"
-SCRIPT
-cat > "$root/bin/editor" <<'SCRIPT'
-#!/bin/sh
-echo "$1" > "$root/editing"
-SCRIPT
-chmod +x "$root/bin/ssh" "$root/bin/editor"
-export PATH="$root/bin:$PATH" VISUAL="$root/bin/editor"
-
-click() {
-    xdotool mousemove --window "$win" "$1" "$2" click 1
-    sleep 0.3
-}
-key() {
-    xdotool key --delay 100 "$@"
-    sleep 0.3
-}
-expect_file() {
-    for _ in {1..100}; do
-        if [[ -s $1 ]] && { [[ -z ${2:-} ]] || cmp -s "$1" "$2"; }; then return; fi
-        sleep 0.1
-    done
-    echo "Missing or unexpected contents in $1" >&2
-    exit 1
-}
-# Open a host in a new folder behind the one in front on this side.
-open_behind() {
-    key ctrl+t
-    xdotool type --delay 45 "$1"
-    key Return
-    sleep 0.6
-}
-
-start_workspace() {
-    "$app" "$1" "$2" &
-    pid=$!
-    win=$(timeout 15s xdotool search --sync --onlyvisible --name '^Elsewhere$' | head -n1)
-    xdotool windowfocus "$win"
-    xdotool windowsize "$win" 1240 768
-    sleep 1
-}
+source "$(dirname "$0")/workspace-fixture.sh"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 
 # Remember the pair, review one-way sync, and follow a matching subfolder.
@@ -202,10 +126,8 @@ sleep 0.5
 click 270 144
 key ctrl+i
 sleep 0.3
-click 742 456
-click 742 482
-click 653 508
-click 738 549
+# The folder path may wrap. Navigate the actual grid independently of the sheet height.
+key Home Right Right space Down space Down Left Left space Return
 for _ in {1..50}; do
     [[ $(stat -c %a "$local_dir/Home.txt") == 750 ]] && break
     sleep 0.1
@@ -220,7 +142,8 @@ xdotool type 'v2-Home'
 key Return
 expect_file "$local_dir/v2-Home.txt"
 key ctrl+comma
-click 520 556
+xdotool type 'sites'
+key Return
 click 807 410
 xdotool type 'studio'
 key Return
@@ -255,7 +178,8 @@ click 800 88
 key ctrl+Return
 expect_file "$root/archive/assets/nested.txt" "$local_dir/assets/nested.txt"
 key ctrl+comma
-click 540 438
+xdotool type 'files'
+key Return
 key ctrl+a
 xdotool type '3'
 key Return
