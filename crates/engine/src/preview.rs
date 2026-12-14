@@ -27,15 +27,7 @@ pub async fn read(file: Node, pool: Pool) -> Result<Content> {
             .into(),
         ));
     }
-    let image = matches!(
-        file.name()
-            .rsplit('.')
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase()
-            .as_str(),
-        "png" | "jpeg" | "jpg" | "webp" | "gif" | "bmp"
-    );
+    let image = is_picture(file.name());
     if image && meta.size > IMAGE_LIMIT {
         return Ok(Content::Details(
             "Images over 16 MB can be downloaded to open locally.".into(),
@@ -48,7 +40,8 @@ pub async fn read(file: Node, pool: Pool) -> Result<Content> {
         .read_to_end(&mut data)
         .await?;
     if image {
-        return tokio::task::spawn_blocking(move || decode(data)).await?;
+        return tokio::task::spawn_blocking(move || decode(data, 1800, 1800).map(Content::Picture))
+            .await?;
     }
     if data.iter().take(16384).any(|b| *b == 0) {
         return Ok(Content::Details(
@@ -62,7 +55,46 @@ pub async fn read(file: Node, pool: Pool) -> Result<Content> {
         more,
     ))
 }
-fn decode(data: Vec<u8>) -> Result<Content> {
+
+pub fn is_picture(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, ext)| {
+        matches!(
+            ext.to_ascii_lowercase().as_str(),
+            "png" | "jpeg" | "jpg" | "webp" | "gif" | "bmp"
+        )
+    })
+}
+
+pub fn thumbnail_limit(file: &Node) -> u64 {
+    if file.host().is_some() {
+        2 * 1024 * 1024
+    } else {
+        24 * 1024 * 1024
+    }
+}
+
+/// Only a visible image can request this read. Recheck the size and type
+/// after the listing, and limit the stream in case the file keeps growing.
+pub async fn thumbnail(file: &Node, pool: &Pool) -> Result<RgbaImage> {
+    let limit = thumbnail_limit(file);
+    anyhow::ensure!(
+        is_picture(file.name()) && file.file(pool).await?.size <= limit,
+        "Image unavailable"
+    );
+    let mut bytes = Vec::new();
+    file.reader(pool)
+        .await?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .await?;
+    anyhow::ensure!(
+        bytes.len() as u64 <= limit,
+        "Image exceeds the thumbnail limit"
+    );
+    tokio::task::spawn_blocking(move || decode(bytes, 216, 138)).await?
+}
+
+fn decode(data: Vec<u8>, width: u32, height: u32) -> Result<RgbaImage> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(12000);
@@ -70,11 +102,75 @@ fn decode(data: Vec<u8>) -> Result<Content> {
     limits.max_alloc = Some(128 * 1024 * 1024);
     reader.limits(limits);
     let im = reader.decode()?;
-    let pixels = if im.width().max(im.height()) > 1800 {
-        im.thumbnail(1800, 1800)
+    let pixels = if im.width() > width || im.height() > height {
+        im.thumbnail(width, height)
     } else {
         im
     }
     .to_rgba8();
-    Ok(Content::Picture(pixels))
+    Ok(pixels)
+}
+
+/// A single backing string and its line starts. Views can retrieve just
+/// the visible range even when the preview holds thousands of blank lines.
+pub struct Lines {
+    text: String,
+    offsets: Vec<usize>,
+}
+
+impl From<String> for Lines {
+    fn from(text: String) -> Self {
+        let offsets = std::iter::once(0)
+            .chain(
+                text.match_indices('\n')
+                    .map(|(i, _)| i + 1)
+                    .filter(|&i| i < text.len()),
+            )
+            .collect();
+        Self { text, offsets }
+    }
+}
+
+impl Lines {
+    pub fn count(&self) -> usize {
+        self.offsets.len()
+    }
+    pub fn get(&self, index: usize) -> Option<&str> {
+        let start = *self.offsets.get(index)?;
+        let end = self
+            .offsets
+            .get(index + 1)
+            .copied()
+            .unwrap_or(self.text.len());
+        Some(self.text[start..end].trim_end_matches(['\r', '\n']))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn line_numbers_survive_windows_endings_and_utf8() {
+        let text = Lines::from(String::from("β\r\n\nhello\n"));
+        assert_eq!(text.count(), 3);
+        assert_eq!(text.get(0), Some("β"));
+        assert_eq!(text.get(1), Some(""));
+        assert_eq!(text.get(2), Some("hello"));
+        assert_eq!(text.get(3), None);
+    }
+
+    #[tokio::test]
+    async fn thumbnails_fit_the_row_and_reject_mislabelled_data() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let file = temp.path().join("photo.png");
+        image::RgbaImage::new(432, 276).save(&file)?;
+        let node = Node::Local(file.clone());
+        assert_eq!(
+            thumbnail(&node, &Pool::new()).await?.dimensions(),
+            (216, 138)
+        );
+        std::fs::write(&file, b"plain text")?;
+        assert!(thumbnail(&node, &Pool::new()).await.is_err());
+        Ok(())
+    }
 }
