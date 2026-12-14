@@ -43,7 +43,7 @@ for _ in range(20):
                 if a and a.get_name() == "elsewhere"), None)
     if app:
         for node in descendants(app):
-            if node.get_role_name() == role and node.get_name() == name:
+            if node.get_role_name() == role and " ".join((node.get_name() or "").split()) == name:
                 actual = node.get_state_set()
                 if all(actual.contains(getattr(Atspi.StateType, s)) for s in states):
                     print(role, name, *states)
@@ -64,7 +64,7 @@ done
 key ctrl+1
 key shift+F10
 key Home
-focus "menu item" "Upload to studio"
+focus "menu item" "Upload to studio Atlas"
 key End
 focus "menu item" "Move to Trash"
 key Escape
