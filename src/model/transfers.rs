@@ -158,63 +158,44 @@ impl Model {
     }
 
     fn cancel_job(&mut self, index: usize) {
-        let Some(mut change) = self.jobs.edit(index) else {
+        let Some(mut job) = self.jobs.edit(index) else {
             return;
         };
-        let job = &mut *change;
         job.progress.cancel.store(true, Relaxed);
         if !matches!(job.status, Status::Running) {
-            if job.task.resume && job.same_route(&self.pool) {
-                let task = job.task.clone();
-                let pool = self.pool.clone();
-                self.runtime.spawn(async move {
-                    let _ = task.discard_partial(&pool).await;
-                });
-            }
-            job.task.resume = false;
+            job.discard_partial(&self.pool, &self.runtime);
             job.status = Status::Canceled;
-            drop(change);
+            drop(job);
             self.uploaded_edit(index);
         }
     }
+
     pub fn pause(&mut self, index: usize) {
-        let Some(mut change) = self.jobs.edit(index) else {
-            return;
-        };
-        let job = &mut *change;
-        match job.status {
-            Status::Waiting => job.status = Status::Paused,
-            Status::Running => job.progress.pause.store(true, Relaxed),
-            _ => return,
+        if self.jobs.edit(index).is_some_and(|mut job| job.pause()) {
+            self.save_jobs();
         }
-        drop(change);
-        self.save_jobs();
     }
+
     /// Stop everything going to or from a host where it is, to carry on from there later.
     pub(super) fn pause_host(&mut self, host: &str) {
+        self.pause_matching(|job| job.task.hosts().any(|h| h == host));
+    }
+
+    pub(super) fn pause_waiting(&mut self, host: &str) {
+        self.pause_matching(|job| {
+            matches!(job.status, Status::Waiting) && job.task.hosts().any(|h| h == host)
+        });
+    }
+
+    fn pause_matching(&mut self, matches: impl Fn(&Job) -> bool) {
         for i in self.jobs.group(Group::Active).iter().collect::<Vec<_>>() {
-            let mut job = self.jobs.edit(i).unwrap();
-            if !job.task.hosts().any(|h| h == host) {
-                continue;
-            }
-            match job.status {
-                Status::Waiting => job.status = Status::Paused,
-                Status::Running => job.progress.pause.store(true, Relaxed),
-                _ => (),
+            if matches(&self.jobs[i]) {
+                self.jobs.edit(i).unwrap().pause();
             }
         }
         self.save_jobs();
     }
 
-    pub(super) fn pause_waiting(&mut self, host: &str) {
-        for i in self.jobs.group(Group::Active).iter().collect::<Vec<_>>() {
-            let mut job = self.jobs.edit(i).unwrap();
-            if matches!(job.status, Status::Waiting) && job.task.hosts().any(|h| h == host) {
-                job.status = Status::Paused;
-            }
-        }
-        self.save_jobs();
-    }
     pub fn retry(&mut self, index: usize, restart: bool) {
         self.requeue(index, restart);
         self.start_next();
@@ -222,42 +203,29 @@ impl Model {
     }
 
     fn requeue(&mut self, index: usize, restart: bool) {
-        let Some(mut change) = self.jobs.edit(index) else {
+        let Some(mut job) = self.jobs.edit(index) else {
             return;
         };
-        let job = &mut *change;
         if job.pending() {
             return;
         }
         if restart {
-            if job.task.resume && job.same_route(&self.pool) {
-                let task = job.task.clone();
-                let pool = self.pool.clone();
-                self.runtime.spawn(async move {
-                    let _ = task.discard_partial(&pool).await;
-                });
-            }
+            job.discard_partial(&self.pool, &self.runtime);
             job.task.id = fastrand::u64(..);
             job.task.confirmed = None;
             job.task.publish_pending = false;
             job.task.interrupted_source = None;
-            job.task.resume = false;
         }
         if let Some(session) = job.edit.and_then(|id| self.edits.get_mut(&id)) {
             session.uploading = Some(job.task.id);
         }
-        job.reset();
-        let missing: Vec<_> = job
-            .task
-            .hosts()
-            .filter(|h| !self.pool.contains_key(*h) && !self.attempts.contains_key(*h))
-            .map(str::to_string)
-            .collect();
-        drop(change);
+        let missing: Vec<_> = job.prepare_retry(&self.pool, &self.attempts).collect();
+        drop(job);
         for host in missing {
             self.reopen(&host);
         }
     }
+
     pub fn resolve(&mut self, index: usize, policy: Policy, name: Option<String>) {
         self.answer(index, policy, name);
         self.start_next();

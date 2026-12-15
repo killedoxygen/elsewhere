@@ -165,7 +165,8 @@ impl Dav {
         let Some(mut rows) = self.props(path, false).await? else {
             return Ok(None);
         };
-        Ok(Some(stamp(rows.pop().context("Missing WebDAV metadata")?)))
+        let entry = rows.pop().context("Missing WebDAV metadata")?;
+        Ok(Some(Stamp::from_entry(&entry)))
     }
     pub async fn reader(&self, path: &str) -> Result<Reader> {
         let response = self.request("GET", path)?.send().await?;

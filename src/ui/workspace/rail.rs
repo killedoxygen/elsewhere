@@ -383,14 +383,7 @@ impl Desktop {
         .when(self.menu.is_none(), |button| {
             button.tooltip(hint(tooltip, p))
         })
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |d, e: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                d.open_menu(Menu::Tab(id), e.position);
-                cx.notify()
-            }),
-        )
+        .context_menu(Menu::Tab(id), cx)
         .on_mouse_down(
             MouseButton::Middle,
             cx.listener(move |d, _, _, cx| {

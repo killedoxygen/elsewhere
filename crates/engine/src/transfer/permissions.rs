@@ -57,15 +57,7 @@ impl Plan {
                             pending.push((child, depth + 1));
                         } else if seen.insert(child.clone()) {
                             if entry.kind == Kind::File {
-                                plan.entries.push((
-                                    child,
-                                    Stamp {
-                                        kind: Kind::File,
-                                        size: entry.size,
-                                        modified: entry.modified,
-                                        mode: entry.permissions,
-                                    },
-                                ));
+                                plan.entries.push((child, Stamp::from_entry(&entry)));
                             } else {
                                 plan.skipped += 1;
                             }

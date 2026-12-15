@@ -60,8 +60,7 @@ impl Desktop {
                             b.browse();
                         }
                     })
-                    .role(Role::Button)
-                    .aria_label(action),
+                    .button_label(action),
             );
         let keys = match &b.mode {
             Mode::Browse => self.app.preferences.shortcuts.keys(b.selected()),
@@ -164,8 +163,7 @@ impl Browser {
                     .tap(("shortcut-group", i), cx, move |d| {
                         d.browser().change_group(i)
                     })
-                    .role(Role::Button)
-                    .aria_label(group.title)
+                    .button_label(group.title)
                     .aria_selected(on),
             );
         }

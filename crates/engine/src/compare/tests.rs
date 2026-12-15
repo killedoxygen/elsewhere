@@ -2,6 +2,7 @@ use super::*;
 use crate::transfer::{Conflict, Engine};
 use anyhow::Result;
 use std::{fs, sync::Arc};
+use tempfile::TempDir;
 use tokio::sync::Semaphore;
 
 fn engine() -> Engine {
@@ -11,10 +12,35 @@ fn engine() -> Engine {
     }
 }
 
+const WITH_HIDDEN: Visibility = Visibility {
+    left: true,
+    right: true,
+};
+
+fn folders() -> Result<(TempDir, TempDir)> {
+    Ok((tempfile::tempdir()?, tempfile::tempdir()?))
+}
+
+async fn compare(a: &TempDir, b: &TempDir, visibility: Visibility) -> Result<Plan> {
+    scan(
+        Node::Local(a.path().into()),
+        Node::Local(b.path().into()),
+        Pool::new(),
+        visibility,
+    )
+    .await
+}
+
+async fn expect_conflict(task: &Transfer) -> Result<Conflict> {
+    task.run(engine(), Arc::default())
+        .await
+        .unwrap_err()
+        .downcast::<Conflict>()
+}
+
 #[tokio::test]
 async fn comparison_counts_each_top_level_folder_once() -> Result<()> {
-    let a = tempfile::tempdir()?;
-    let b = tempfile::tempdir()?;
+    let (a, b) = folders()?;
     for folder in [a.path(), b.path()] {
         fs::create_dir(folder.join("empty"))?;
         fs::create_dir(folder.join("same"))?;
@@ -26,13 +52,7 @@ async fn comparison_counts_each_top_level_folder_once() -> Result<()> {
     }
     fs::write(a.path().join("changed/one"), "other")?;
     fs::write(a.path().join("changed/two"), "other")?;
-    let plan = scan(
-        Node::Local(a.path().into()),
-        Node::Local(b.path().into()),
-        Pool::new(),
-        Visibility::default(),
-    )
-    .await?;
+    let plan = compare(&a, &b, Visibility::default()).await?;
     assert_eq!(plan.roots.len(), 3);
     assert_eq!(plan.matching_roots, 2);
     assert_eq!(plan.rows.len(), 2);
@@ -41,8 +61,7 @@ async fn comparison_counts_each_top_level_folder_once() -> Result<()> {
 
 #[tokio::test]
 async fn reviewed_rows_are_the_only_changes_in_either_direction() -> Result<()> {
-    let a = tempfile::tempdir()?;
-    let b = tempfile::tempdir()?;
+    let (a, b) = folders()?;
     let left = a.path();
     let right = b.path();
     fs::create_dir_all(left.join("new/deep"))?;
@@ -59,13 +78,7 @@ async fn reviewed_rows_are_the_only_changes_in_either_direction() -> Result<()> 
     for (name, data) in [("same", "abc"), ("changed", "xyz"), ("other", "keep")] {
         fs::write(right.join(name), data)?;
     }
-    let mut plan = scan(
-        Node::Local(left.into()),
-        Node::Local(right.into()),
-        Pool::new(),
-        Visibility::default(),
-    )
-    .await?;
+    let mut plan = compare(&a, &b, Visibility::default()).await?;
     assert_eq!(plan.matching_roots, 1);
     assert_eq!(plan.rows.len(), 5);
     // A file that differs travels the way it was ticked from. Tick it from each side in turn.
@@ -96,16 +109,7 @@ async fn reviewed_rows_are_the_only_changes_in_either_direction() -> Result<()> 
     for name in [".private", "new/unreviewed", "new/deep/b"] {
         assert!(!right.join(name).exists());
     }
-    let reverse = scan(
-        plan.left,
-        plan.right,
-        Pool::new(),
-        Visibility {
-            left: true,
-            right: true,
-        },
-    )
-    .await?;
+    let reverse = scan(plan.left, plan.right, Pool::new(), WITH_HIDDEN).await?;
     assert!(reverse.rows.iter().any(|r| r.relative == ".private"));
     for task in reverse.jobs(Scope::From(Side::Right)) {
         task.run(engine(), Arc::default()).await?;
@@ -116,19 +120,12 @@ async fn reviewed_rows_are_the_only_changes_in_either_direction() -> Result<()> 
 
 #[tokio::test]
 async fn both_versions_are_checked_after_review_even_for_same_size_edits() -> Result<()> {
-    let a = tempfile::tempdir()?;
-    let b = tempfile::tempdir()?;
+    let (a, b) = folders()?;
     let left = a.path().join("note");
     let right = b.path().join("note");
     fs::write(&left, "from")?;
     fs::write(&right, "into")?;
-    let mut plan = scan(
-        Node::Local(a.path().into()),
-        Node::Local(b.path().into()),
-        Pool::new(),
-        Visibility::default(),
-    )
-    .await?;
+    let mut plan = compare(&a, &b, Visibility::default()).await?;
     for change in &mut plan.rows {
         if change.difference == Difference::Modified {
             change.source = Some(Side::Left);
@@ -136,26 +133,12 @@ async fn both_versions_are_checked_after_review_even_for_same_size_edits() -> Re
     }
     let mut task = plan.jobs(Scope::From(Side::Left)).pop().unwrap();
     fs::write(&right, "edit")?;
-    assert!(
-        task.run(engine(), Arc::default())
-            .await
-            .unwrap_err()
-            .is::<Conflict>()
-    );
+    expect_conflict(&task).await?;
     assert_eq!(fs::read(&right)?, b"edit");
-    let conflict = task
-        .run(engine(), Arc::default())
-        .await
-        .unwrap_err()
-        .downcast::<Conflict>()?;
+    let conflict = expect_conflict(&task).await?;
     task.resolve(&conflict, Policy::Replace);
     fs::write(&right, "another edit")?;
-    assert!(
-        task.run(engine(), Arc::default())
-            .await
-            .unwrap_err()
-            .is::<Conflict>()
-    );
+    expect_conflict(&task).await?;
     assert_eq!(fs::read(&right)?, b"another edit");
     let task = plan.jobs(Scope::From(Side::Left)).pop().unwrap();
     fs::write(&right, "into")?;
@@ -169,21 +152,11 @@ async fn both_versions_are_checked_after_review_even_for_same_size_edits() -> Re
 #[cfg(unix)]
 #[tokio::test]
 async fn a_directory_changed_to_a_link_is_not_followed() -> Result<()> {
-    let a = tempfile::tempdir()?;
-    let b = tempfile::tempdir()?;
+    let (a, b) = folders()?;
     let other = tempfile::tempdir()?;
     fs::create_dir(a.path().join("dir"))?;
     fs::write(a.path().join("dir/file"), "copy")?;
-    let plan = scan(
-        Node::Local(a.path().into()),
-        Node::Local(b.path().into()),
-        Pool::new(),
-        Visibility {
-            left: true,
-            right: true,
-        },
-    )
-    .await?;
+    let plan = compare(&a, &b, WITH_HIDDEN).await?;
     std::os::unix::fs::symlink(other.path(), b.path().join("dir"))?;
     assert!(
         plan.jobs(Scope::From(Side::Left))[0]

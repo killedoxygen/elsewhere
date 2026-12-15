@@ -72,12 +72,12 @@ impl Desktop {
         }
     }
 
-    /// Open the menu of the folders beside one part of a path, reading them if need be.
-    pub(in crate::ui) fn open_beside(&mut self, side: PaneId, step: usize, at: Point<Pixels>) {
-        self.open_menu(Menu::Beside(side, step), at);
+    /// Open the menu of folders beside the current one, reading them if need be.
+    pub(in crate::ui) fn open_beside(&mut self, side: PaneId, at: Point<Pixels>) {
         let pane = self.app.pane(side);
         let steps = words::crumbs::trail(&pane.path, &pane.home);
-        if let Some(parent) = steps.get(step).and_then(|s| s.location.parent()) {
+        self.open_menu(Menu::Beside(side, steps.len().saturating_sub(1)), at);
+        if let Some(parent) = steps.last().and_then(|s| s.location.parent()) {
             self.app.read_beside(side, parent);
         }
     }
@@ -210,7 +210,7 @@ impl Desktop {
                         m.copy("Copy its key", "", fingerprint.clone());
                     }
                     if let Some(account) = session.account.clone() {
-                        m.run(Icon::Trash, "Forget the kept password", "soft", move |d| {
+                        m.run(Icon::Trash, "Forget the kept password", "", move |d| {
                             d.app.forget_password(account.clone())
                         });
                     }

@@ -81,14 +81,7 @@ impl Desktop {
                     }
                 }),
             )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|d, e: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    d.open_menu(Menu::Placement, e.position);
-                    cx.notify();
-                }),
-            )
+            .context_menu(Menu::Placement, cx)
             .id("place-open")
             .cursor_pointer()
             .on_click(cx.listener(|d, _, _, cx| {
@@ -96,8 +89,7 @@ impl Desktop {
                 d.place_pane();
                 cx.notify();
             }))
-            .role(Role::Button)
-            .aria_label("Open new pane")
+            .button_label("Open new pane")
             .aria_description(format!(
                 "Use the arrow keys to position the pane. {OPEN_KEY} opens it. Escape cancels."
             ));

@@ -39,8 +39,7 @@ impl Desktop {
                     .tap("reset-key", cx, move |d| {
                         d.save_shortcut(cmd.default_keys())
                     })
-                    .role(Role::Button)
-                    .aria_label("Restore default"),
+                    .button_label("Restore default"),
             );
         }
         let mut note = row().gap(px(8.)).text_size(px(13.)).text_color(p.ink_2);
@@ -66,8 +65,7 @@ impl Desktop {
                         d.save_shortcut(keys)
                     }
                 })
-                .role(Role::Button)
-                .aria_label("Save shortcut"),
+                .button_label("Save shortcut"),
         );
         prompt(cmd.title(), note, actions, self.layout.height < 590.)
     }
@@ -85,15 +83,13 @@ impl Desktop {
                                 *r = Drill::new(&r.missed);
                             }
                         })
-                        .role(Role::Button)
-                        .aria_label("Practice missed shortcuts"),
+                        .button_label("Practice missed shortcuts"),
                 );
             }
             actions = actions.child(
                 secondary("Practice again", p)
                     .tap("again", cx, |d| d.browser().practice())
-                    .role(Role::Button)
-                    .aria_label("Practice again"),
+                    .button_label("Practice again"),
             );
             return prompt(
                 "Round complete",
@@ -126,8 +122,7 @@ impl Desktop {
                             r.skip();
                         }
                     })
-                    .role(Role::Button)
-                    .aria_label("Skip this shortcut"),
+                    .button_label("Skip this shortcut"),
             )
             .child(
                 secondary("Hint", p)
@@ -140,8 +135,7 @@ impl Desktop {
                             r.reveal();
                         }
                     })
-                    .role(Role::Button)
-                    .aria_label("Show keys"),
+                    .button_label("Show keys"),
             );
         col()
             .w_full()

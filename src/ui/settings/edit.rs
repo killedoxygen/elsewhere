@@ -53,28 +53,30 @@ impl Draft {
     }
 }
 
+pub(super) struct Description {
+    pub name: &'static str,
+    pub hint: &'static str,
+    guide: &'static str,
+}
+
 impl Value {
-    pub fn name(self) -> &'static str {
+    pub fn description(self) -> Description {
         match self {
-            Self::Files => "Files at once",
-            Self::Bandwidth => "Bandwidth limit",
-            Self::Editor => "Text editor",
-        }
-    }
-
-    pub fn hint(self) -> &'static str {
-        match self {
-            Self::Files => self.name(),
-            Self::Bandwidth => "KiB/s",
-            Self::Editor => "System default",
-        }
-    }
-
-    pub fn guide(self) -> &'static str {
-        match self {
-            Self::Files => "Enter 0 to choose automatically",
-            Self::Bandwidth => "KiB/s across new transfers. Enter 0 for no limit",
-            Self::Editor => "Enter an app path or command, or leave blank for the system default",
+            Self::Files => Description {
+                name: "Files at once",
+                hint: "Files at once",
+                guide: "Enter 0 to choose automatically",
+            },
+            Self::Bandwidth => Description {
+                name: "Bandwidth limit",
+                hint: "KiB/s",
+                guide: "KiB/s across new transfers. Enter 0 for no limit",
+            },
+            Self::Editor => Description {
+                name: "Text editor",
+                hint: "System default",
+                guide: "Enter an app path or command, or leave blank for the system default",
+            },
         }
     }
 
@@ -100,18 +102,14 @@ impl Desktop {
         };
         if let Err(message) = draft.save(self) {
             draft.error = Some(message);
-            self.show_setting(draft.value.name());
+            self.show_setting(draft.value.description().name);
             self.settings.as_mut().unwrap().draft = Some(draft);
         }
     }
 
-    pub(super) fn setting_editor(
-        &self,
-        name: &'static str,
-        draft: &Draft,
-        cx: &Context<Self>,
-    ) -> Div {
+    pub(super) fn setting_editor(&self, draft: &Draft, cx: &Context<Self>) -> Div {
         let p = self.palette;
+        let description = draft.value.description();
         let tone = if draft.error.is_some() {
             p.danger
         } else {
@@ -121,7 +119,7 @@ impl Desktop {
             .gap(px(5.))
             .py(px(6.))
             .px(px(ROW_INSET))
-            .child(label(name))
+            .child(label(description.name))
             .child(
                 row()
                     .gap(px(5.))
@@ -129,7 +127,7 @@ impl Desktop {
                         kit::ring(kit::address(p).h(px(30.)).flex_1(), tone).child(self.editor(
                             Field::Preference,
                             &draft.text,
-                            draft.value.hint(),
+                            description.hint,
                         )),
                     )
                     .child(
@@ -139,15 +137,13 @@ impl Desktop {
                                     page.draft = None
                                 }
                             })
-                            .role(Role::Button)
-                            .aria_label("Cancel edit")
+                            .button_label("Cancel edit")
                             .tooltip(hint("Cancel", p)),
                     )
                     .child(
                         primary("Save", p)
                             .tap("save-edit", cx, Self::save_setting)
-                            .role(Role::Button)
-                            .aria_label("Save"),
+                            .button_label("Save"),
                     ),
             )
             .child(
@@ -162,7 +158,7 @@ impl Desktop {
                         draft
                             .error
                             .clone()
-                            .unwrap_or_else(|| draft.value.guide().to_owned()),
+                            .unwrap_or_else(|| description.guide.to_owned()),
                     ),
             )
     }

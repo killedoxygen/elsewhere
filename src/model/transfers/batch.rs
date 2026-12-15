@@ -23,24 +23,18 @@ impl Model {
         for i in self.jobs.group(group).iter().collect::<Vec<_>>() {
             let mut job = self.jobs.edit(i).unwrap();
             if action == Batch::Resume {
-                job.reset();
-                for host in job.task.hosts() {
-                    if !self.pool.contains_key(host) && !self.attempts.contains_key(host) {
-                        missing.insert(host.to_owned());
-                    }
-                }
+                missing.extend(job.prepare_retry(&self.pool, &self.attempts));
                 continue;
             }
             let cancel = action == Batch::Cancel
                 || (action == Batch::Close && (self.book.private || job.edit.is_some()));
-            match (cancel, &job.status) {
-                (true, Status::Running) => job.progress.cancel.store(true, Relaxed),
-                (false, Status::Running) => job.progress.pause.store(true, Relaxed),
-                (true, _) => {
-                    job.status = Status::Canceled;
-                    canceled.push(i);
-                }
-                _ => job.status = Status::Paused,
+            if !cancel {
+                job.pause();
+            } else if matches!(job.status, Status::Running) {
+                job.progress.cancel.store(true, Relaxed);
+            } else {
+                job.status = Status::Canceled;
+                canceled.push(i);
             }
         }
         for index in canceled {

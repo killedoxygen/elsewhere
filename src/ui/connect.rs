@@ -52,12 +52,7 @@ impl Desktop {
         // The name alone is ambiguous when the same project is on several
         // hosts. The selected pair also shows which local folder it will open.
         for row in &mut rows {
-            let pair = match row.source {
-                Source::Recent(i) => self.app.book.recent.get(i),
-                Source::Saved(i) => self.app.book.pairs.get(i),
-                _ => None,
-            };
-            if let Some(pair) = pair {
+            if let Some(pair) = row.source.pair(&self.app.book) {
                 let host = words::paths::host_label(&self.app.book, &pair.host);
                 let (_, remote) = words::paths::of_pair(&self.app, pair);
                 row.address = if remote.path.starts_with("~/") {
@@ -99,24 +94,22 @@ impl Desktop {
         }
     }
 
-    /// Go where the highlighted answer leads, or where the clicked one does.
-    pub(super) fn go(&mut self, tab: TabId, clicked: Option<usize>, new_window: bool) {
+    pub(super) fn go(&mut self, tab: TabId, new_window: bool) {
         let rows = self.candidates(tab);
-        let at = clicked.or_else(|| self.cursor(tab, &rows));
-        let typed = self
-            .app
-            .folders
-            .tab(tab)
-            .map(|tab| tab.ask.address.clone())
-            .unwrap_or_default();
-        let pair = at.and_then(|i| rows.get(i)).and_then(|r| match r.source {
-            Source::Recent(i) => Some((self.app.book.recent[i].clone(), false)),
-            Source::Saved(i) => Some((self.app.book.pairs[i].clone(), true)),
-            _ => None,
-        });
-        let Some(address) = picker::resolve(&rows, at, &typed) else {
+        let selected = self.cursor(tab, &rows).and_then(|i| rows.get(i));
+        self.open_answer(tab, selected, new_window);
+    }
+
+    /// Use the same row for the destination and its local folder, if any.
+    fn open_answer(&mut self, tab: TabId, selected: Option<&Candidate>, new_window: bool) {
+        let Some(tab_state) = self.app.folders.tab(tab) else {
             return;
         };
+        let Some(address) = picker::resolve(selected, &tab_state.ask.address) else {
+            return;
+        };
+        let source = selected.map(|row| row.source);
+        let pair = source.and_then(|s| s.pair(&self.app.book));
         if pair.is_none()
             && let Err(error) = Request::parse(&address)
         {
@@ -134,8 +127,8 @@ impl Desktop {
                 .map(|side| self.app.folders.front(side))
                 .find(|tab| tab.is_here())
                 .map(|tab| tab.folder.path.label());
-            let (local, remote) = match &pair {
-                Some((pair, _)) => (Some(pair.local.display().to_string()), pair.label()),
+            let (local, remote) = match pair {
+                Some(pair) => (Some(pair.local.display().to_string()), pair.label()),
                 None => (here, address),
             };
             let spawned = std::env::current_exe().and_then(|exe| {
@@ -152,12 +145,10 @@ impl Desktop {
             }
             return;
         }
+        let request = pair.map(|pair| pair.route(matches!(source, Some(Source::Saved(_)))));
         self.dismiss();
-        match pair {
-            Some((pair, link)) => {
-                let request = pair.route(link);
-                self.app.open_request(request, Some(tab));
-            }
+        match request {
+            Some(request) => self.app.open_request(request, Some(tab)),
             None => self.apply(Action::Connect(tab, address)),
         }
     }
@@ -265,11 +256,7 @@ impl Desktop {
 
     /// A pair also opens a folder here: say which, before it happens.
     fn pair_note(&self, selected: Option<&Candidate>) -> Option<Div> {
-        let pair = match selected?.source {
-            Source::Recent(i) => self.app.book.recent.get(i)?,
-            Source::Saved(i) => self.app.book.pairs.get(i)?,
-            _ => return None,
-        };
+        let pair = selected?.source.pair(&self.app.book)?;
         let (local, _) = words::paths::of_pair(&self.app, pair);
         Some(row().flex_none().h(px(30.)).px(px(10.)).child(detail(
             format!("Also opens {} in the other pane", local.path),

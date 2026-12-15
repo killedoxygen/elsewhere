@@ -17,20 +17,18 @@ use kit::field;
 use std::sync::Arc;
 
 /// "3 files", "a folder", "2 folders and 5 files".
-fn counted(kinds: &[Kind]) -> String {
-    let folders = kinds.iter().filter(|kind| **kind == Kind::Folder).count();
-    let files = kinds.len() - folders;
-    let some = |n: usize, one: &str, many: &str| match n {
-        1 => format!("1 {one}"),
-        n => format!("{n} {many}"),
-    };
+fn counted(kinds: impl ExactSizeIterator<Item = Kind>) -> String {
+    use kit::format::count;
+    let total = kinds.len();
+    let folders = kinds.filter(|&kind| kind == Kind::Folder).count();
+    let files = total - folders;
     match (folders, files) {
-        (0, n) => some(n, "file", "files"),
-        (n, 0) => some(n, "folder", "folders"),
+        (0, n) => count(n, "file", "files"),
+        (n, 0) => count(n, "folder", "folders"),
         (f, n) => format!(
             "{} and {}",
-            some(f, "folder", "folders"),
-            some(n, "file", "files")
+            count(f, "folder", "folders"),
+            count(n, "file", "files")
         ),
     }
 }
@@ -200,7 +198,7 @@ impl Desktop {
             }
             Dialog::Delete(items) => {
                 danger = true;
-                let what = counted(&items.kinds);
+                let what = counted(items.kinds.iter().copied());
                 let (from, qualify) = match items.root.host() {
                     Some(host) => (
                         format!(" from {}", words::paths::host_label(&app.book, host)),
@@ -321,20 +319,11 @@ impl Desktop {
                 return self.look_below(side, value.trim());
             }
             Dialog::Rename(items) => {
-                let (find, with) = (value, self.view.second.clone());
-                if items.renamed(&find, &with).is_empty() {
-                    return self.app.notice("None of the names contain that.");
-                }
-                if items
-                    .renamed(&find, &with)
-                    .iter()
-                    .any(|(_, new)| items.root.descend(new).is_err())
-                {
-                    return self
-                        .app
-                        .notice("One of the new names is not a name a file can have.");
-                }
-                self.app.edit_many(items, BatchEdit::Rename { find, with });
+                let plan = match items.plan_rename(&value, &self.view.second) {
+                    Ok(plan) => plan,
+                    Err(error) => return self.app.notice(error.to_string()),
+                };
+                self.app.edit_many(items, plan);
                 return self.dismiss();
             }
             Dialog::SiteAddress(_)

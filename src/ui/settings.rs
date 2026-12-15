@@ -95,7 +95,7 @@ impl Page {
     pub fn input(&mut self) -> (&String, &mut Focus, &'static str) {
         let hint = self.hint();
         match &self.draft {
-            Some(edit) => (&edit.text, &mut self.focus, edit.value.hint()),
+            Some(edit) => (&edit.text, &mut self.focus, edit.value.description().hint),
             None => (&self.list.query, &mut self.focus, hint),
         }
     }
@@ -253,7 +253,7 @@ impl Desktop {
             Command::Edit(value) => {
                 page.draft = Some(Draft::new(value, &self.app));
                 page.focus = Focus::TakeAndSelect;
-                self.show_setting(value.name());
+                self.show_setting(value.description().name);
             }
         }
     }

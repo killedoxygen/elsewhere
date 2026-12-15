@@ -87,8 +87,7 @@ impl Desktop {
                     .tap(("hidden-aliases", tab), cx, move |d: &mut Self| {
                         d.toggle_aliases(tab, false)
                     })
-                    .role(Role::Button)
-                    .aria_label(name)
+                    .button_label(name)
                     .tooltip(hint(
                         self.keys("Grouped aliases and local entries", "⇧ H"),
                         p,
@@ -116,8 +115,7 @@ impl Desktop {
             .tap((key, tab), cx, move |d: &mut Self| {
                 d.toggle_aliases(tab, true)
             })
-            .role(Role::Button)
-            .aria_label(label)
+            .button_label(label)
             .when(self.menu.is_none(), |button| {
                 button.tooltip(hint(self.keys(label, "I"), p))
             })

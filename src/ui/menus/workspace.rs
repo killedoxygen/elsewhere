@@ -1,32 +1,17 @@
 //! Keyboard entry points for the menus that normally open from a specific control.
 use super::*;
-use crate::model::{Answer, Group};
+use crate::model::Answer;
 
 impl Desktop {
     pub(super) fn settings_command(&self, m: &mut MenuList) {
-        let item = self
-            .settings_entry(m.item(Icon::Sliders, "Settings", ""))
-            .trail(caps(
-                self.app.preferences.shortcuts.label("Ctrl ,"),
-                self.palette,
-            ));
-        m.add(item, Desktop::open_settings);
+        let item = self.settings_entry(m.item(Icon::Sliders, "Settings", ""));
+        m.add(m.shortcut(item, "Ctrl ,"), Desktop::open_settings);
     }
 
     pub(in crate::ui) fn review_next(&mut self) {
-        let next = [Group::Review, Group::Failed]
-            .into_iter()
-            .find_map(|group| self.app.jobs.group(group).iter().next());
-        let saved = self.pending_edits().next();
-        if let Some(i) = next {
-            let id = self.app.jobs[i].task.id;
+        if let Some(menu) = self.pending_menu() {
             self.open_menu(
-                Menu::Review(id),
-                point(px(self.layout.width / 2. - 112.), px(metric::TOOLBAR)),
-            );
-        } else if let Some((id, _)) = saved {
-            self.open_menu(
-                Menu::SavedEdit(id),
+                menu,
                 point(px(self.layout.width / 2. - 112.), px(metric::TOOLBAR)),
             );
         } else {
@@ -39,7 +24,7 @@ impl Desktop {
             .app
             .edits
             .get(&id)
-            .filter(|e| e.pending.is_some() && e.uploading.is_none())
+            .filter(|e| e.pending_upload().is_some())
         else {
             m.say("No changes to upload.");
             return;
@@ -116,11 +101,7 @@ impl Desktop {
         }
         open(Icon::Clock, "History", Menu::Past(side));
         m.gap();
-        if self.pending_edits().next().is_some()
-            || [Group::Review, Group::Failed]
-                .iter()
-                .any(|&g| !self.app.jobs.group(g).is_empty())
-        {
+        if self.pending_menu().is_some() {
             m.run(
                 Icon::Warning,
                 "Review transfer",

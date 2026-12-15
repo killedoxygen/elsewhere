@@ -59,12 +59,10 @@ impl Desktop {
     pub(super) fn pending_edits(
         &self,
     ) -> impl Iterator<Item = (u64, engine::transfer::Fingerprint)> + '_ {
-        self.app.edits.iter().filter_map(|(&id, session)| {
-            session
-                .pending
-                .filter(|_| session.uploading.is_none())
-                .map(|hash| (id, hash))
-        })
+        self.app
+            .edits
+            .iter()
+            .filter_map(|(&id, session)| session.pending_upload().map(|hash| (id, hash)))
     }
 
     pub(super) fn transfer_badge(&self) -> usize {
@@ -95,6 +93,14 @@ impl Desktop {
         })
     }
 
+    pub(super) fn pending_menu(&self) -> Option<Menu> {
+        let pending = self.pending()?;
+        pending
+            .first
+            .map(Menu::Review)
+            .or_else(|| pending.saved.map(|(id, _)| Menu::SavedEdit(id)))
+    }
+
     fn review_notice(&self, pending: Pending, cx: &Context<Self>) -> impl IntoElement {
         let p = self.palette;
         let name = pending
@@ -118,16 +124,14 @@ impl Desktop {
                     _ => d.view.transfers = true,
                 }
             })
-            .role(Role::Button)
-            .aria_label("Review pending changes")
+            .button_label("Review pending changes")
             .aria_description(message.clone())
             .tooltip(hint(self.keys("Review next", "⇧ J"), p));
         let close = control(Icon::Close, p)
             .tap("hide-pending", cx, move |d: &mut Self| {
                 d.dismissed_review = Some(pending);
             })
-            .role(Role::Button)
-            .aria_label("Dismiss notification")
+            .button_label("Dismiss notification")
             .tooltip(hint("Dismiss and keep in Transfers", p));
         let icon = if pending.first.is_some() {
             Icon::Warning
@@ -192,16 +196,14 @@ impl Desktop {
             .child(
                 kit::secondary("Restart now", p)
                     .tap("restart-update", cx, Self::update_and_restart)
-                    .role(Role::Button)
-                    .aria_label("Update and restart"),
+                    .button_label("Update and restart"),
             )
             .child(
                 control(Icon::Close, p)
                     .tap("hide-update", cx, |d: &mut Self| {
                         d.update_notice_until = Some(Instant::now())
                     })
-                    .role(Role::Button)
-                    .aria_label("Dismiss update notification")
+                    .button_label("Dismiss update notification")
                     .tooltip(hint("Dismiss and keep in Settings", p)),
             );
         Some(self.timed_notice(body, OFFER - left, left, w, cx))

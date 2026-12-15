@@ -178,7 +178,7 @@ impl Ftp {
         match facts {
             Ok(line) => {
                 let file = ListParser::parse_mlst(&line).context("Could not parse FTP metadata")?;
-                return Ok(Some(stamp(metadata(&file, name)?)));
+                return Ok(Some(Stamp::from_entry(&metadata(&file, name)?)));
             }
             // 550 can mean either missing or inaccessible. Check the listing
             // before deciding that a new file can be created.
@@ -189,9 +189,9 @@ impl Ftp {
         Ok(self
             .list(if parent.is_empty() { "/" } else { parent })
             .await?
-            .into_iter()
+            .iter()
             .find(|f| f.name == name)
-            .map(stamp))
+            .map(Stamp::from_entry))
     }
     pub async fn reader(&self, path: &str) -> Result<Reader> {
         let mut c = self.client().await?;

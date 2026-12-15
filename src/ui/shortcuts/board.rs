@@ -170,8 +170,7 @@ pub(super) fn keyboard(
                 button
                     .hover(|s| s.bg(rgba(0xffffff16)).rounded(px(7.)))
                     .tap(("record-cap", i), cx, move |d| d.browser().tap_key(key))
-                    .role(Role::Button)
-                    .aria_label(display(key)),
+                    .button_label(display(key)),
             )
         } else {
             body.child(button)

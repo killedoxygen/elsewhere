@@ -20,12 +20,7 @@ impl Version {
     fn new(file: Node, entry: &Entry) -> Self {
         Self {
             file,
-            stamp: Stamp {
-                kind: entry.kind,
-                size: entry.size,
-                modified: entry.modified,
-                mode: entry.permissions,
-            },
+            stamp: Stamp::from_entry(entry),
         }
     }
 }

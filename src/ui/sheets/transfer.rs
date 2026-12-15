@@ -19,6 +19,7 @@ impl Desktop {
             .overflow_y_scroll();
         for (&id, edit) in &self.app.edits {
             let file = &edit.copy.original;
+            let ready = edit.pending_upload().is_some();
             let state = if let Some(task) = edit.uploading {
                 match self.app.jobs.find(task).map(|(_, job)| &job.status) {
                     Some(Status::Running) => "being sent back",
@@ -26,13 +27,13 @@ impl Desktop {
                     Some(Status::Waiting) => "waiting to be sent back",
                     _ => "needs review in Transfers",
                 }
-            } else if edit.pending.is_some() {
+            } else if ready {
                 "saved in your editor"
             } else {
                 "as you last saved it"
             };
             let icon = explorer::view::object_for(file.name(), explorer::Kind::File, true);
-            let about = if edit.pending.is_some() && edit.uploading.is_none() {
+            let about = if ready {
                 row()
                     .gap(px(4.))
                     .flex_none()

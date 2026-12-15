@@ -9,6 +9,26 @@ fn make(i: usize) -> Job {
 }
 
 #[test]
+fn pause_only_waits_for_a_worker_when_one_is_running() {
+    let mut job = make(0);
+    assert!(job.pause());
+    assert!(matches!(job.status, Status::Paused));
+    assert!(!job.pause());
+    assert!(!job.progress.pause.load(Relaxed));
+
+    job.status = Status::Running;
+    assert!(job.pause());
+    assert!(matches!(job.status, Status::Running));
+    assert!(job.progress.pause.load(Relaxed));
+
+    job.status = Status::Paused; // The worker has now stopped.
+    let hosts: Vec<_> = job.prepare_retry(&Pool::new(), &BTreeMap::new()).collect();
+    assert_eq!(hosts, ["studio"]);
+    assert!(matches!(job.status, Status::Waiting));
+    assert!(!job.progress.pause.load(Relaxed));
+}
+
+#[test]
 fn sending_a_tree_keeps_the_path_at_each_destination() -> Result<()> {
     use explorer::{Entry, folder::Mode};
 

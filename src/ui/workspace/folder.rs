@@ -257,7 +257,7 @@ impl Host for Desktop {
                     .find(|session| session.copy.original == node)
             }) {
                 mark.note = Some(
-                    if session.pending.is_some() && session.uploading.is_none() {
+                    if session.pending_upload().is_some() {
                         "Saved in your editor"
                     } else {
                         "open in your editor"

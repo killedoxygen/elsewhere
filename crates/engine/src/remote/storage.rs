@@ -21,6 +21,14 @@ pub struct Storage {
     pub protocol: Protocol,
 }
 
+/// A storage root or implicit prefix without its own metadata.
+const VIRTUAL_FOLDER: Stamp = Stamp {
+    kind: Kind::Folder,
+    size: 0,
+    modified: None,
+    mode: None,
+};
+
 enum Provider {
     Ftp(ftp::Ftp),
     Dav(dav::Dav),
@@ -62,15 +70,6 @@ pub(super) fn item(
         modified,
         ..Entry::new(name, kind)
     })
-}
-
-pub(super) fn stamp(e: Entry) -> Stamp {
-    Stamp {
-        kind: e.kind,
-        size: e.size,
-        modified: e.modified,
-        mode: None,
-    }
 }
 
 impl Storage {
@@ -134,12 +133,7 @@ impl Storage {
     pub async fn stat(&self, path: &str) -> Result<Option<Stamp>> {
         let path = canonical(path)?;
         if path == "/" {
-            return Ok(Some(Stamp {
-                kind: Kind::Folder,
-                size: 0,
-                modified: None,
-                mode: None,
-            }));
+            return Ok(Some(VIRTUAL_FOLDER));
         }
         match &self.provider {
             Provider::Ftp(f) => f.stat(&path).await,

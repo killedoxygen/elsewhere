@@ -15,28 +15,15 @@ pub(super) enum Section {
 }
 
 impl Section {
-    pub fn paper(self, p: Palette) -> Rgba {
-        let color = match self {
-            Self::Appearance => 0xff867b,
-            Self::Folders => 0xffc575,
-            Self::History => 0xb7a1ec,
-            Self::Transfers => 0x7ad4be,
-            Self::Editor => 0xe9b0c1,
-            Self::Connections => 0x93bff7,
-            Self::Updates => 0xff9175,
-        };
-        kit::mix(rgb(color), p.surface, 0.12)
-    }
-
-    pub fn heading(self) -> (&'static str, Icon) {
+    pub fn heading(self) -> (&'static str, Icon, u32) {
         match self {
-            Self::Appearance => ("Appearance", Icon::Sliders),
-            Self::Folders => ("Folders", Icon::Documents),
-            Self::History => ("History", Icon::Clock),
-            Self::Transfers => ("Transfers", Icon::Transfers),
-            Self::Editor => ("Editing", Icon::Rename),
-            Self::Connections => ("Connections", Icon::Host),
-            Self::Updates => ("Updates", Icon::Refresh),
+            Self::Appearance => ("Appearance", Icon::Sliders, 0xff867b),
+            Self::Folders => ("Folders", Icon::Documents, 0xffc575),
+            Self::History => ("History", Icon::Clock, 0xb7a1ec),
+            Self::Transfers => ("Transfers", Icon::Transfers, 0x7ad4be),
+            Self::Editor => ("Editing", Icon::Rename, 0xe9b0c1),
+            Self::Connections => ("Connections", Icon::Host, 0x93bff7),
+            Self::Updates => ("Updates", Icon::Refresh, 0xff9175),
         }
     }
 }
@@ -99,41 +86,30 @@ impl Item {
 }
 
 impl Desktop {
-    fn flip(&mut self, field: fn(&mut crate::model::Preferences) -> &mut bool) {
-        let prefs = &mut self.app.preferences;
-        let option = field(prefs);
-        *option = !*option;
-        prefs.save();
-    }
-
     pub(super) fn settings_items(&self, query: &str) -> Vec<Item> {
         use Control::*;
         use Section::*;
         let app = &self.app;
         let prefs = &app.preferences;
+        // The check mark and its click handler must refer to the same preference.
+        macro_rules! preference {
+            ($section:ident, $name:literal, $field:ident) => {
+                Item::new(
+                    $section,
+                    $name,
+                    Check(prefs.$field, |d| d.app.preferences.flip(|p| &mut p.$field)),
+                )
+            };
+        }
+        let edit =
+            |section, value: Value| Item::new(section, value.description().name, Edit(value));
         let mut rows = vec![
             Item::new(Appearance, "Theme", Themes),
-            Item::new(
-                Appearance,
-                "Reduce motion",
-                Check(prefs.reduce_motion, |d| d.flip(|p| &mut p.reduce_motion)),
-            ),
-            Item::new(
-                Folders,
-                "Folders first",
-                Check(prefs.folders_first, |d| d.flip(|p| &mut p.folders_first)),
-            ),
-            Item::new(
-                Folders,
-                "Show hidden files in new folders",
-                Check(prefs.show_hidden, |d| d.flip(|p| &mut p.show_hidden)),
-            ),
-            Item::new(
-                Folders,
-                "Move deleted local files to the Trash",
-                Check(prefs.trash, |d| d.flip(|p| &mut p.trash)),
-            )
-            .note("Remote files are deleted permanently"),
+            preference!(Appearance, "Reduce motion", reduce_motion),
+            preference!(Folders, "Folders first", folders_first),
+            preference!(Folders, "Show hidden files in new folders", show_hidden),
+            preference!(Folders, "Move deleted local files to the Trash", trash)
+                .note("Remote files are deleted permanently"),
             Item::new(
                 History,
                 history::REMEMBER,
@@ -165,23 +141,13 @@ impl Desktop {
             );
         }
         rows.extend([
-            Item::new(Transfers, Value::Files.name(), Edit(Value::Files)),
-            Item::new(Transfers, Value::Bandwidth.name(), Edit(Value::Bandwidth)),
-            Item::new(
-                Transfers,
-                "Check each file after it arrives",
-                Check(prefs.verify_copies, |d| d.flip(|p| &mut p.verify_copies)),
-            )
-            .note("Reads both copies again to verify their contents"),
-            Item::new(
-                Transfers,
-                "Keep modification dates",
-                Check(prefs.preserve_modified, |d| {
-                    d.flip(|p| &mut p.preserve_modified)
-                }),
-            )
-            .note("Applies to local and SFTP files"),
-            Item::new(Editor, Value::Editor.name(), Edit(Value::Editor)),
+            edit(Transfers, Value::Files),
+            edit(Transfers, Value::Bandwidth),
+            preference!(Transfers, "Check each file after it arrives", verify_copies)
+                .note("Reads both copies again to verify their contents"),
+            preference!(Transfers, "Keep modification dates", preserve_modified)
+                .note("Applies to local and SFTP files"),
+            edit(Editor, Value::Editor),
             Item::new(
                 Editor,
                 "Upload remote files on save",
@@ -203,12 +169,8 @@ impl Desktop {
                 Button("Manage", |d| d.ask(Dialog::Sites, "")),
             )
             .note("Save connections or import from FileZilla and Cyberduck"),
-            Item::new(
-                Connections,
-                "Always use the system’s OpenSSH",
-                Check(prefs.system_ssh, |d| d.flip(|p| &mut p.system_ssh)),
-            )
-            .note("Applies the next time you connect"),
+            preference!(Connections, "Always use the system’s OpenSSH", system_ssh)
+                .note("Applies the next time you connect"),
             Item::new(
                 Connections,
                 "Show Tailscale devices",

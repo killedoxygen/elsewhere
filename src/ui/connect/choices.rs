@@ -18,7 +18,14 @@ fn heading(source: Source) -> &'static str {
 }
 
 impl Desktop {
-    fn choice(&self, icon: Icon, name: String, address: String, selected: bool, live: bool) -> Div {
+    fn choice(
+        &self,
+        icon: Icon,
+        name: SharedString,
+        address: SharedString,
+        selected: bool,
+        live: bool,
+    ) -> Div {
         let p = self.palette;
         row()
             .h(px(if self.app.folders.empty() {
@@ -48,6 +55,17 @@ impl Desktop {
             .when(!address.is_empty(), |line| {
                 line.child(label(address).flex_1().text_color(p.ink_3))
             })
+    }
+
+    fn picker_option(
+        &self,
+        icon: Icon,
+        name: impl Into<SharedString>,
+        address: impl Into<SharedString>,
+    ) -> Div {
+        let p = self.palette;
+        self.choice(icon, name.into(), address.into(), false, true)
+            .hover(move |s| s.bg(p.hover))
     }
 
     fn expanded_choice(&self, icon: Icon, name: &str, address: &str, selected: bool) -> Div {
@@ -187,8 +205,8 @@ impl Desktop {
             } else {
                 self.choice(
                     icon,
-                    name.clone(),
-                    address.to_string(),
+                    name.clone().into(),
+                    address.to_owned().into(),
                     selected,
                     candidate.online,
                 )
@@ -210,25 +228,24 @@ impl Desktop {
             } else {
                 candidate.destination.clone()
             };
-            let expected = candidate.destination.clone();
-            list = if candidate.online {
-                list.child(
-                    answer
-                        .hover(move |s| s.bg(p.hover))
-                        .tap(("choice", i), cx, move |d: &mut Self| {
-                            if d.candidates(tab).get(i).is_some_and(|row| {
-                                row.destination == expected && row.source == source
-                            }) {
-                                d.go(tab, Some(i), false)
-                            }
-                        })
-                        .role(Role::Button)
-                        .aria_label(tooltip.clone())
-                        .tooltip(hint(tooltip, p)),
-                )
+            let answer = if candidate.online {
+                let expected = candidate.destination.clone();
+                answer
+                    .hover(move |s| s.bg(p.hover))
+                    .tap(("choice", i), cx, move |d: &mut Self| {
+                        // Results can move between rendering the list and the click.
+                        if let Some(row) = d.candidates(tab).get(i)
+                            && row.source == source
+                            && row.destination == expected
+                        {
+                            d.open_answer(tab, Some(row), false);
+                        }
+                    })
+                    .button_label(tooltip.clone())
             } else {
-                list.child(answer.id(("offline", i)).tooltip(hint(tooltip, p)))
+                answer.id(("offline", i))
             };
+            list = list.child(answer.tooltip(hint(tooltip, p)));
             index += 1;
         }
         if !typed && !ssh_header && self.app.catalog.hidden > 0 {
@@ -262,55 +279,35 @@ impl Desktop {
                 let Location::Local(path) = &place.location else {
                     continue;
                 };
-                let to = path.clone();
+                let address = words::paths::local(&path.display().to_string());
                 list = list.child(
-                    self.choice(
-                        place.icon,
-                        place.name.to_string(),
-                        words::paths::local(&path.display().to_string()),
-                        false,
-                        true,
-                    )
-                    .hover(move |s| s.bg(p.hover))
-                    .action(("local", i), cx, Action::OpenHere(side, to)),
+                    self.picker_option(place.icon, place.name.clone(), address)
+                        .action(("local", i), cx, Action::OpenHere(side, path.clone())),
                 );
             }
             list = list.child(group("More options", false));
+            let protocols = if width < 440. {
+                "Choose protocol"
+            } else {
+                "SFTP, FTP, FTPS, WebDAV or S3"
+            };
             list = list.child(
-                self.choice(
-                    Icon::Sliders,
-                    "Enter details".into(),
-                    if width < 440. {
-                        "Choose protocol"
-                    } else {
-                        "SFTP, FTP, FTPS, WebDAV or S3"
-                    }
-                    .into(),
-                    false,
-                    true,
-                )
-                .hover(move |s| s.bg(p.hover))
-                .tap("manual", cx, |d: &mut Self| {
-                    d.open_menu(Menu::Protocols, d.protocol_anchor())
-                }),
+                self.picker_option(Icon::Sliders, "Enter details", protocols)
+                    .tap("manual", cx, |d: &mut Self| {
+                        d.open_menu(Menu::Protocols, d.protocol_anchor())
+                    }),
             );
             if self.app.book.sites.is_empty() {
-                list = list.child(
-                    self.choice(
-                        Icon::Open,
-                        "Import sites".into(),
-                        if width < 400. {
-                            "FileZilla or Cyberduck"
-                        } else {
-                            "From FileZilla or Cyberduck"
-                        }
-                        .into(),
-                        false,
-                        true,
-                    )
-                    .hover(move |s| s.bg(p.hover))
-                    .tap("bring-sites", cx, |d: &mut Self| d.ask(Dialog::Sites, "")),
-                );
+                let formats = if width < 400. {
+                    "FileZilla or Cyberduck"
+                } else {
+                    "From FileZilla or Cyberduck"
+                };
+                list = list.child(self.picker_option(Icon::Open, "Import sites", formats).tap(
+                    "bring-sites",
+                    cx,
+                    |d: &mut Self| d.ask(Dialog::Sites, ""),
+                ));
             }
         }
         if !tailnet {
@@ -319,26 +316,22 @@ impl Desktop {
         #[cfg(windows)]
         {
             list = list.child(
-                self.choice(
+                self.picker_option(
                     Icon::Host,
-                    "WSL".into(),
-                    "Show the Linux distributions on this computer".into(),
-                    false,
-                    true,
+                    "WSL",
+                    "Show the Linux distributions on this computer",
                 )
-                .hover(move |s| s.bg(p.hover))
                 .action("wsl", cx, Action::Wsl(None)),
             );
-            for (i, distro) in self.app.distros.iter().cloned().enumerate() {
-                let name = distro.clone();
-                list = list.child(
-                    self.choice(Icon::Host, distro.clone(), String::new(), false, true)
-                        .hover(move |s| s.bg(p.hover))
-                        .tap(("distro", i), cx, move |d: &mut Self| {
-                            d.reset_address(tab, &format!("wsl://{name}/"));
-                            d.apply(Action::Wsl(Some(name.clone())));
-                        }),
-                );
+            for (i, name) in self.app.distros.iter().cloned().enumerate() {
+                list = list.child(self.picker_option(Icon::Host, name.clone(), "").tap(
+                    ("distro", i),
+                    cx,
+                    move |d: &mut Self| {
+                        d.reset_address(tab, &format!("wsl://{name}/"));
+                        d.apply(Action::Wsl(Some(name.clone())));
+                    },
+                ));
             }
         }
         list
@@ -346,22 +339,18 @@ impl Desktop {
 
     /// The tailnet is only read when asked. Until then one row offers to.
     fn tailnet(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
-        let p = self.palette;
-        let (name, words): (&str, String) = if !self.view.tailnet {
-            ("Tailscale", "Show devices".into())
+        let description = if !self.view.tailnet {
+            "Show devices"
         } else {
             match &self.app.devices {
-                Devices::Idle | Devices::Loading => ("Tailscale", "Looking for devices…".into()),
-                Devices::Failed(error) => ("Tailscale", error.clone()),
-                Devices::Ready(list) if list.is_empty() => {
-                    ("Tailscale", "No other devices on this tailnet".into())
-                }
+                Devices::Idle | Devices::Loading => "Looking for devices…",
+                Devices::Failed(error) => error.as_str(),
+                Devices::Ready(list) if list.is_empty() => "No other devices on this tailnet",
                 Devices::Ready(_) => return None,
             }
         };
         Some(
-            self.choice(Icon::Devices, name.into(), words, false, true)
-                .hover(move |s| s.bg(p.hover))
+            self.picker_option(Icon::Devices, "Tailscale", description.to_owned())
                 .action("devices", cx, Action::LoadDevices),
         )
     }

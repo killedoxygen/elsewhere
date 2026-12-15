@@ -61,12 +61,7 @@ impl Bucket {
         // instead of listing every sibling of each new staging key.
         use futures_util::TryStreamExt;
         let mut children = self.0.lister_with(&folder(path)).limit(1).await?;
-        Ok(children.try_next().await?.map(|_| Stamp {
-            kind: Kind::Folder,
-            size: 0,
-            modified: None,
-            mode: None,
-        }))
+        Ok(children.try_next().await?.map(|_| VIRTUAL_FOLDER))
     }
     pub async fn reader(&self, path: &str) -> Result<Reader> {
         let r = self

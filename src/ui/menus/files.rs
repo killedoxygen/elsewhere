@@ -2,6 +2,14 @@
 //! several chosen in it.
 use super::*;
 
+impl MenuList<'_, '_> {
+    fn hidden_files(&mut self, side: PaneId, shown: bool) {
+        self.toggle("Hidden files", "Ctrl H", shown, move |d| {
+            d.apply(Action::ToggleHidden(side))
+        });
+    }
+}
+
 impl Desktop {
     /// The rail shares folder commands with the background context menu.
     /// Path actions already have a home in the location's disclosure.
@@ -19,15 +27,7 @@ impl Desktop {
                 .glyph(Icon::Transfers, self.palette.accent)
                 .trail(word(jobs.to_string()).text_color(self.palette.accent));
         }
-        m.add(
-            transfers.trail(caps(
-                self.app.preferences.shortcuts.label("Ctrl J"),
-                self.palette,
-            )),
-            |d| {
-                d.view.transfers = true;
-            },
-        );
+        m.add(m.shortcut(transfers, "Ctrl J"), |d| d.view.transfers = true);
         if !self.view.shelf {
             self.settings_command(m);
         }
@@ -51,19 +51,21 @@ impl Desktop {
                 "",
                 Action::ShowInSystem(path.clone()),
             );
-            let kept = self.app.preferences.kept.contains(path);
-            let path = path.clone();
-            m.run(
-                Icon::Bookmark,
-                if kept {
-                    "Take off the shelf"
-                } else {
-                    "Keep on the shelf"
-                },
-                "",
-                move |d| d.keep(path.clone(), !kept),
-            );
+            self.bookmark_command(m, path);
         }
+    }
+
+    fn bookmark_command(&self, m: &mut MenuList, path: &std::path::Path) {
+        let kept = self.app.preferences.kept.iter().any(|p| p == path);
+        let title = if kept {
+            "Take off the shelf"
+        } else {
+            "Keep on the shelf"
+        };
+        let path = path.to_owned();
+        m.run(Icon::Bookmark, title, "", move |d| {
+            d.keep(path.clone(), !kept)
+        });
     }
 
     fn folder_commands(&self, m: &mut MenuList, side: PaneId) {
@@ -74,9 +76,7 @@ impl Desktop {
         if self.comparing() {
             m.action(Icon::Close, "Stop comparing", "Esc", Action::CloseCompare);
             m.gap();
-            m.toggle("Hidden files", "Ctrl H", pane.show_hidden, move |d| {
-                d.apply(Action::ToggleHidden(side))
-            });
+            m.hidden_files(side, pane.show_hidden);
             return;
         }
         let writable = app.stage(id) == Stage::Open;
@@ -134,9 +134,7 @@ impl Desktop {
         }
         m.gap();
         m.heading("Show");
-        m.toggle("Hidden files", "Ctrl H", pane.show_hidden, move |d| {
-            d.apply(Action::ToggleHidden(side))
-        });
+        m.hidden_files(side, pane.show_hidden);
         let first = pane.folders_first;
         m.toggle("Folders first", "", first, move |d| {
             d.apply(Action::FoldersFirst(side, !first))
@@ -145,18 +143,14 @@ impl Desktop {
             return;
         }
         m.toggle("Kind column", "", app.preferences.kind_column, |d| {
-            let prefs = &mut d.app.preferences;
-            prefs.kind_column = !prefs.kind_column;
-            prefs.save();
+            d.app.preferences.flip(|p| &mut p.kind_column);
         });
         m.toggle(
             "Permissions column",
             "",
             app.preferences.permissions_column,
             |d| {
-                let prefs = &mut d.app.preferences;
-                prefs.permissions_column = !prefs.permissions_column;
-                prefs.save();
+                d.app.preferences.flip(|p| &mut p.permissions_column);
             },
         );
     }
@@ -244,8 +238,9 @@ impl Desktop {
             }
         }
         m.gap();
+        let selection = self.chosen(side);
         if several {
-            if let Some(items) = self.chosen(side) {
+            if let Some(items) = selection.clone() {
                 let rename = m.item(Icon::Rename, format!("Rename {count}…"), "F2");
                 m.add(rename, move |d| d.ask(Dialog::Rename(items.clone()), ""));
             }
@@ -253,8 +248,6 @@ impl Desktop {
             m.run(Icon::Rename, "Rename…", "F2", move |d| {
                 d.rename(side, row)
             });
-        }
-        if !several {
             m.action(Icon::Copy, "Duplicate", "Ctrl D", Action::Duplicate(side));
         }
         m.action(Icon::Clipboard, "Copy", "Ctrl C", Action::Copy(side, false));
@@ -272,33 +265,31 @@ impl Desktop {
             if entry.kind == Kind::Folder
                 && let Node::Local(path) = &node
             {
-                let kept = app.preferences.kept.contains(path);
-                let path = path.clone();
-                m.run(
-                    Icon::Bookmark,
-                    if kept {
-                        "Take off the shelf"
-                    } else {
-                        "Keep on the shelf"
-                    },
-                    "",
-                    move |d| d.keep(path.clone(), !kept),
-                );
+                self.bookmark_command(m, path);
             }
         }
         m.gap();
-        if let Some(items) = self.chosen(side) {
+        if let Some(items) = selection {
             let info = m.item(Icon::Sliders, "Info and permissions", "Ctrl I");
             let shown = items.clone();
             m.add(info, move |d| d.open_info(shown.clone()));
             let to_trash = here && app.preferences.trash;
-            let (name, keys) = match (to_trash, several) {
-                (true, true) => (format!("Move {count} to Trash"), "soft Del"),
-                (true, false) => ("Move to Trash".to_owned(), "soft Del"),
-                (false, true) => (format!("Delete {count}…"), "Del"),
-                (false, false) => ("Delete…".to_owned(), "Del"),
+            let name = match (to_trash, several) {
+                (true, true) => format!("Move {count} to Trash"),
+                (true, false) => "Move to Trash".to_owned(),
+                (false, true) => format!("Delete {count}…"),
+                (false, false) => "Delete…".to_owned(),
             };
-            let remove = m.item(Icon::Trash, name, keys);
+            let remove = if to_trash {
+                m.item(Icon::Trash, name, "Del")
+            } else {
+                let p = self.palette;
+                let line = kit::line(p)
+                    .glyph(Icon::Trash, p.danger)
+                    .name(name)
+                    .ink(p.danger);
+                m.shortcut(line, "Del")
+            };
             m.add(remove, move |d| d.remove(items.clone()));
         }
     }

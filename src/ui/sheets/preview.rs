@@ -187,8 +187,7 @@ impl Desktop {
         head = head.child(
             control(Icon::Close, p)
                 .tap("close-preview", cx, Self::dismiss)
-                .role(Role::Button)
-                .aria_label("Close preview")
+                .button_label("Close preview")
                 .tooltip(hint("Close preview (Esc)", p)),
         );
         let height = (self.layout.height - 150.).clamp(60., 540.);
@@ -289,8 +288,7 @@ impl Desktop {
                     .child(
                         control(Icon::Close, p)
                             .tap("close-versions", cx, Self::dismiss)
-                            .role(Role::Button)
-                            .aria_label("Close comparison"),
+                            .button_label("Close comparison"),
                     ),
             )
             .when(compact, |c| c.child(tabs))

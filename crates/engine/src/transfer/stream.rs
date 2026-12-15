@@ -122,7 +122,7 @@ impl Node {
             && listed.size > 0
             && let Some((bytes, attrs)) = lane.read_checked(path, listed.size as usize).await?
         {
-            (bytes, super::Stamp::from_sftp(attrs))
+            (bytes, super::Stamp::from_sftp(&attrs))
         } else {
             let mut reader = self.reader(pool).await?;
             let mut bytes = vec![0; listed.size as usize];

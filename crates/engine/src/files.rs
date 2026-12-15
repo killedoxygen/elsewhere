@@ -1,8 +1,7 @@
 //! Read and change folders, on this computer and through a session.
-use crate::remote::Remote;
+use crate::{remote::Remote, transfer::Stamp};
 use anyhow::{Context, Result, bail};
-use explorer::{Details, Entry, Kind, Location, join};
-use russh_sftp::protocol::FileType;
+use explorer::{Entry, Kind, Location, join};
 use std::path::Path;
 
 /// What this computer says about one path, without following a link.
@@ -13,51 +12,25 @@ pub fn local_entry(path: &Path) -> Result<Entry> {
         .context("Unsupported local file name")?
         .to_owned();
     let attr = path.symlink_metadata()?;
-    let kind = if attr.is_dir() {
-        Kind::Folder
-    } else if attr.is_file() {
-        Kind::File
-    } else if attr.is_symlink() {
-        Kind::Link
-    } else {
-        Kind::Other
-    };
-    let hidden = name.starts_with('.');
+    let mut entry = Stamp::from_local(&attr).into_entry(name);
     #[cfg(windows)]
-    let hidden = hidden || {
+    {
         use std::os::windows::fs::MetadataExt;
-        attr.file_attributes() & 2 != 0
-    };
-    let target = (kind == Kind::Link)
-        .then(|| std::fs::read_link(path).ok())
-        .flatten()
-        .map(|to| to.to_string_lossy().into_owned());
-    Ok(Entry {
-        name,
-        kind,
-        size: attr.len(),
-        modified: attr.modified().ok(),
-        hidden,
-        target,
-        permissions: local_permissions(&attr),
-        details: Details {
-            #[cfg(unix)]
-            owner: Some(std::os::unix::fs::MetadataExt::uid(&attr)),
-            #[cfg(unix)]
-            group: Some(std::os::unix::fs::MetadataExt::gid(&attr)),
-            created: attr.created().ok(),
-            ..Default::default()
-        },
-    })
-}
-
-#[cfg(unix)]
-fn local_permissions(attr: &std::fs::Metadata) -> Option<u32> {
-    Some(std::os::unix::fs::PermissionsExt::mode(&attr.permissions()) & 0o777)
-}
-#[cfg(not(unix))]
-fn local_permissions(_: &std::fs::Metadata) -> Option<u32> {
-    None
+        entry.hidden |= attr.file_attributes() & 2 != 0;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        entry.details.owner = Some(attr.uid());
+        entry.details.group = Some(attr.gid());
+    }
+    entry.details.created = attr.created().ok();
+    if entry.kind == Kind::Link {
+        entry.target = std::fs::read_link(path)
+            .ok()
+            .map(|to| to.to_string_lossy().into_owned());
+    }
+    Ok(entry)
 }
 
 pub async fn read_remote(remote: &Remote, path: &str) -> Result<Vec<Entry>> {
@@ -87,26 +60,13 @@ pub async fn read_remote(remote: &Remote, path: &str) -> Result<Vec<Entry>> {
 
 fn remote_entry(name: String, attr: russh_sftp::protocol::FileAttributes) -> Result<Entry> {
     Location::Remote(String::new()).validate_child(&name)?;
-    let kind = match attr.file_type() {
-        FileType::Dir => Kind::Folder,
-        FileType::File => Kind::File,
-        FileType::Symlink => Kind::Link,
-        FileType::Other => Kind::Other,
-    };
-    Ok(Entry {
-        size: attr.len(),
-        modified: attr.modified().ok(),
-        details: Details {
-            owner: attr.uid,
-            group: attr.gid,
-            readable: (kind == Kind::Folder)
-                .then(|| folder_access(attr.permissions?))
-                .flatten(),
-            ..Default::default()
-        },
-        permissions: attr.permissions.map(|bits| bits & 0o777),
-        ..Entry::new(name, kind)
-    })
+    let mut entry = Stamp::from_sftp(&attr).into_entry(name);
+    entry.details.owner = attr.uid;
+    entry.details.group = attr.gid;
+    if entry.kind == Kind::Folder {
+        entry.details.readable = attr.permissions.and_then(folder_access);
+    }
+    Ok(entry)
 }
 
 /// Only give an answer when all three classes agree. SFTP v3 does

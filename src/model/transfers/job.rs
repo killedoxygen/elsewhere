@@ -92,6 +92,41 @@ impl Job {
     pub fn pending(&self) -> bool {
         matches!(self.status, Status::Running | Status::Waiting)
     }
+
+    /// A running job stays active until its worker acknowledges the pause.
+    pub(super) fn pause(&mut self) -> bool {
+        match self.status {
+            Status::Waiting => self.status = Status::Paused,
+            Status::Running => self.progress.pause.store(true, Relaxed),
+            _ => return false,
+        }
+        true
+    }
+
+    pub(super) fn discard_partial(&mut self, pool: &Pool, runtime: &Runtime) {
+        if self.task.resume && self.same_route(pool) {
+            let task = self.task.clone();
+            let pool = pool.clone();
+            runtime.spawn(async move {
+                let _ = task.discard_partial(&pool).await;
+            });
+        }
+        self.task.resume = false;
+    }
+
+    /// Reset this job and report the hosts that still need a connection.
+    pub(super) fn prepare_retry(
+        &mut self,
+        pool: &Pool,
+        attempts: &BTreeMap<String, Attempt>,
+    ) -> impl Iterator<Item = String> {
+        self.reset();
+        self.task
+            .hosts()
+            .filter(|h| !pool.contains_key(*h) && !attempts.contains_key(*h))
+            .map(str::to_owned)
+    }
+
     pub fn retained(&self) -> bool {
         self.pending()
             || matches!(self.status, Status::Paused | Status::Conflict(_))

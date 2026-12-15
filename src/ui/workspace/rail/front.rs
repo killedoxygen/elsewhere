@@ -164,16 +164,8 @@ impl Desktop {
             });
             tab = tab.child(
                 self.menu_button(handle, ("tab", id), Menu::Tab(id), cx)
-                    .role(Role::Button)
-                    .aria_label("Tab options")
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |d, e: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            d.open_menu(Menu::Past(side), e.position);
-                            cx.notify()
-                        }),
-                    )
+                    .button_label("Tab options")
+                    .context_menu(Menu::Past(side), cx)
                     .when(self.menu.is_none(), |button| {
                         button.tooltip(hint(what.to_owned(), p))
                     }),
@@ -201,8 +193,7 @@ impl Desktop {
         if !face.listing {
             return tab.child(
                 self.menu_button(name, ("connection-tab", id), Menu::Tab(id), cx)
-                    .role(Role::Button)
-                    .aria_label(face.name.clone())
+                    .button_label(face.name.clone())
                     .when(self.menu.is_none(), |button| {
                         button.tooltip(hint(face.name, p))
                     }),
@@ -213,8 +204,7 @@ impl Desktop {
             .map_or_else(|| path.clone(), |host| format!("{host}  {path}"));
         let title = name
             .tap(("address", id), cx, move |d: &mut Self| d.open_path(side))
-            .role(Role::Button)
-            .aria_label(format!("Edit path {tooltip}"))
+            .button_label(format!("Edit path {tooltip}"))
             .when(self.menu.is_none(), |button| {
                 button.tooltip(hint(tooltip, p))
             })
@@ -222,11 +212,7 @@ impl Desktop {
                 MouseButton::Right,
                 cx.listener(move |d, e: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    let pane = d.app.pane(side);
-                    let last = words::crumbs::trail(&pane.path, &pane.home)
-                        .len()
-                        .saturating_sub(1);
-                    d.open_beside(side, last, e.position);
+                    d.open_beside(side, e.position);
                     cx.notify()
                 }),
             );
@@ -235,8 +221,7 @@ impl Desktop {
             let menu = end_button(Icon::ChevronDown, tone);
             tab = tab.child(
                 self.menu_button(menu, ("ancestors", id), Menu::Ancestors(side), cx)
-                    .role(Role::Button)
-                    .aria_label("Show path and enclosing folders")
+                    .button_label("Show path and enclosing folders")
                     .when(self.menu.is_none(), |button| {
                         button.tooltip(hint("Show path and enclosing folders", p))
                     }),
@@ -284,8 +269,7 @@ impl Desktop {
                         }
                         d.view.path = None
                     })
-                    .role(Role::Button)
-                    .aria_label("Close field"),
+                    .button_label("Close field"),
             )
     }
 }

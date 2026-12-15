@@ -80,6 +80,12 @@ impl Preferences {
             .unwrap_or_default()
     }
 
+    pub fn flip(&mut self, field: fn(&mut Self) -> &mut bool) {
+        let option = field(self);
+        *option = !*option;
+        self.save();
+    }
+
     pub fn save(&self) {
         let Some(path) = Self::path() else { return };
         let Some(dir) = path.parent() else { return };

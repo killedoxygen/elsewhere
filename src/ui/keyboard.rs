@@ -173,7 +173,7 @@ impl Desktop {
                     self.apply(Action::CloseTab(front))
                 }
                 "up" | "down" => self.choose(front, key == "down"),
-                "enter" if !e.is_held => self.go(front, None, command),
+                "enter" if !e.is_held => self.go(front, command),
                 "f5" => self.apply(Action::ReloadHosts),
                 _ if cmd == Some(Cmd::Refresh) => self.apply(Action::ReloadHosts),
                 _ => return,
@@ -262,166 +262,124 @@ impl Desktop {
         let focus = pane.focus;
         let chosen = pane.selected.len();
         let one = (chosen == 1).then(|| pane.selected.iter().next()).flatten();
-        let action = match cmd {
-            Some(Cmd::Menus) => {
-                self.open_menu(
-                    Menu::Workspace(s),
-                    point(
-                        px(self.layout.left_of(s) + 32.),
-                        px(self.layout.top(s) + workspace::RAIL),
-                    ),
-                );
-                return true;
-            }
+        match cmd {
+            Some(Cmd::Menus) => self.open_menu(
+                Menu::Workspace(s),
+                point(
+                    px(self.layout.left_of(s) + 32.),
+                    px(self.layout.top(s) + workspace::RAIL),
+                ),
+            ),
             _ if key == "menu" || matches!(cmd, Some(Cmd::SelectionMenu | Cmd::FolderMenu)) => {
                 if e.is_held {
                     return true;
                 }
-                let menu = match focus.filter(|&i| cmd != Some(Cmd::FolderMenu) && i < pane.rows())
-                {
-                    Some(row) => Menu::File(s, row),
-                    None => Menu::Folder(s),
+                let (menu, offset) = match focus {
+                    Some(row) if cmd != Some(Cmd::FolderMenu) && row < pane.rows() => {
+                        (Menu::File(s, row), 32.)
+                    }
+                    _ => (Menu::Folder(s), self.layout.pane(s) - 24.),
                 };
-                let x = self.layout.left_of(s)
-                    + if matches!(menu, Menu::Folder(_)) {
-                        self.layout.pane(s) - 24.
-                    } else {
-                        32.
-                    };
+                let x = self.layout.left_of(s) + offset;
                 self.open_menu(
                     menu,
                     point(px(x), px(self.layout.top(s) + workspace::RAIL + 4.)),
                 );
-                return true;
             }
-            Some(Cmd::Paste) => Action::Paste(s),
-            _ if key == "insert" && cfg!(windows) && m.shift => Action::Paste(s),
+            Some(Cmd::Paste) => self.apply(Action::Paste(s)),
+            _ if key == "insert" && cfg!(windows) && m.shift => self.apply(Action::Paste(s)),
             Some(Cmd::CopyPath) => {
                 if let Some(row) = one {
                     cx.write_to_clipboard(ClipboardItem::new_string(pane.location(row).label()));
                 }
-                return true;
             }
-            Some(Cmd::Copy) => Action::Copy(s, false),
-            _ if key == "insert" && cfg!(windows) && m.control => Action::Copy(s, false),
-            Some(Cmd::Cut) => Action::Cut(s),
+            Some(Cmd::Copy) => self.apply(Action::Copy(s, false)),
+            _ if key == "insert" && cfg!(windows) && m.control => {
+                self.apply(Action::Copy(s, false))
+            }
+            Some(Cmd::Cut) => self.apply(Action::Cut(s)),
             Some(Cmd::SavePair) => {
                 if let Some(pair) = self.app.pair() {
                     self.ask(Dialog::Pin, pair.name)
                 }
-                return true;
             }
-            Some(Cmd::Duplicate) if chosen > 0 => Action::Duplicate(s),
+            Some(Cmd::Duplicate) if chosen > 0 => self.apply(Action::Duplicate(s)),
             Some(Cmd::Info) => {
                 if let Some(items) = self.chosen(s) {
                     self.open_info(items);
                 }
-                return true;
             }
-            Some(Cmd::Both) if chosen == 1 => {
-                self.view_both();
-                return true;
-            }
+            Some(Cmd::Both) if chosen == 1 => self.view_both(),
             Some(Cmd::Preview) if focus.is_some() && self.typing_in(id).is_none() => {
-                Action::Preview(s, focus.unwrap())
+                self.apply(Action::Preview(s, focus.unwrap()))
             }
             Some(Cmd::Edit) => {
-                let Some(row) = one.filter(|&row| pane.at(row).kind == Kind::File) else {
-                    return true;
-                };
-                match tab.row_node(row) {
-                    Some(node) => Action::EditFile(node),
-                    None => return true,
+                if let Some(row) = one.filter(|&row| pane.at(row).kind == Kind::File)
+                    && let Some(node) = tab.row_node(row)
+                {
+                    self.apply(Action::EditFile(node));
                 }
             }
-            Some(Cmd::Compare) => Action::Compare,
-            Some(Cmd::Twin) if chosen == 1 => {
-                self.find_twin(s);
-                return true;
-            }
-            Some(Cmd::GoTo) => {
-                self.open_path(s);
-                return true;
-            }
-            Some(Cmd::Find) => {
-                self.ask(Dialog::Find(s), "");
-                return true;
-            }
-            Some(Cmd::Filter) => {
-                self.filter(s);
-                return true;
-            }
-            Some(Cmd::Hidden) => Action::ToggleHidden(s),
-            _ if key == "f5" && !m.modified() => Action::Refresh(s),
+            Some(Cmd::Compare) => self.apply(Action::Compare),
+            Some(Cmd::Twin) if chosen == 1 => self.find_twin(s),
+            Some(Cmd::GoTo) => self.open_path(s),
+            Some(Cmd::Find) => self.ask(Dialog::Find(s), ""),
+            Some(Cmd::Filter) => self.filter(s),
+            Some(Cmd::Hidden) => self.apply(Action::ToggleHidden(s)),
+            _ if key == "f5" && !m.modified() => self.apply(Action::Refresh(s)),
             Some(Cmd::Refresh) => {
                 self.apply(Action::ReloadHosts);
-                Action::Refresh(s)
+                self.apply(Action::Refresh(s))
             }
-            Some(Cmd::NewFolder) => {
-                self.name_new(s, Named::Folder);
-                return true;
-            }
-            Some(Cmd::NewFile) => {
-                self.name_new(s, Named::File);
-                return true;
-            }
-            Some(Cmd::SelectAll) => Action::SelectAll(s),
-            Some(Cmd::List) => Action::Layout(s, Mode::List),
-            Some(Cmd::Icons) => Action::Layout(s, Mode::Icons),
-            Some(Cmd::Tree) => Action::Layout(s, Mode::Tree),
-            Some(Cmd::Columns) => Action::Layout(s, Mode::Columns),
-            _ if key == "[" && m.platform => Action::History(s, Nav::Back),
-            _ if key == "]" && m.platform => Action::History(s, Nav::Forward),
-            Some(Cmd::Back) => Action::History(s, Nav::Back),
-            Some(Cmd::Forward) => Action::History(s, Nav::Forward),
+            Some(Cmd::NewFolder) => self.name_new(s, Named::Folder),
+            Some(Cmd::NewFile) => self.name_new(s, Named::File),
+            Some(Cmd::SelectAll) => self.apply(Action::SelectAll(s)),
+            Some(Cmd::List) => self.apply(Action::Layout(s, Mode::List)),
+            Some(Cmd::Icons) => self.apply(Action::Layout(s, Mode::Icons)),
+            Some(Cmd::Tree) => self.apply(Action::Layout(s, Mode::Tree)),
+            Some(Cmd::Columns) => self.apply(Action::Layout(s, Mode::Columns)),
+            _ if key == "[" && m.platform => self.apply(Action::History(s, Nav::Back)),
+            _ if key == "]" && m.platform => self.apply(Action::History(s, Nav::Forward)),
+            Some(Cmd::Back) => self.apply(Action::History(s, Nav::Back)),
+            Some(Cmd::Forward) => self.apply(Action::History(s, Nav::Forward)),
             _ if cmd == Some(Cmd::Parent) || key == "up" && m.secondary(cx) => {
-                Action::History(s, Nav::Go)
+                self.apply(Action::History(s, Nav::Go))
             }
             _ if key == "down" && m.secondary(cx) && !e.is_held && focus.is_some() => {
-                Action::Open(s, focus.unwrap())
+                self.apply(Action::Open(s, focus.unwrap()))
             }
             Some(Cmd::Beside) => {
-                let steps = words::crumbs::trail(&pane.path, &pane.home).len();
                 let at = point(
                     px(self.layout.left_of(s) + 60.),
                     px(self.layout.top(s) + workspace::RAIL - 6.),
                 );
-                self.open_beside(s, steps.saturating_sub(1), at);
-                return true;
+                self.open_beside(s, at);
             }
-            _ if key == "backspace" && self.typing_in(id).is_none() => Action::History(s, Nav::Go),
-            _ if key == "escape" && self.view.filter == Some(s) => {
-                self.clear_filter(s);
-                return true;
+            _ if key == "backspace" && self.typing_in(id).is_none() => {
+                self.apply(Action::History(s, Nav::Go))
             }
-            _ if key == "escape" && !self.app.cut_files().is_empty() => {
-                self.app.cancel_cut();
-                return true;
-            }
-            _ if key == "escape" => Action::Deselect(s),
-            Some(Cmd::Send) => Action::Send(s),
+            _ if key == "escape" && self.view.filter == Some(s) => self.clear_filter(s),
+            _ if key == "escape" && !self.app.cut_files().is_empty() => self.app.cancel_cut(),
+            _ if key == "escape" => self.apply(Action::Deselect(s)),
+            Some(Cmd::Send) => self.apply(Action::Send(s)),
             Some(Cmd::Rename) if chosen > 1 => {
                 if let Some(items) = self.chosen(s) {
                     self.ask(Dialog::Rename(items), "");
                 }
-                return true;
             }
             Some(Cmd::Rename) => {
                 if let Some(row) = one {
                     self.rename(s, row);
                 }
-                return true;
             }
             Some(Cmd::Delete) if chosen > 0 && !e.is_held => {
                 if let Some(items) = self.chosen(s) {
                     self.remove(items);
                 }
-                return true;
             }
             // Everything else moves through the folder, in whichever layout it is in.
             _ => return explorer::view::key(self, id, e, w, cx),
-        };
-        self.apply(action);
+        }
         true
     }
 

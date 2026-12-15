@@ -20,8 +20,8 @@ pub mod window;
 
 pub use chrome::{Layer, address, field, floating_button, ring, surface};
 pub use controls::{
-    Tap, button, cap, caps, control, control_face, folder_mark, primary, return_key, secondary,
-    tick,
+    ButtonLabel, Tap, button, cap, caps, control, control_face, folder_mark, primary, return_key,
+    secondary, tick,
 };
 pub use halftone::halftone_corner;
 pub use icons::{Icon, glyph, image_frame, object};

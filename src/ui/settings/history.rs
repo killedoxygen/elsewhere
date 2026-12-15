@@ -91,8 +91,7 @@ impl Desktop {
                 kit::secondary(name, p)
                     .when(yes, |s| s.text_color(p.danger))
                     .tap(name, cx, move |d: &mut Self| d.answer_history(yes))
-                    .role(Role::Button)
-                    .aria_label(name)
+                    .button_label(name)
                     .when(clear.proceed == yes, |s| {
                         kit::ring(s, p.focus).aria_active_descendant()
                     }),

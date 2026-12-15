@@ -87,8 +87,7 @@ impl Desktop {
                         .tap(("clear-address", id), cx, move |d: &mut Self| {
                             d.reset_address(id, "")
                         })
-                        .role(Role::Button)
-                        .aria_label("Clear address")
+                        .button_label("Clear address")
                         .tooltip(hint("Clear address   Esc", p)),
                 )
             })
@@ -96,9 +95,8 @@ impl Desktop {
                 if ready || full {
                     s.child(
                         enter
-                            .tap(("go", id), cx, move |d: &mut Self| d.go(id, None, false))
-                            .role(Role::Button)
-                            .aria_label("Go there")
+                            .tap(("go", id), cx, move |d: &mut Self| d.go(id, false))
+                            .button_label("Go there")
                             .tooltip(hint("Go there", p)),
                     )
                 } else {
@@ -130,8 +128,7 @@ impl Desktop {
             .child(detail("Cancel", p.ink).font_weight(STRONG))
             .when(layout.width >= 360., |s| s.child(kit::cap("Esc", p)))
             .action(("cancel-open", id), cx, Action::CancelConnect(id))
-            .role(Role::Button)
-            .aria_label("Cancel connection")
+            .button_label("Cancel connection")
             .aria_keyshortcuts("Escape")
             .tooltip(hint("Cancel connection   Esc", p));
         field.child(
@@ -178,8 +175,7 @@ impl Desktop {
             .child(
                 kit::secondary("Try again", p)
                     .action(("retry", id), cx, Action::Connect(id, address))
-                    .role(Role::Button)
-                    .aria_label("Try again"),
+                    .button_label("Try again"),
             )
             .child(
                 button(toggle, p)
@@ -189,8 +185,7 @@ impl Desktop {
                             tab.ask.details = !expanded
                         }
                     })
-                    .role(Role::Button)
-                    .aria_label(toggle)
+                    .button_label(toggle)
                     .aria_expanded(expanded),
             );
         let mut feedback = feedback.child(summary).child(actions);

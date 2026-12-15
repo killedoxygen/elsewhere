@@ -75,8 +75,7 @@ impl Desktop {
             self.settings_entry(entry(Icon::Sliders, "Settings", self.settings.is_some(), p))
                 .into_row()
                 .tap("settings", cx, Desktop::open_settings)
-                .role(Role::Button)
-                .aria_label("Settings")
+                .button_label("Settings")
                 .aria_selected(self.settings.is_some()),
         )
     }

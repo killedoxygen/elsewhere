@@ -2,7 +2,26 @@ use super::*;
 use crate::files::{Edit, edit};
 use crate::remote::Remote;
 use explorer::Location;
+use std::path::PathBuf;
 use tokio::process::Command;
+
+pub(super) fn engine() -> Engine {
+    Engine {
+        pool: Pool::new(),
+        slots: Arc::new(Semaphore::new(PARALLEL_FILES)),
+    }
+}
+
+pub(super) fn local_copy(dir: &tempfile::TempDir) -> (Transfer, PathBuf, PathBuf) {
+    let from = dir.path().join("from");
+    let to = dir.path().join("to");
+    let task = Transfer::new(
+        Node::Local(from.clone()),
+        Node::Local(to.clone()),
+        Kind::File,
+    );
+    (task, from, to)
+}
 
 #[tokio::test]
 async fn cancellation_stops_before_writing() {
@@ -16,19 +35,10 @@ async fn cancellation_stops_before_writing() {
 #[tokio::test]
 async fn single_file_comparison_does_not_replace_after_either_file_changed() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let from = dir.path().join("from");
-    let to = dir.path().join("to");
+    let (mut task, from, to) = local_copy(&dir);
     std::fs::write(&from, "original")?;
     std::fs::write(&to, "existing")?;
-    let engine = Engine {
-        pool: Pool::default(),
-        slots: Arc::new(Semaphore::new(PARALLEL_FILES)),
-    };
-    let mut task = Transfer::new(
-        Node::Local(from.clone()),
-        Node::Local(to.clone()),
-        Kind::File,
-    );
+    let engine = engine();
     task.policy = Policy::Replace;
     let reviewed = task.from.file(&engine.pool).await?;
     task.guard = Some(Guard {

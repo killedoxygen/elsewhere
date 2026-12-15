@@ -26,6 +26,22 @@ use explorer::{
 };
 use kit::caps;
 
+/// A control with its own menu consumes the right click before its parent.
+pub(super) trait ContextMenu: InteractiveElement {
+    fn context_menu(self, menu: Menu, cx: &Context<Desktop>) -> Self {
+        self.on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |d, e: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                d.open_menu(menu, e.position);
+                cx.notify();
+            }),
+        )
+    }
+}
+
+impl<T: InteractiveElement> ContextMenu for T {}
+
 /// A menu being put together, one line at a time.
 pub(super) struct MenuList<'a, 'b> {
     pub list: Div,
@@ -88,21 +104,18 @@ impl<'a, 'b> MenuList<'a, 'b> {
         );
     }
 
-    /// One thing a menu can do, as a line: finish it with [`MenuList::add`]. Removing for
-    /// good is written in the ink of danger; `soft` among the keys says it can be undone.
-    pub fn item(&mut self, icon: Icon, name: impl Into<SharedString>, shortcut: &str) -> kit::Line {
-        let p = self.p;
-        let danger = icon == Icon::Trash && !shortcut.contains("soft");
-        let keys = shortcut.replace("soft", "");
-        let line = kit::line(p)
-            .glyph(icon, if danger { p.danger } else { p.ink_2 })
-            .name(name);
-        let line = if danger { line.ink(p.danger) } else { line };
-        if keys.trim().is_empty() {
+    fn shortcut(&self, line: kit::Line, keys: &str) -> kit::Line {
+        if keys.is_empty() {
             line
         } else {
-            line.trail(caps(self.bindings.label(keys.trim()), p))
+            line.trail(caps(self.bindings.label(keys), self.p))
         }
+    }
+
+    /// One thing a menu can do. Finish it with [`MenuList::add`].
+    pub fn item(&self, icon: Icon, name: impl Into<SharedString>, keys: &str) -> kit::Line {
+        let line = kit::line(self.p).glyph(icon, self.p.ink_2).name(name);
+        self.shortcut(line, keys)
     }
 
     /// An explicit transfer always names its destination.
@@ -217,12 +230,7 @@ impl<'a, 'b> MenuList<'a, 'b> {
     ) {
         let p = self.p;
         let line = kit::line(p).icon(tick(on, false, p)).name(name);
-        let line = if keys.is_empty() {
-            line
-        } else {
-            line.trail(caps(self.bindings.label(keys), p))
-        };
-        self.command(line, Some(on), move |d, _, _| f(d));
+        self.command(self.shortcut(line, keys), Some(on), move |d, _, _| f(d));
     }
 }
 

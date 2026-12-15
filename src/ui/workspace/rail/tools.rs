@@ -67,8 +67,7 @@ impl Tools {
                 control(Icon::Close, p)
                     .mb(px(LIFT))
                     .action(("dismiss-tab", id), cx, Action::CloseTab(id))
-                    .role(Role::Button)
-                    .aria_label("Close tab")
+                    .button_label("Close tab")
                     .when(d.menu.is_none(), |button| {
                         button.tooltip(hint(d.keys("Close tab", "W"), p))
                     }),
@@ -83,8 +82,7 @@ impl Tools {
                     cx,
                 )
                 .mb(px(LIFT))
-                .role(Role::Button)
-                .aria_label(format!("View, {}", mode.label()))
+                .button_label(format!("View, {}", mode.label()))
                 .when(d.menu.is_none(), |button| {
                     button.tooltip(hint(format!("Change view ({})", mode.label()), p))
                 }),
@@ -114,8 +112,7 @@ impl Tools {
         bar = bar.child(
             d.menu_button(more, ("more", side.0), Menu::More(side), cx)
                 .mb(px(LIFT))
-                .role(Role::Button)
-                .aria_label(name.clone())
+                .button_label(name.clone())
                 .when(d.menu.is_none(), |button| button.tooltip(hint(name, p))),
         );
         if self.buttons {
@@ -157,8 +154,7 @@ impl Desktop {
             control(Icon::Up, p)
                 .mb(px(LIFT))
                 .action(("up", side.0), cx, Action::History(side, Nav::Go))
-                .role(Role::Button)
-                .aria_label("Up one folder")
+                .button_label("Up one folder")
                 .when(self.menu.is_none(), |button| {
                     button.tooltip(hint(format!("Up to {name} (Alt ↑)"), p))
                 })
@@ -185,16 +181,8 @@ impl Desktop {
         let add = control(Icon::Plus, p)
             .mb(px(LIFT))
             .action(("another", side.0), cx, Action::NewTab(side))
-            .role(Role::Button)
-            .aria_label("New tab")
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |d, e: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    d.open_menu(Menu::Panes(side), e.position);
-                    cx.notify()
-                }),
-            )
+            .button_label("New tab")
+            .context_menu(Menu::Panes(side), cx)
             .when(self.placement.is_some(), |button| button.invisible())
             .when_some(self.handoff.as_ref(), |button, handoff| {
                 button.opacity(handoff.controls())
@@ -228,8 +216,7 @@ impl Desktop {
         .mr(px(ACTIVITY_GAP))
         .mb(px(LIFT))
         .tap("queue", cx, |d: &mut Self| d.view.transfers = true)
-        .role(Role::Button)
-        .aria_label(format!("Transfers, {label} pending"))
+        .button_label(format!("Transfers, {label} pending"))
         .when(self.menu.is_none() && !self.view.transfers, |button| {
             button.tooltip(hint(self.keys("Transfers", "J"), p))
         })

@@ -50,35 +50,31 @@ impl Desktop {
             .filter(|&row| wanted.contains(pane.relative(row).as_ref()))
             .map(|row| pane.at(row))
             .collect();
-        let Some(first) = entries.first() else { return };
-        let bytes: u64 = entries
-            .iter()
-            .filter(|entry| entry.kind == Kind::File)
-            .map(|entry| entry.size)
-            .sum();
-        let (name, facts) = match entries.as_slice() {
-            [one] if one.kind == Kind::File => (
-                one.name.clone(),
-                format!("{}, {}", one.kind_label(), format::bytes(one.size)),
-            ),
-            [one] => (one.name.clone(), one.kind_label()),
-            many => {
-                let kinds: Vec<Kind> = many.iter().map(|entry| entry.kind).collect();
-                (
-                    counted(&kinds),
-                    if bytes > 0 {
-                        format::bytes(bytes)
-                    } else {
-                        String::new()
-                    },
-                )
-            }
+        let Some(&first) = entries.first() else {
+            return;
         };
-        let modes: Vec<u32> = entries.iter().filter_map(|e| e.permissions).collect();
-        let agreed = modes
-            .first()
-            .copied()
-            .filter(|first| modes.len() == entries.len() && modes.iter().all(|m| m == first));
+        let single = (entries.len() == 1).then_some(first);
+        let (name, facts) = if let Some(entry) = single {
+            let mut facts = entry.kind_label();
+            if entry.kind == Kind::File {
+                facts.push_str(&format!(", {}", format::bytes(entry.size)));
+            }
+            (entry.name.clone(), facts)
+        } else {
+            let bytes: u64 = entries
+                .iter()
+                .filter(|e| e.kind == Kind::File)
+                .map(|e| e.size)
+                .sum();
+            let facts = if bytes > 0 {
+                format::bytes(bytes)
+            } else {
+                String::new()
+            };
+            (counted(entries.iter().map(|e| e.kind)), facts)
+        };
+        let mode = entries.iter().find_map(|e| e.permissions);
+        let agreed = mode.filter(|_| entries.iter().all(|e| e.permissions == mode));
         let storage = items.root.storage(&app.pool).is_some();
         let here = items.root.host().is_none();
         let info = Info {
@@ -86,23 +82,15 @@ impl Desktop {
             facts,
             icon: explorer::view::object_for(&first.name, first.kind, here),
             place: words::paths::sentence(app, &items.listed_in()),
-            modified: if entries.len() == 1 {
-                format::date(first.modified)
-            } else {
-                String::new()
-            },
-            leads: first.target.clone().filter(|_| entries.len() == 1),
-            details: if entries.len() == 1 {
-                first.details
-            } else {
-                Default::default()
-            },
+            modified: single.map(|e| format::date(e.modified)).unwrap_or_default(),
+            leads: single.and_then(|e| e.target.clone()),
+            details: single.map(|e| e.details).unwrap_or_default(),
             folders: entries.iter().any(|e| e.kind == Kind::Folder),
             review: None,
             original: agreed,
             cursor: None,
-            bits: agreed.or(modes.first().copied()).unwrap_or(0o644),
-            changeable: !modes.is_empty()
+            bits: mode.unwrap_or(0o644),
+            changeable: mode.is_some()
                 && !storage
                 && (cfg!(unix) || !here)
                 && entries

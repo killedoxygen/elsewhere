@@ -25,11 +25,12 @@ use engine::Side;
 use gpui::{prelude::*, *};
 use kit::motion::{Reveal, entrance, popover};
 use kit::{
-    Icon, Input, Palette, STRONG, Tap, base, button, caption, col, control, detail, glyph, hint,
-    label, metric, primary, row, surface, tick,
+    ButtonLabel, Icon, Input, Palette, STRONG, Tap, base, button, caption, col, control, detail,
+    glyph, hint, label, metric, primary, row, surface, tick,
     window::{Chrome, Framed, system_dark},
     word,
 };
+use menus::ContextMenu;
 use path_picker::PathPicker;
 use state::{Dialog, Field, Focus, Menu, Named, Naming, View};
 use std::{collections::HashMap, time::Duration};

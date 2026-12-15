@@ -1,24 +1,21 @@
+use super::tests::{engine, local_copy};
 use super::*;
-use std::fs;
+use std::{fs, path::PathBuf};
 
-fn engine() -> Engine {
-    Engine {
-        pool: Pool::new(),
-        slots: Arc::new(Semaphore::new(PARALLEL_FILES)),
-    }
+fn partial_path(task: &Transfer) -> Result<PathBuf> {
+    let Node::Local(path) = task.partial()? else {
+        unreachable!("expected a local transfer")
+    };
+    Ok(path)
 }
 
 #[tokio::test]
 async fn paused_copy_checks_its_prefix_and_publishes_only_when_complete() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let src = dir.path().join("source");
-    let dst = dir.path().join("dest");
+    let (mut task, src, dst) = local_copy(&dir);
     let bytes = vec![47; 300_001];
     fs::write(&src, &bytes)?;
-    let mut task = Transfer::new(Node::Local(src), Node::Local(dst.clone()), Kind::File);
-    let Node::Local(part) = task.partial()? else {
-        unreachable!()
-    };
+    let part = partial_path(&task)?;
     let paused = Arc::new(Progress::default());
     paused.pause.store(true, Relaxed);
     assert!(task.run(engine(), paused).await.is_err());
@@ -124,9 +121,7 @@ async fn restart_boundaries_preserve_the_old_copy_and_reject_wrong_prefixes() ->
         );
         task.policy = Policy::Replace;
         task.resume = true;
-        let Node::Local(part) = task.partial()? else {
-            unreachable!()
-        };
+        let part = partial_path(&task)?;
         let mut wrong = bytes[..cut.max(1)].to_vec();
         wrong[cut / 2] ^= 0x80;
         fs::write(&part, &wrong)?;
@@ -146,23 +141,15 @@ async fn restart_boundaries_preserve_the_old_copy_and_reject_wrong_prefixes() ->
 #[tokio::test]
 async fn resume_rewrites_unacknowledged_tail_and_rejects_changed_source() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let src = dir.path().join("source");
-    let dst = dir.path().join("dest");
+    let (mut task, src, dst) = local_copy(&dir);
     let worker = engine();
     fs::write(&src, b"abcdefghij")?;
     fs::write(&dst, b"old version")?;
-    let mut task = Transfer::new(
-        Node::Local(src.clone()),
-        Node::Local(dst.clone()),
-        Kind::File,
-    );
     task.policy = Policy::Replace;
     task.interrupted_source = Some(task.from.file(&worker.pool).await?);
     task.resume = true;
     task.confirmed = Some(4);
-    let Node::Local(part) = task.partial()? else {
-        unreachable!()
-    };
+    let part = partial_path(&task)?;
     fs::write(&part, b"abcdXXgh")?;
     fs::write(&src, b"abcdefghij changed")?;
     let error = task.run(worker.clone(), Arc::default()).await.unwrap_err();
@@ -184,12 +171,10 @@ async fn resume_rewrites_unacknowledged_tail_and_rejects_changed_source() -> Res
 #[tokio::test]
 async fn lost_rename_reply_requires_matching_contents_before_reporting_success() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let src = dir.path().join("source");
-    let dst = dir.path().join("out");
+    let (mut task, src, dst) = local_copy(&dir);
     let engine = engine();
     fs::write(&src, b"saved")?;
     fs::write(&dst, b"other")?;
-    let mut task = Transfer::new(Node::Local(src), Node::Local(dst.clone()), Kind::File);
     task.policy = Policy::Replace;
     task.publish_pending = true;
     task.resume = true;
@@ -224,17 +209,13 @@ async fn lost_rename_reply_requires_matching_contents_before_reporting_success()
 #[tokio::test]
 async fn a_retained_stage_does_not_authorize_republishing_after_a_lost_reply() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let src = dir.path().join("input");
-    let dst = dir.path().join("output");
+    let (mut task, src, dst) = local_copy(&dir);
     fs::write(&src, b"sent")?;
     fs::write(&dst, b"edit")?;
-    let mut task = Transfer::new(Node::Local(src), Node::Local(dst.clone()), Kind::File);
     task.policy = Policy::Replace;
     task.publish_pending = true;
     task.resume = true;
-    let Node::Local(part) = task.partial()? else {
-        unreachable!()
-    };
+    let part = partial_path(&task)?;
     fs::write(&part, b"sent")?;
     let error = task.run(engine(), Arc::default()).await.unwrap_err();
     assert!(error.is::<Conflict>());

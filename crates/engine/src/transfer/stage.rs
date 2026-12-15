@@ -127,7 +127,7 @@ impl super::Transfer {
             progress
                 .bytes
                 .fetch_add(size, std::sync::atomic::Ordering::Relaxed);
-            return Ok((size, Some(super::Stamp::from_sftp(saved))));
+            return Ok((size, Some(super::Stamp::from_sftp(&saved))));
         }
         let mut reader = self.from.open_copy(pool, progress, size, lane).await?;
         if self.resume {

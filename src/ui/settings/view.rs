@@ -122,14 +122,15 @@ impl Desktop {
                 .when(index + 1 == items.len(), |s| s.pb(px(12.)))
                 .when(first && index > 0, |s| s.mt(px(20.)));
             if first {
-                let (title, icon) = item.section.heading();
+                let (title, icon, color) = item.section.heading();
+                let paper = kit::mix(rgb(color), p.surface, 0.12);
                 section = section.child(
                     row()
                         .px(px(ROW_INSET))
                         .gap(px(9.))
                         .h(px(30.))
                         .flex_none()
-                        .child(kit::folder_mark(icon, item.section.paper(p), rgb(0x221f20)))
+                        .child(kit::folder_mark(icon, paper, rgb(0x221f20)))
                         .child(word(title).font_weight(STRONG).text_size(px(14.5)))
                         .id(title)
                         .role(Role::Heading)
@@ -143,7 +144,7 @@ impl Desktop {
             } else if let Control::Edit(value) = item.control
                 && let Some(draft) = page.draft.as_ref().filter(|draft| draft.value == value)
             {
-                self.setting_editor(item.name, draft, cx)
+                self.setting_editor(draft, cx)
             } else if matches!(item.control, Control::Themes) {
                 self.themes(page, cx)
             } else {
@@ -184,8 +185,7 @@ impl Desktop {
                 control(Icon::Sidebar, p)
                     .mr(px(4.))
                     .tap("show-shelf", cx, Self::toggle_shelf)
-                    .role(Role::Button)
-                    .aria_label("Show sidebar")
+                    .button_label("Show sidebar")
                     .tooltip(hint(self.keys("Show sidebar", "B"), p)),
             );
         } else if self.view.shelf {
@@ -206,8 +206,7 @@ impl Desktop {
                         .child(glyph(Icon::Back, p.ink_2).size(px(19.)))
                         .child(detail(back, p.ink_2))
                         .tap(back, cx, Self::settings_back)
-                        .role(Role::Button)
-                        .aria_label(back)
+                        .button_label(back)
                         .tooltip(hint(format!("{back}   Esc"), p)),
                 );
         }
@@ -227,8 +226,7 @@ impl Desktop {
                         })
                         .child(kit::cap("?", p))
                         .tap("keyboard-shortcuts", cx, Self::open_shortcuts)
-                        .role(Role::Button)
-                        .aria_label("Keyboard shortcuts"),
+                        .button_label("Keyboard shortcuts"),
                 )
             })
             .child(
@@ -271,8 +269,7 @@ impl Desktop {
                     control(Icon::Close, p)
                         .size(px(24.))
                         .tap("clear-search", cx, Self::clear_settings_search)
-                        .role(Role::Button)
-                        .aria_label("Clear search"),
+                        .button_label("Clear search"),
                 )
             })
             .tap("settings-search", cx, |d: &mut Self| {
@@ -283,7 +280,6 @@ impl Desktop {
                 }
             })
             .cursor_text()
-            .role(Role::Button)
-            .aria_label(page.hint())
+            .button_label(page.hint())
     }
 }

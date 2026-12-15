@@ -10,11 +10,8 @@ use std::sync::Arc;
 
 /// One change made to every selected item.
 pub enum BatchEdit {
-    /// Replace part of each name.
-    Rename {
-        find: String,
-        with: String,
-    },
+    /// The exact old and new paths confirmed in the rename sheet.
+    Rename(Vec<(String, String)>),
     Permissions(u32),
 }
 
@@ -76,24 +73,23 @@ impl Selection {
             .collect()
     }
 
-    async fn apply(&self, op: BatchEdit, pool: &Pool) -> Result<()> {
-        let remote = self
-            .root
-            .host()
-            .and_then(|host| pool.get(host))
-            .map(Arc::as_ref);
-        let renames = match &op {
-            BatchEdit::Rename { find, with } => {
-                ensure!(!find.is_empty(), "Say which part of the names to replace.");
-                let renames = self.renamed(find, with);
-                ensure!(!renames.is_empty(), "None of the names contain “{find}”.");
-                renames
-            }
-            BatchEdit::Permissions(_) => Vec::new(),
-        };
-        // Preflight every intended change before making the first edit.
-        for (old, new) in &renames {
-            let dest = self.container(new)?.child(split(new).1)?;
+    pub fn plan_rename(&self, find: &str, with: &str) -> Result<BatchEdit> {
+        let changes = self.renamed(find, with);
+        ensure!(!changes.is_empty(), "None of the names contain that.");
+        ensure!(
+            changes
+                .iter()
+                .all(|(_, new)| self.root.descend(new).is_ok()),
+            "One of the new names is not a name a file can have."
+        );
+        Ok(BatchEdit::Rename(changes))
+    }
+
+    /// Check the live filesystem for every change before making the first edit.
+    async fn check_renames(&self, changes: &[(String, String)], pool: &Pool) -> Result<()> {
+        let mut destinations = std::collections::HashSet::new();
+        for (old, new) in changes {
+            let dest = self.root.descend(new)?;
             ensure!(
                 dest.stamp(pool).await?.is_none(),
                 "{} already exists",
@@ -103,26 +99,27 @@ impl Selection {
                 self.root.descend(old)?.stamp(pool).await?.is_some(),
                 "{old} no longer exists"
             );
+            destinations.insert(new);
         }
         ensure!(
-            renames
-                .iter()
-                .map(|(_, new)| new)
-                .collect::<std::collections::HashSet<_>>()
-                .len()
-                == renames.len(),
+            destinations.len() == changes.len(),
             "Two of the new names would be the same."
         );
-        if let BatchEdit::Permissions(_) = op {
-            for name in &self.names {
-                self.root.descend(name)?.check_permissions(pool).await?;
-            }
-        }
+        Ok(())
+    }
+
+    async fn apply(&self, op: BatchEdit, pool: &Pool) -> Result<()> {
         let stopped = |name: &str, index: usize, total: usize| {
             format!("Stopped at {name} after {index} of {total} changes")
         };
         match op {
-            BatchEdit::Rename { .. } => {
+            BatchEdit::Rename(renames) => {
+                self.check_renames(&renames, pool).await?;
+                let remote = self
+                    .root
+                    .host()
+                    .and_then(|host| pool.get(host))
+                    .map(Arc::as_ref);
                 for (index, (old, new)) in renames.iter().enumerate() {
                     let folder = self.container(old)?.location();
                     let rename = Edit::Rename(split(old).1.to_owned(), split(new).1.to_owned());
@@ -132,6 +129,9 @@ impl Selection {
                 }
             }
             BatchEdit::Permissions(mode) => {
+                for name in &self.names {
+                    self.root.descend(name)?.check_permissions(pool).await?;
+                }
                 for (index, name) in self.names.iter().enumerate() {
                     self.root
                         .descend(name)?
@@ -236,17 +236,10 @@ impl Model {
 mod tests {
     use super::*;
 
-    fn rename(find: &str, with: &str) -> BatchEdit {
-        BatchEdit::Rename {
-            find: find.into(),
-            with: with.into(),
-        }
-    }
-
     #[tokio::test]
     async fn renaming_several_preflights_every_path_before_the_first_change() -> Result<()> {
         let dir = tempfile::tempdir()?;
-        for name in ["launch-a", "launch-b", "new-b", "other"] {
+        for name in ["launch-a", "launch-b", "other"] {
             std::fs::write(dir.path().join(name), name)?;
         }
         let items = Selection {
@@ -255,17 +248,38 @@ mod tests {
             kinds: vec![explorer::Kind::File; 3],
         };
         assert_eq!(items.renamed("launch-", "new-").len(), 2);
-        assert!(
-            items
-                .apply(rename("launch-", "new-"), &Pool::new())
-                .await
-                .is_err()
-        );
+        let plan = items.plan_rename("launch-", "new-")?;
+        std::fs::write(dir.path().join("new-b"), "late arrival")?;
+        assert!(items.apply(plan, &Pool::new()).await.is_err());
+        assert_eq!(std::fs::read(dir.path().join("new-b"))?, b"late arrival");
+        assert!(items.plan_rename("launch-", "../").is_err());
         assert!(dir.path().join("launch-a").exists());
-        assert!(items.apply(rename("zz", "x"), &Pool::new()).await.is_err());
-        items.apply(rename("launch-", "ok-"), &Pool::new()).await?;
+        assert!(items.plan_rename("zz", "x").is_err());
+        items
+            .apply(items.plan_rename("launch-", "ok-")?, &Pool::new())
+            .await?;
         assert_eq!(std::fs::read(dir.path().join("ok-b"))?, b"launch-b");
         assert!(dir.path().join("other").exists());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn duplicate_targets_leave_both_sources_intact() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let items = Selection {
+            root: Node::Local(dir.path().into()),
+            names: vec!["old-a".into(), "old-old-a".into()],
+            kinds: vec![explorer::Kind::File; 2],
+        };
+        for name in &items.names {
+            std::fs::write(dir.path().join(name), name)?;
+        }
+        let plan = items.plan_rename("old-", "")?;
+        assert!(items.apply(plan, &Pool::new()).await.is_err());
+        assert!(!dir.path().join("a").exists());
+        for name in &items.names {
+            assert_eq!(std::fs::read_to_string(dir.path().join(name))?, *name);
+        }
         Ok(())
     }
 
@@ -285,7 +299,9 @@ mod tests {
             items.renamed("main", "index"),
             [("src/main.ts".to_owned(), "src/index.ts".to_owned())]
         );
-        items.apply(rename("main", "index"), &Pool::new()).await?;
+        items
+            .apply(items.plan_rename("main", "index")?, &Pool::new())
+            .await?;
         assert_eq!(std::fs::read(dir.path().join("src/index.ts"))?, b"deep");
         assert_eq!(std::fs::read(dir.path().join("main.ts"))?, b"top");
         assert_eq!(

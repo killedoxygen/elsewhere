@@ -9,12 +9,17 @@ use tokio::task::JoinHandle;
 
 pub struct EditSession {
     pub copy: WorkingCopy,
-    pub pending: Option<Fingerprint>,
+    pending: Option<Fingerprint>,
     pub uploading: Option<u64>,
     watcher: JoinHandle<()>,
 }
 
 impl EditSession {
+    /// A later save must wait for the upload in progress to finish.
+    pub fn pending_upload(&self) -> Option<Fingerprint> {
+        self.pending.filter(|_| self.uploading.is_none())
+    }
+
     fn close(self) -> Option<PathBuf> {
         self.watcher.abort();
         let file = self.copy.file.clone();
@@ -144,10 +149,9 @@ impl Model {
         let Some(session) = self.edits.get_mut(&id) else {
             return;
         };
-        if session.uploading.is_some() {
+        let Some(hash) = session.pending_upload() else {
             return;
-        }
-        let Some(hash) = session.pending else { return };
+        };
         if !self
             .pool
             .contains_key(session.copy.original.host().unwrap_or_default())
@@ -225,7 +229,8 @@ impl Model {
         if self
             .edits
             .get(&id)
-            .is_some_and(|s| s.uploading.is_none() && s.pending.is_some())
+            .and_then(EditSession::pending_upload)
+            .is_some()
             && let Some(edit) = self.edits.remove(&id)
         {
             self.jobs

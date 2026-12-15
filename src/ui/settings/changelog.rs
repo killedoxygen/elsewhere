@@ -63,8 +63,7 @@ impl Desktop {
                 cx,
                 move |d: &mut Self| d.app.open_local(target.clone().into()),
             )
-            .role(Role::Button)
-            .aria_label(format!("View {version} on GitHub"))
+            .button_label(format!("View {version} on GitHub"))
             .aria_description(if note.installed() {
                 format!("Installed. {}", note.summary)
             } else {

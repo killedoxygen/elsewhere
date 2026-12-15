@@ -176,6 +176,15 @@ pub fn caps(keys: &str, p: Palette) -> Div {
         }))
 }
 
+/// Name an interactive element as a button for assistive technology.
+pub trait ButtonLabel: StatefulInteractiveElement {
+    fn button_label(self, label: impl Into<SharedString>) -> Self {
+        self.role(Role::Button).aria_label(label)
+    }
+}
+
+impl ButtonLabel for Stateful<Div> {}
+
 /// Make an element answer a click by changing the view that drew it.
 pub trait Tap {
     fn tap<V: 'static>(

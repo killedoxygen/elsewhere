@@ -25,7 +25,47 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    pub(super) fn from_sftp(m: russh_sftp::protocol::FileAttributes) -> Self {
+    pub fn from_entry(entry: &Entry) -> Self {
+        Self {
+            kind: entry.kind,
+            size: entry.size,
+            modified: entry.modified,
+            mode: entry.permissions,
+        }
+    }
+
+    pub(crate) fn into_entry(self, name: String) -> Entry {
+        Entry {
+            size: self.size,
+            modified: self.modified,
+            permissions: self.mode,
+            ..Entry::new(name, self.kind)
+        }
+    }
+
+    pub(crate) fn from_local(m: &std::fs::Metadata) -> Self {
+        let kind = if m.is_dir() {
+            Kind::Folder
+        } else if m.is_file() {
+            Kind::File
+        } else if m.is_symlink() {
+            Kind::Link
+        } else {
+            Kind::Other
+        };
+        #[cfg(unix)]
+        let mode = Some(std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o777);
+        #[cfg(not(unix))]
+        let mode = None;
+        Self {
+            kind,
+            size: m.len(),
+            modified: m.modified().ok(),
+            mode,
+        }
+    }
+
+    pub(crate) fn from_sftp(m: &russh_sftp::protocol::FileAttributes) -> Self {
         let kind = match m.file_type() {
             FileType::Dir => Kind::Folder,
             FileType::File => Kind::File,
@@ -130,25 +170,7 @@ impl Node {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
                     Err(e) => return Err(e.into()),
                 };
-                let kind = if m.is_dir() {
-                    Kind::Folder
-                } else if m.is_file() {
-                    Kind::File
-                } else if m.is_symlink() {
-                    Kind::Link
-                } else {
-                    Kind::Other
-                };
-                #[cfg(unix)]
-                let mode = Some(std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o777);
-                #[cfg(not(unix))]
-                let mode = None;
-                Stamp {
-                    kind,
-                    size: m.len(),
-                    modified: m.modified().ok(),
-                    mode,
-                }
+                Stamp::from_local(&m)
             }
             Self::Remote(_, p) => {
                 if let Some(s) = self.storage(pool) {
@@ -161,7 +183,7 @@ impl Node {
                     }
                     Err(e) => return Err(e.into()),
                 };
-                Stamp::from_sftp(m)
+                Stamp::from_sftp(&m)
             }
         };
         Ok(Some(meta))

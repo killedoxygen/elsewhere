@@ -1,5 +1,9 @@
 //! Everywhere you could connect to, filtered by what has been typed.
-use engine::{hosts::Host, tailscale::Device};
+use engine::{
+    book::{Book, Pair},
+    hosts::Host,
+    tailscale::Device,
+};
 
 /// Where a candidate came from. Shown as the caption above its group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,6 +15,16 @@ pub enum Source {
     Tailnet,
     /// Exactly what was typed, for a host listed nowhere.
     Typed,
+}
+
+impl Source {
+    pub fn pair(self, book: &Book) -> Option<&Pair> {
+        match self {
+            Self::Recent(i) => book.recent.get(i),
+            Self::Saved(i) => book.pairs.get(i),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -92,7 +106,7 @@ pub fn candidates(hosts: &[Host], devices: Option<&[Device]>, raw: &str) -> Vec<
 
 /// Saved pairs precede recent folders. Keep a single result for a pinned location.
 pub fn with_places(
-    book: &engine::book::Book,
+    book: &Book,
     hosts: &[Host],
     devices: Option<&[Device]>,
     raw: &str,
@@ -170,9 +184,9 @@ pub fn default_cursor(rows: &[Candidate], raw: &str) -> Option<usize> {
 
 /// The address to open for the highlighted row. A login typed before the `@` is kept,
 /// so `alex@stu` on the row for studio connects as alex.
-pub fn resolve(rows: &[Candidate], cursor: Option<usize>, raw: &str) -> Option<String> {
+pub fn resolve(selected: Option<&Candidate>, raw: &str) -> Option<String> {
     let raw = raw.trim();
-    let Some(row) = cursor.and_then(|i| rows.get(i)) else {
+    let Some(row) = selected else {
         return (!raw.is_empty()).then(|| raw.to_owned());
     };
     if !row.online {
@@ -205,11 +219,8 @@ mod tests {
         ];
         let rows = candidates(&[], Some(&devices), "work");
         assert_eq!(rows.len(), 3);
-        assert_eq!(
-            resolve(&rows, Some(1), "work").as_deref(),
-            Some("100.64.1.2")
-        );
-        assert_eq!(resolve(&rows, Some(2), "work").as_deref(), Some("work"));
+        assert_eq!(resolve(rows.get(1), "work").as_deref(), Some("100.64.1.2"));
+        assert_eq!(resolve(rows.get(2), "work").as_deref(), Some("work"));
     }
 
     #[test]
@@ -221,31 +232,24 @@ mod tests {
         let rows = candidates(&[], Some(&devices), "alex@st");
         assert_eq!(default_cursor(&rows, "alex@st"), Some(0));
         assert_eq!(
-            resolve(&rows, Some(0), "alex@st").as_deref(),
+            resolve(rows.first(), "alex@st").as_deref(),
             Some("alex@100.64.1.1")
         );
-        assert_eq!(resolve(&rows, Some(1), "alex@st"), None);
-        assert_eq!(
-            resolve(&rows, Some(2), "alex@st").as_deref(),
-            Some("alex@st")
-        );
+        assert_eq!(resolve(rows.get(1), "alex@st"), None);
+        assert_eq!(resolve(rows.get(2), "alex@st").as_deref(), Some("alex@st"));
     }
 
     #[test]
     fn typed_addresses_pass_through_and_an_empty_field_connects_nowhere() {
         let rows = candidates(&[], None, "demo@host:2222");
         assert_eq!(rows.len(), 1);
+        let at = default_cursor(&rows, "demo@host:2222").unwrap();
         assert_eq!(
-            resolve(
-                &rows,
-                default_cursor(&rows, "demo@host:2222"),
-                "demo@host:2222"
-            )
-            .as_deref(),
+            resolve(rows.get(at), "demo@host:2222").as_deref(),
             Some("demo@host:2222")
         );
         assert_eq!(default_cursor(&[], ""), None);
-        assert_eq!(resolve(&[], None, "  "), None);
+        assert_eq!(resolve(None, "  "), None);
     }
 
     #[test]
