@@ -6,19 +6,32 @@ on:
     paths: ['site/**', 'assets/elsewhere-mark.svg', 'assets/elsewhere.svg', '.github/workflows/site.yml']
   pull_request:
     paths: ['site/**', 'assets/elsewhere-mark.svg', 'assets/elsewhere.svg', '.github/workflows/site.yml']
+  repository_dispatch:
+    types: [desktop-published]
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published desktop tag to sync (leave blank for a normal build)
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: site-${{ github.ref }}
-  cancel-in-progress: true
+  # Serialize release updates independently of regular site pushes.
+  group: site-${{ (github.event_name == 'repository_dispatch' || github.event_name == 'release' || inputs.release_tag) && 'downloads' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 jobs:
   site:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      downloads: ${{ steps.sync.outputs.downloads }}
+      previous: ${{ steps.sync.outputs.previous }}
     defaults:
       run:
         working-directory: site
@@ -28,6 +41,8 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          # A release can be built from an older revision of the site.
+          ref: ${{ (github.event_name == 'repository_dispatch' || github.event_name == 'release' || inputs.release_tag) && 'main' || '' }}
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -35,6 +50,19 @@ jobs:
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: npm ci
+      - name: Prepare downloads from the published release
+        id: sync
+        if: github.event_name == 'repository_dispatch' || github.event_name == 'release' || inputs.release_tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.client_payload.tag || github.event.release.tag_name || inputs.release_tag }}
+        run: |
+          node scripts/sync-release.mjs "$TAG"
+          file=src/data/downloads.json
+          if ! git diff --quiet -- "$file"; then
+            echo "previous=$(git rev-parse HEAD:site/$file)" >> "$GITHUB_OUTPUT"
+            echo "downloads=$(base64 -w0 "$file")" >> "$GITHUB_OUTPUT"
+          fi
       - run: npm run build
       - run: npm run deploy -- --dry-run
       - run: npx playwright install --with-deps --only-shell chromium
@@ -52,3 +80,23 @@ jobs:
           : "${CLOUDFLARE_ACCOUNT_ID:?Missing CLOUDFLARE_ACCOUNT_ID}"
           : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN}"
           npm run deploy
+
+  # Cloudflare Workers Builds tracks main. Publish only the tested manifest,
+  # and refuse to overwrite a newer version if the file changed during tests.
+  update-downloads:
+    needs: site
+    if: needs.site.outputs.downloads && (github.ref == 'refs/heads/main' || github.event_name == 'release')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Commit the verified download metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOWNLOADS: ${{ needs.site.outputs.downloads }}
+          PREVIOUS: ${{ needs.site.outputs.previous }}
+        run: |
+          version=$(base64 -d <<< "$DOWNLOADS" | jq -r .version)
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/site/src/data/downloads.json" \
+            -f branch=main -f sha="$PREVIOUS" -f content="$DOWNLOADS" \
+            -f message="chore(site): point downloads at Elsewhere $version" --jq .commit.html_url

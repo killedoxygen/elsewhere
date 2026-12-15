@@ -179,3 +179,10 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file ../install.md \
             --verify-tag --title "Elsewhere $VERSION" --generate-notes "${flags[@]}" \
             "${assets[@]}" SHA256SUMS
+      # Releases created with GITHUB_TOKEN don't fire a release workflow.
+      - name: Send the published tag to the site on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/dispatches" \
+            -f event_type=desktop-published -f "client_payload[tag]=$GITHUB_REF_NAME"
