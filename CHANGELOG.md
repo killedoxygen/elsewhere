@@ -1,5 +1,11 @@
 # Elsewhere changelog
 
+## 0.0.1-dev.8 (2026-12-15)
+
+### A smoother connection
+
+The picker stays in place until your folder opens. If a connection takes a little longer, you can cancel it in the address field without losing what you typed. New connection tabs keep their title even in narrow panes.
+
 ## 0.0.1-dev.7 (2026-12-15)
 
 ### A clearer connection tab
