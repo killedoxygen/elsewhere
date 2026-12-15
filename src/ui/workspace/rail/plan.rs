@@ -8,11 +8,11 @@ const BETWEEN: f32 = 2.;
 const END: f32 = 6.;
 const FIELD: f32 = 360.;
 const FIELD_PREFERRED: f32 = 200.;
-const TAB_PREFERRED: f32 = 140.;
+// Leave space for a complete connection title before fitting neighbours.
+const TAB_PREFERRED: f32 = 160.;
 
 pub(super) struct Measured {
     pub room: f32,
-    pub add: bool,
     pub before: Vec<f32>,
     pub after: Vec<f32>,
     /// Width of the location label and controls.
@@ -80,7 +80,7 @@ pub(super) fn plan(m: &Measured) -> Plan {
     }
     // Keep an existing tab visible before spending a slot on the shortcut.
     // New tab is also available in the pane menu.
-    let add = m.add && available >= minimum + metric::CONTROL;
+    let add = available >= minimum + metric::CONTROL;
     if add {
         available -= metric::CONTROL;
     }
@@ -130,7 +130,6 @@ mod tests {
                     let fixed = chrome + 3. * metric::CONTROL + super::super::tools::UP_GAP;
                     let m = Measured {
                         room: width - fixed,
-                        add: true,
                         before: vec![62., 154.],
                         after: vec![69., 100.],
                         face: 246.,
@@ -164,7 +163,6 @@ mod tests {
             room: END + 70. + BETWEEN + TAB_PREFERRED,
             before: vec![70.],
             after: vec![],
-            add: true,
             face: 244.,
             editing: false,
         };
@@ -186,7 +184,6 @@ mod tests {
             room: 2100.,
             before: vec![60.],
             after: vec![130.],
-            add: false,
             face: 185.,
             editing: false,
         };
@@ -201,7 +198,6 @@ mod tests {
             room: 132.,
             before: vec![],
             after: vec![110.],
-            add: true,
             face: 200.,
             editing: true,
         };

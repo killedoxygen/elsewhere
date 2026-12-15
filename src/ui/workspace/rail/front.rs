@@ -5,7 +5,7 @@ use super::*;
 const START: f32 = 6.;
 const ICON: f32 = 24. + 6.;
 const NAME_GAP: f32 = 10.;
-const MENU: f32 = 25.;
+const MENU: f32 = FACE;
 const LOCAL_LIMIT: f32 = 204.;
 const REMOTE_LIMIT: f32 = 244.;
 
@@ -46,6 +46,23 @@ fn mark(icon: Icon, local: bool, p: Palette) -> Div {
     kit::folder_mark(icon, paper, ink)
 }
 
+/// Keep the entire end of the tab clickable. Only the inset circle lights up.
+fn end_button(icon: Icon, tone: Tone) -> Div {
+    row()
+        .size(px(FACE))
+        .flex_none()
+        .justify_center()
+        .group("tab-end")
+        .child(
+            row()
+                .size(px(FACE - 8.))
+                .justify_center()
+                .rounded_full()
+                .group_hover("tab-end", move |s| s.bg(mix(tone.fill, tone.ink, 0.12)))
+                .child(glyph(icon, mix(tone.ink, tone.fill, 0.2)).size(px(19.))),
+        )
+}
+
 /// Keep the host identifiable even when both names are long. A very short
 /// secondary label leaves all its unused space to the host, and vice versa.
 fn split(width: f32, name: f32, leaf: f32) -> (f32, f32, f32) {
@@ -75,17 +92,9 @@ pub(super) fn folder_name(tab: &Tab) -> String {
 impl Desktop {
     pub(super) fn front(&self, tab: &Tab, listing: bool) -> Front {
         let pane = &tab.folder;
-        let name = folder_name(tab);
         let (icon, name, leaf) = match &tab.place {
-            Place::Here => (Icon::Laptop, name, None),
-            Place::Asking => (
-                Icon::Host,
-                self.app
-                    .opening(tab.id)
-                    .unwrap_or("New connection")
-                    .to_owned(),
-                None,
-            ),
+            Place::Here => (Icon::Laptop, self.tab_name(tab), None),
+            Place::Asking => (Icon::Host, self.tab_name(tab), None),
             Place::Host(host) => {
                 let icon = if self.app.book.production_site(host).is_some() {
                     Icon::Warning
@@ -99,7 +108,7 @@ impl Desktop {
                 (
                     icon,
                     words::paths::host_label(&self.app.book, host),
-                    (listing && pane.path != pane.home).then_some(name),
+                    (pane.path != pane.home).then(|| folder_name(tab)),
                 )
             }
         };
@@ -126,7 +135,14 @@ impl Desktop {
         let front = self.app.folders.front(side);
         let id = front.id;
         let path = front.folder.path.label();
-        let minimum = START + face.name_width.min(24.);
+        // The connection title can open its own menu when window controls
+        // squeeze out the icon. A folder still needs its separate path menu.
+        let minimum = START
+            + if face.listing {
+                face.name_width.min(24.)
+            } else {
+                face.name_width
+            };
         let show_menu = face.listing && width >= minimum + MENU;
         let show_icon = width >= minimum + ICON + if show_menu { MENU } else { 5. };
         let name_space =
@@ -185,6 +201,8 @@ impl Desktop {
         if !face.listing {
             return tab.child(
                 self.menu_button(name, ("connection-tab", id), Menu::Tab(id), cx)
+                    .role(Role::Button)
+                    .aria_label(face.name.clone())
                     .when(self.menu.is_none(), |button| {
                         button.tooltip(hint(face.name, p))
                     }),
@@ -214,14 +232,7 @@ impl Desktop {
             );
         tab = tab.child(title);
         if show_menu {
-            let menu = row()
-                .w(px(MENU))
-                .h(px(26.))
-                .justify_center()
-                .flex_none()
-                .rounded(px(5.))
-                .hover(move |s| s.bg(mix(tone.fill, tone.ink, 0.12)))
-                .child(glyph(Icon::ChevronDown, mix(tone.ink, tone.fill, 0.2)).size(px(19.)));
+            let menu = end_button(Icon::ChevronDown, tone);
             tab = tab.child(
                 self.menu_button(menu, ("ancestors", id), Menu::Ancestors(side), cx)
                     .role(Role::Button)
@@ -257,9 +268,7 @@ impl Desktop {
                 "Path or ~/folder",
             )
         };
-        let quiet = mix(tone.ink, tone.fill, 0.2);
         tab.pl(px(10.))
-            .pr(px(3.))
             .gap(px(4.))
             .overflow_hidden()
             .when(width >= 120., |t| t.child(glyph(icon, tone.ink)))
@@ -268,13 +277,7 @@ impl Desktop {
                 self.editor(field, value, hint).text_color(tone.ink),
             ))
             .child(
-                row()
-                    .justify_center()
-                    .size(px(24.))
-                    .flex_none()
-                    .rounded(px(6.))
-                    .hover(move |s| s.bg(mix(tone.fill, tone.ink, 0.14)))
-                    .child(glyph(Icon::Close, quiet).size(px(20.)))
+                end_button(Icon::Close, tone)
                     .tap(("close-field", side.0), cx, move |d: &mut Self| {
                         if d.view.filter == Some(side) {
                             d.clear_filter(side)

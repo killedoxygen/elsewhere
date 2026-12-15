@@ -9,7 +9,7 @@ const ACTIVITY_GAP: f32 = 8.;
 pub(super) struct Tools {
     side: PaneId,
     pub browsing: bool,
-    pub dismiss: bool,
+    dismiss: bool,
     last: bool,
     buttons: bool,
 }
@@ -25,10 +25,8 @@ impl Tools {
         Self {
             side,
             browsing,
-            // Secondary tiles keep a direct way to dismiss the draft.
-            dismiss: !listing
-                && !d.app.folders.empty()
-                && (l.top(side) > 0. || d.app.folders.pane_count() > 2),
+            // Only the welcome page has no tab to close.
+            dismiss: !listing && !d.app.folders.empty(),
             last,
             buttons: last && d.chrome.buttons,
         }

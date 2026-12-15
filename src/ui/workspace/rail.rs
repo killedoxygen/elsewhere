@@ -80,15 +80,11 @@ impl Piece {
 }
 
 impl Desktop {
-    /// Background tabs and the overflow menu share the same short identity.
+    /// Connection tabs, background tabs and the menu share the same title.
     pub(in crate::ui) fn tab_name(&self, tab: &Tab) -> String {
         match &tab.place {
             Place::Here => front::folder_name(tab),
-            Place::Asking => self
-                .app
-                .opening(tab.id)
-                .unwrap_or("New connection")
-                .to_owned(),
+            Place::Asking => "New connection".to_owned(),
             Place::Host(host) => {
                 let name = words::paths::host_label(&self.app.book, host);
                 if tab.folder.path == tab.folder.home {
@@ -172,7 +168,7 @@ impl Desktop {
         let app = &self.app;
         let front = app.folders.front(side);
         let id = front.id;
-        let listing = matches!(app.stage(id), Stage::Open | Stage::Lost);
+        let listing = !matches!(front.place, Place::Asking);
         let editing = listing
             && !self.comparing()
             && (self.view.filter == Some(side) || self.view.path == Some(side));
@@ -242,7 +238,6 @@ impl Desktop {
         let mut plan = plan(&Measured {
             room,
             face: face.width(),
-            add: !tools.dismiss,
             before: before.iter().map(|tab| tab.width).collect(),
             after: after.iter().map(|tab| tab.width).collect(),
             editing,
