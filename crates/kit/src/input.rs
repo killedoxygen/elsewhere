@@ -49,6 +49,9 @@ fn bytes(text: &str, range: Range<usize>) -> Range<usize> {
 }
 
 impl Input {
+    /// Leave room for the caret even when another field has focus.
+    pub const HINT_INSET: f32 = 6.;
+
     pub fn new(secret: bool, palette: Palette, cx: &mut Context<Self>) -> Self {
         Self {
             focus: cx.focus_handle(),
@@ -482,7 +485,7 @@ impl Render for Input {
                             }
                         }
                         let pos = if placeholder {
-                            origin + point(px(6.), px(0.))
+                            origin + point(px(Self::HINT_INSET), px(0.))
                         } else {
                             origin
                         };

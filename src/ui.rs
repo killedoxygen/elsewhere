@@ -308,7 +308,11 @@ impl Desktop {
         if self.editing == Some(field) {
             area.child(self.input.clone())
         } else if value.is_empty() {
-            area.child(label(hint).text_color(self.palette.ink_2))
+            area.child(
+                label(hint)
+                    .ml(px(Input::HINT_INSET))
+                    .text_color(self.palette.ink_2),
+            )
         } else {
             area.child(label(value.to_owned()))
         }
@@ -411,7 +415,7 @@ impl Desktop {
                     .tab(tab)
                     .map_or(&empty, |tab| &tab.ask.address),
                 &mut v.focus_address,
-                "Host, alias or user@host",
+                connect::ADDRESS_HINT,
             ),
             Some(Field::Filter(_)) => (&v.filter_text, &mut v.focus_field, "Filter this folder"),
             Some(Field::Path(_)) => (&v.path_text, &mut v.focus_field, "Path or ~/folder"),

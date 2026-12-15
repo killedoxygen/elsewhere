@@ -166,7 +166,7 @@ impl Desktop {
         pieces
     }
 
-    pub(super) fn rail(&mut self, side: PaneId, w: &Window, cx: &Context<Self>) -> Div {
+    pub(super) fn rail(&mut self, side: PaneId, w: &Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let l = &self.layout;
         let app = &self.app;
@@ -296,9 +296,11 @@ impl Desktop {
                 }),
             );
         let tab = if asking {
-            tab.overflow_hidden().child(
-                self.address_field(id, front.ask.cursor.is_some(), cx)
-                    .w_full(),
+            self.address_field(
+                id,
+                front.ask.cursor.is_some(),
+                Some((tab, plan.front_width)),
+                cx,
             )
         } else if editing {
             self.tab_field(tab, side, plan.front_width, tone, cx)

@@ -20,14 +20,21 @@ def inspect(frame):
     # The surface at the end of the last row identifies the actual theme.
     r, g, b = frame.getpixel((w - int(14 * scale), h - int(20 * scale)))
     if state in ("split", "embedded"):
-        # No second title bar. The field and the folder share a baseline
-        # and the only coral in this header belongs to the small folder mark.
+        # No second title bar. The field and the folder share a baseline.
         crop = frame.crop((w // 2, h // 2, w, h // 2 + round(47 * scale)))
         colors = crop.getcolors(crop.width * crop.height)
         red = sum(n for n, (r, g, b) in colors if r > 210 and g < 130)
         assert red < 500 * scale ** 2, (name, red)
         if state == "embedded":
             assert red > 130 * scale ** 2, (name, red)
+        else:
+            # Focus belongs to the search glyph. A bright outline across the
+            # empty end of the tab would crowd the 28-point editor again.
+            mark = crop.crop(tuple(round(v * scale) for v in (14, 8, 40, 28)))
+            colors = mark.getcolors(mark.width * mark.height)
+            assert any(r > 160 and r - g > 55 for _, (r, g, b) in colors), name
+            clear = crop.crop(tuple(round(v * scale) for v in (230, 2, 310, 34)))
+            assert max(high for _, high in clear.getextrema()) < 95, name
         text = crop.crop((round(12 * scale), round(7 * scale), round(190 * scale), round(30 * scale)))
         ink = sum(n for n, rgb in text.getcolors(text.width * text.height) if min(rgb) > 102)
         assert ink > 55 * scale ** 2, (name, ink)

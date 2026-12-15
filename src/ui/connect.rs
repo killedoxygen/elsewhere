@@ -14,6 +14,7 @@ use words::picker::{self, Candidate, Source};
 use workspace::RAIL;
 
 const GROUP: f32 = 30.;
+pub(super) const ADDRESS_HINT: &str = "Host, alias or user@host";
 
 impl Desktop {
     /// What a tab's question could be answered with, given what has been typed.
@@ -246,7 +247,7 @@ impl Desktop {
     }
 
     /// The page a tab shows while it is nowhere.
-    pub(super) fn where_to(&self, id: TabId, cx: &Context<Self>) -> Div {
+    pub(super) fn where_to(&self, id: TabId, cx: &mut Context<Self>) -> Div {
         let side = self.app.folders.side_of(id).unwrap_or(self.shown());
         let (width, margin) = self.page(side);
         let rows = self.candidates(id);
@@ -271,7 +272,7 @@ impl Desktop {
             .pb(px(10.))
             .when(!inside, |page| {
                 page.child(self.picker_title(width))
-                    .child(self.address_field(id, hot.is_some(), cx))
+                    .child(self.address_field(id, hot.is_some(), None, cx))
             });
         if let Some(raw) = &tab.ask.error {
             page = page.child(Reveal::Inline.show(

@@ -3,13 +3,19 @@ use super::*;
 use kit::cap;
 
 impl Desktop {
-    pub(in crate::ui) fn address_field(&self, id: TabId, ready: bool, cx: &Context<Self>) -> Div {
+    pub(in crate::ui) fn address_field(
+        &self,
+        id: TabId,
+        ready: bool,
+        rail: Option<(Div, f32)>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let p = self.palette;
         let Some(tab) = self.app.folders.tab(id) else {
             return div();
         };
         let side = self.app.folders.side_of(id).unwrap_or(self.shown());
-        let inline = self.inline_picker(side);
+        let inline = rail.is_some();
         let typing = self.editing == Some(Field::Address(id));
         let full = !tab.ask.address.trim().is_empty();
         let invalid = tab.ask.error.is_some();
@@ -20,22 +26,43 @@ impl Desktop {
                 kit::return_key(p)
             }
         };
-        kit::address(p)
-            .when(inline, |field| {
-                field.h(px(metric::CONTROL)).pl(px(8.)).pr(px(6.))
-            })
-            .when(typing || invalid, |field| {
-                kit::ring(
-                    field,
-                    if invalid {
-                        p.danger
-                    } else if inline {
-                        kit::mix(p.well, p.focus, 0.6)
-                    } else {
-                        p.focus
-                    },
-                )
-            })
+        // The tab already supplies the shape and active fill. Keep the focus
+        // cue inside it so the editor has the same space as a location label.
+        let (field, placeholder) = if let Some((tab, width)) = rail {
+            // The slot also accounts for neighbouring tabs and native controls.
+            let hint = if width >= 240. {
+                ADDRESS_HINT
+            } else if width >= 160. {
+                "Host or alias"
+            } else {
+                "Host"
+            };
+            (
+                tab.overflow_hidden().pl(px(9.)).pr(px(6.)).gap(px(6.)),
+                hint,
+            )
+        } else {
+            let field = kit::address(p).when(typing || invalid, |field| {
+                kit::ring(field, if invalid { p.danger } else { p.focus })
+            });
+            (field, ADDRESS_HINT)
+        };
+        // Resizing an active tab should never reset its selection or caret.
+        if typing && self.input.read(cx).hint != placeholder {
+            self.input.update(cx, |input, cx| {
+                input.hint = placeholder;
+                cx.notify();
+            });
+        }
+        let mark = if inline && invalid {
+            glyph(Icon::Warning, p.danger)
+        } else {
+            glyph(
+                Icon::Search,
+                if inline && typing { p.accent } else { p.ink_2 },
+            )
+        };
+        field
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |d, _, _, cx| {
@@ -45,18 +72,10 @@ impl Desktop {
                     cx.notify()
                 }),
             )
-            .child(glyph(Icon::Search, p.ink_2).size(px(20.)))
+            .child(mark.size(px(20.)))
             .child(
-                self.editor(
-                    Field::Address(id),
-                    &tab.ask.address,
-                    if inline && self.layout.pane(side) < 390. {
-                        "Host or alias"
-                    } else {
-                        "Host, alias or user@host"
-                    },
-                )
-                .text_size(px(if inline { 13. } else { 14. })),
+                self.editor(Field::Address(id), &tab.ask.address, placeholder)
+                    .text_size(px(if inline { 13. } else { 14. })),
             )
             .when(full && !inline, |s| {
                 s.child(control(Icon::Close, p).tap(

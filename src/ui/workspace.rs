@@ -16,7 +16,7 @@ use explorer::view;
 impl Desktop {
     /// The shelf, then for each side on show its rail and under it whatever the tab in
     /// front is showing. When comparing, the two sides share one list under both rails.
-    pub(super) fn workspace(&mut self, w: &Window, cx: &Context<Self>) -> Div {
+    pub(super) fn workspace(&mut self, w: &Window, cx: &mut Context<Self>) -> Div {
         self.rails
             .retain(|pane, _| self.layout.panes.iter().any(|(id, _)| id == pane));
         let l = &self.layout;
