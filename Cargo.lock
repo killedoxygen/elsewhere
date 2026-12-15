@@ -1674,7 +1674,7 @@ dependencies = [
 
 [[package]]
 name = "elsewhere"
-version = "0.0.1-dev.6"
+version = "0.0.1-dev.7"
 dependencies = [
  "anyhow",
  "arboard",
