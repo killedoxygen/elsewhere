@@ -49,8 +49,7 @@ pub fn launch<T: Render + 'static>(
             titlebar: Some(TitlebarOptions {
                 title: Some(title.into()),
                 appears_transparent: own,
-                // The three lights sit on the strip's centre line.
-                traffic_light_position: own.then(|| point(px(14.), px(16.))),
+                traffic_light_position: own.then(|| point(px(14.), px(LIGHTS_INSET))),
             }),
             window_decorations: own.then_some(WindowDecorations::Client),
             app_id: Some(app_id.to_owned()),
@@ -78,6 +77,9 @@ pub fn system_dark(window: &Window) -> bool {
     )
 }
 
+// GPUI applies this inset above and below AppKit's 16 pt button frame.
+// The visible disc is smaller than the frame.
+const LIGHTS_INSET: f32 = (metric::TOOLBAR - 16.) / 2.;
 /// Room for the three lights macOS draws at the start of the strip.
 pub const LIGHTS: f32 = 76.;
 /// The three window buttons and the air before them.
