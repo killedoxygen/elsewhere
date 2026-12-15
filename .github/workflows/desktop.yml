@@ -99,14 +99,9 @@ jobs:
           cargo +stable build --release --locked --features self-update --target "$TARGET"
           bash packaging/package.sh "$TARGET"
           cargo +stable test --locked --target "$TARGET" model::updates::install::replace_packaged_app -- --ignored --exact
-      - name: Verify the packaged Mac app
+      - name: Verify Mac installation and update packages
         if: runner.os == 'macOS' && github.event_name != 'pull_request'
-        run: |
-          ditto -x -k target/packages/*-macos-arm64.zip "$RUNNER_TEMP/elsewhere-mac"
-          app="$RUNNER_TEMP/elsewhere-mac/Elsewhere.app"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          plutil -lint "$app/Contents/Info.plist"
-          ELSEWHERE_BIN="$app/Contents/MacOS/elsewhere" python3 tests/automation.py
+        run: bash packaging/macos/verify.sh target/packages/*-macos-arm64.dmg
       - name: Test the packaged AppImage
         if: runner.os == 'Linux' && github.event_name != 'pull_request'
         run: |
@@ -141,7 +136,7 @@ jobs:
           VERSION: ${{ needs.desktop.outputs.version }}
         run: |
           assets=(
-            "elsewhere-$VERSION-macos-arm64.zip"
+            "elsewhere-$VERSION-macos-arm64."{dmg,zip}
             "elsewhere-$VERSION-windows-"{x86_64,arm64}.zip
             "elsewhere-$VERSION-linux-"{x86_64,arm64}.{AppImage,deb,rpm,tar.gz}
           )
@@ -153,6 +148,11 @@ jobs:
           if [[ $VERSION == *-* ]]; then
             flags+=(--prerelease --latest=false)
           fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+          cat > ../install.md <<EOF
+          **Mac with Apple silicon** — [Download the disk image](https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/elsewhere-$VERSION-macos-arm64.dmg). Drag Elsewhere into Applications, eject the disk image and open the installed copy.
+
+          This build has no Apple Developer ID signature or notarization. [Read the first-open instructions](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#install-on-macos) before approving it. The Mac ZIP is also used for automatic updates.
+          EOF
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file ../install.md \
             --verify-tag --title "Elsewhere $VERSION" --generate-notes "${flags[@]}" \
             "${assets[@]}" SHA256SUMS

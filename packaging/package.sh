@@ -68,7 +68,17 @@ CONTROL
     iconutil -c icns "$stage/elsewhere.iconset" -o "$bundle/Resources/elsewhere.icns"
     codesign --force --sign - "$stage/Elsewhere.app"
     codesign --verify --strict "$stage/Elsewhere.app"
-    ditto -c -k --keepParent "$stage/Elsewhere.app" "$output/elsewhere-$version-macos-$arch.zip"
+    # Finder installs from the disk image. The in-app updater, including
+    # previous releases, needs the exact same bundle in a ZIP.
+    base="$output/elsewhere-$version-macos-$arch"
+    ditto -c -k --keepParent "$stage/Elsewhere.app" "$base.zip"
+    python3 -m venv "$stage/tools"
+    "$stage/tools/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: \
+      --require-hashes -r packaging/macos/requirements.txt
+    cp packaging/macos/install@2x.png "$stage/"
+    sips -z 320 560 "$stage/install@2x.png" --out "$stage/install.png" >/dev/null
+    "$stage/tools/bin/python" -m dmgbuild -s packaging/macos/dmg.py -D "stage=$stage" \
+      "Install Elsewhere" "$base.dmg"
     ;;
   *-pc-windows-*)
     cp "$bin/elsewhere.exe" crates/kit/assets/Inter-OFL.txt "$stage/"

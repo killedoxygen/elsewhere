@@ -9,7 +9,7 @@ A native file manager for folders here and elsewhere, with built-in SFTP, FTP, e
 
 ## Open a workspace
 
-Download a [desktop release](https://github.com/killedoxygen/elsewhere/releases) or run `cargo run --release --locked` with Rust 1.100 or newer. Direct connections work without installing OpenSSH.
+Download a [desktop release](https://github.com/killedoxygen/elsewhere/releases) or run `cargo run --release --locked` with Rust 1.100 or newer. On a Mac, [install Elsewhere in Applications](#install-on-macos) before the first launch. Direct connections work without installing OpenSSH.
 
 The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, install `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig1 libvulkan1` and your graphics driver. For a software renderer, install `mesa-vulkan-drivers`.
 
@@ -33,6 +33,17 @@ To start with the current local folder and a specific remote folder, run `elsewh
 | S3-compatible | `s3+https://ACCESS_KEY_ID@studio:9000/bucket/work` | Custom path-style endpoint |
 
 Use **Settings → Sites** to add an address or bring sites from FileZilla XML and Cyberduck XML bookmarks. Imports use the account, host, port and name. Passwords and unsupported protocols are skipped. Ticking **Live** marks a production account on its tab and on delete confirmations. A host's tab menu can also keep it as a site.
+
+## Install on macOS
+
+Elsewhere runs on **Apple silicon**. Development builds are ad hoc signed. They have no Apple Developer ID signature and Apple hasn’t notarized them.
+
+1. Download the **macos-arm64.dmg** from [Elsewhere releases](https://github.com/killedoxygen/elsewhere/releases). For older releases, use **macos-arm64.zip**. Check the file against the same release’s **SHA256SUMS**. In Terminal, type `shasum -a 256` followed by a space, drag the downloaded file into Terminal and press Return. Discard the file if the hashes differ.
+2. Quit any running copy. In Finder, open the disk image and drag **Elsewhere** onto **Applications**. Eject the disk image. For a ZIP, double-click it and drag the extracted app into Applications.
+3. Open **Applications → Elsewhere**. If the Mac can’t verify the developer, read [Apple’s first-open guidance](https://support.apple.com/en-us/102445). Only if you trust the release and have checked your download, go to **System Settings → Privacy & Security**. Under Security, choose **Open Anyway** next to Elsewhere and confirm. Stop if macOS reports damage or malware.
+4. At **Where to?**, choose a saved host or enter your SSH alias or `user@host`. Your local folder stays open beside it.
+
+On older builds, macOS can [launch a downloaded app from a temporary read-only location](https://developer.apple.com/documentation/fileprovider/nsfileprovidererror/providertranslocated). If the updater can’t write to the application folder, quit Elsewhere and move the app in Finder as described above. If you can’t write to the shared Applications folder, use an Applications folder in your home directory (`~/Applications`) where permitted.
 
 ## Update Elsewhere
 
@@ -162,6 +173,18 @@ The repository is a Cargo workspace. The app is at the root and three libraries 
 | `elsewhere` (root) | `src/model` is what the window knows and does, `src/ui` is how it is drawn, `src/cli` is the command line. |
 
 `design/mock` holds the source of the design the interface follows.
+
+## Package the Mac app
+
+On Apple silicon with Xcode command line tools and Python 3.11 or newer, run the following from the repository root.
+
+```sh
+cargo build --locked --release --features self-update
+bash packaging/package.sh
+bash packaging/macos/verify.sh "target/packages/elsewhere-$(cargo pkgid --locked | sed 's/.*[@#]//')-macos-arm64.dmg"
+```
+
+The packager installs pinned Python wheels in a temporary environment. The DMG is for Finder and the ZIP is for updates. Verification copies the app from the mounted image, ejects it, checks both bundles and runs the CLI tests from the copy. To check the first-open experience, use a browser download of the published build on a Mac where it hasn’t been approved yet.
 
 ## Connection checks
 

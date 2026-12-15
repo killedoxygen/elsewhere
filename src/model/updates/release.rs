@@ -220,7 +220,12 @@ mod tests {
         let v = Version::new(1, 0, 0);
         let mut r = release("1.1.0");
         assert!(select(vec![release("1.1.0")], &v, "windows", "aarch64").is_err());
+        // The installer can appear before the update ZIP in GitHub's asset list.
+        let mut installer = release("1.1.0").assets.pop().unwrap();
+        installer.name = "elsewhere-1.1.0-macos-arm64.dmg".into();
+        installer.digest = Some(format!("sha256:{}", "cd".repeat(32)));
         r.assets[0].name = "elsewhere-1.1.0-macos-arm64.zip".into();
+        r.assets.insert(0, installer);
         let package = select(vec![r], &v, "macos", "aarch64").unwrap().unwrap();
         assert_eq!(package.digest, [0xab; 32]);
         for digest in [

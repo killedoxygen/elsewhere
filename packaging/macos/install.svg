@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="640" viewBox="0 0 560 320">
+  <!-- Render with the two Inter weights from crates/kit/assets to install@2x.png. -->
+  <rect width="560" height="320" fill="#f3f1ed"/>
+  <g text-anchor="middle" font-family="Inter, sans-serif" fill="#211e1f">
+    <text x="280" y="52" font-size="21" font-weight="600" letter-spacing="-.6">Drag Elsewhere to Applications</text>
+    <text x="280" y="269" font-size="14">Eject this disk, then open Elsewhere from Applications.</text>
+    <text x="280" y="291" font-size="13" fill="#645d60">If macOS can’t verify the app, see the guide on the release page.</text>
+  </g>
+  <path d="M225 146h110m-14-14 14 14-14 14" stroke="#e02c42" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>
