@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="back" x2="0" y2="1">
+      <stop stop-color="#6ac5f8"/><stop offset="1" stop-color="#137acc"/>
+    </linearGradient>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#aee8ff"/><stop offset="0.08" stop-color="#81d4ff"/><stop offset="1" stop-color="#43a7ec"/>
+    </linearGradient>
+    <path id="a" d="M92 176l5-9m11-19 25-43m-10 0 41 71m-77-20h44m24 0h14"/>
+  </defs>
+  <path d="M9 199V54q0-20 20-20h58q9 0 15 6l12 12q5 5 15 5h98q20 0 20 20v122q0 23-22 23H31q-22 0-22-23Z" fill="url(#back)" stroke="#2b8ccf" stroke-width="2"/>
+  <rect x="17" y="71" width="222" height="120" rx="14" fill="#e1f6ff"/>
+  <rect x="9" y="79" width="238" height="146" rx="21" fill="url(#paper)" stroke="#368ccd" stroke-width="2"/>
+  <path d="M11 108v-8q0-19 19-19h196q19 0 19 19v8" fill="none" stroke="#dcf8ff" stroke-width="3"/>
+  <g stroke-width="11" stroke-linecap="round" fill="none" transform="translate(0 10)">
+    <use href="#a" stroke="#bce9ff" transform="translate(0 2)"/>
+    <use href="#a" stroke="#207ebd"/>
+  </g>
+</svg>

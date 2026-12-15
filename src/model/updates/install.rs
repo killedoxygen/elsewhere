@@ -13,6 +13,17 @@ use std::{
 };
 use tempfile::TempDir;
 
+/// Only an installed copy owns a path we can replace. In particular, never
+/// try to find and update a different copy of a translocated Mac app.
+pub(super) enum Target {
+    Manual,
+    MoveToApplications {
+        source: PathBuf,
+        state: super::Setup,
+    },
+    InPlace(Installation),
+}
+
 pub(super) struct Installation {
     path: PathBuf,
     original: Handle,
@@ -24,28 +35,66 @@ pub struct Prepared {
     checksum: [u8; 32],
 }
 
-impl Installation {
-    pub fn detect() -> Option<Self> {
+impl Target {
+    pub fn detect() -> Self {
         if !cfg!(feature = "self-update") || cfg!(any(test, debug_assertions)) {
-            return None;
+            return Self::Manual;
         }
-        let exe = std::env::current_exe().ok()?;
-        let path = installation_path(&exe)?;
-        let original = Handle::from_path(binary(&path)).ok()?;
-        Some(Self { path, original })
-    }
-
-    pub fn stage(&self) -> Result<TempDir> {
-        let mut builder = tempfile::Builder::new();
-        builder.prefix(".elsewhere-update-");
-        #[cfg(unix)]
+        let Some(path) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| installation_path(&exe))
+        else {
+            return Self::Manual;
+        };
+        if cfg!(target_os = "macos")
+            && super::setup::needs_move(&path, dirs::download_dir().as_deref())
         {
-            use std::os::unix::fs::PermissionsExt;
-            builder.permissions(fs::Permissions::from_mode(0o700));
+            return Self::MoveToApplications {
+                source: path,
+                state: super::Setup::Ready,
+            };
         }
-        builder
-            .tempdir_in(self.path.parent().context("Missing application folder")?)
-            .context("Cannot write to the application folder")
+        match Handle::from_path(binary(&path)) {
+            Ok(original) => Self::InPlace(Installation { path, original }),
+            Err(_) => Self::Manual,
+        }
+    }
+}
+
+fn stage_error(kind: io::ErrorKind) -> &'static str {
+    match kind {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
+            "Free up space on the installation disk and try again."
+        }
+        io::ErrorKind::ReadOnlyFilesystem | io::ErrorKind::PermissionDenied
+            if cfg!(target_os = "macos") =>
+        {
+            "The application folder isn’t writable. Quit Elsewhere and use Finder to install the latest release in ~/Applications."
+        }
+        io::ErrorKind::ReadOnlyFilesystem | io::ErrorKind::PermissionDenied => {
+            "The application folder isn’t writable. Install the latest release manually."
+        }
+        _ => "Couldn’t create a temporary folder beside the app. Check the drive and try again.",
+    }
+}
+
+pub(super) fn staging_dir(parent: &Path) -> io::Result<TempDir> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".elsewhere-update-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    builder.tempdir_in(parent)
+}
+
+impl Installation {
+    pub fn stage(&self) -> Result<TempDir> {
+        staging_dir(self.path.parent().context("Missing application folder")?).map_err(|error| {
+            let message = stage_error(error.kind());
+            anyhow::Error::new(error).context(message)
+        })
     }
 
     pub fn install(&self, prepared: Prepared) -> Result<PathBuf> {
@@ -79,7 +128,7 @@ impl Installation {
     }
 }
 
-fn checksum(path: &Path) -> Result<[u8; 32]> {
+pub(super) fn checksum(path: &Path) -> Result<[u8; 32]> {
     let mut hash = Sha256::new();
     io::copy(&mut File::open(path)?, &mut hash)?;
     Ok(hash.finalize().into())
@@ -232,14 +281,7 @@ fn unpack(dir: &Path) -> Result<PathBuf> {
 fn replace(from: &Path, to: &Path) -> Result<()> {
     use nix::libc;
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
-    ensure!(
-        Command::new("/usr/bin/codesign")
-            .args(["--verify", "--deep", "--strict"])
-            .arg(from)
-            .status()?
-            .success(),
-        "Invalid Mac application signature"
-    );
+    super::setup::verify(from)?;
     let from = CString::new(from.as_os_str().as_bytes())?;
     let to = CString::new(to.as_os_str().as_bytes())?;
     // SAFETY: both C strings outlive the call. Swap the entire signed bundle
@@ -265,6 +307,18 @@ fn replace(_: &Path, _: &Path) -> Result<()> {
     anyhow::bail!("Unsupported platform")
 }
 
+#[test]
+fn staging_errors_distinguish_capacity_from_permissions() {
+    use io::ErrorKind::*;
+    assert_eq!(stage_error(StorageFull), stage_error(QuotaExceeded));
+    assert_eq!(
+        stage_error(PermissionDenied),
+        stage_error(ReadOnlyFilesystem)
+    );
+    assert_ne!(stage_error(StorageFull), stage_error(PermissionDenied));
+    assert_ne!(stage_error(NotFound), stage_error(PermissionDenied));
+}
+
 // Exercise the actual packager and native filesystem on each release runner.
 // Both installations are disposable copies, never the running test executable.
 #[test]
@@ -285,6 +339,13 @@ fn replace_packaged_app() -> Result<()> {
     };
     let first = prepare(tempfile::tempdir_in(root.path())?)?;
     let path = root.path().join(first.payload.file_name().unwrap());
+    #[cfg(target_os = "macos")]
+    {
+        super::setup::copy_app(&first.payload, root.path())?;
+        assert!(first.payload.is_dir());
+        assert!(super::setup::copy_app(&first.payload, root.path()).is_err());
+    }
+    #[cfg(not(target_os = "macos"))]
     fs::rename(&first.payload, &path)?;
     let original = Handle::from_path(binary(&path))?;
     let app = Installation { path, original };
@@ -331,7 +392,7 @@ mod tests {
             let path = target.path.clone();
             let mut updates = Updates {
                 state: Update::Ready("1.0.0".parse().unwrap(), ready(&target)),
-                target: Some(target),
+                target: Target::InPlace(target),
                 task: None,
                 restart,
             };

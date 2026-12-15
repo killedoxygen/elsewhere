@@ -167,7 +167,10 @@ impl Desktop {
             }
         })
         .detach();
-        let view = View::new(app.preferences.tailnet, &app.preferences.kept);
+        let mut view = View::new(app.preferences.tailnet, &app.preferences.kept);
+        if app.updates.needs_install() {
+            view.ask(Dialog::Install, String::new());
+        }
         Self {
             app,
             view,
@@ -222,6 +225,9 @@ impl Desktop {
     // The system close button, window controls and confirmed quits all pass
     // through here. A cancelled prompt must never arm a later restart.
     fn can_close(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.installing() {
+            return false;
+        }
         if self.app.busy() || (!self.app.quitting && !self.app.edits.is_empty()) {
             if !self.app.quitting {
                 self.ask(Dialog::Quit { restart: false }, "");
@@ -263,7 +269,14 @@ impl Desktop {
         self.view.ask(dialog, prompt.into())
     }
 
+    fn installing(&self) -> bool {
+        self.app.updates.setup() == Some(crate::model::updates::Setup::Copying)
+    }
+
     fn dismiss(&mut self) {
+        if self.installing() && matches!(self.view.dialog, Some(Dialog::Install)) {
+            return;
+        }
         self.info = None;
         if matches!(
             self.view.dialog,

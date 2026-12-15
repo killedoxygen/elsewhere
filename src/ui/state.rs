@@ -27,6 +27,7 @@ pub enum Dialog {
     Info(Arc<Selection>),
     Settings,
     Updates,
+    Install,
     Keys,
     Review {
         source: engine::Side,

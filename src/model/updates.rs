@@ -2,10 +2,12 @@
 //! authorizes installation once the normal close checks have passed.
 mod install;
 mod release;
+mod setup;
+pub use setup::Setup;
 
 use super::{Event, Model};
-use anyhow::{Context, Result};
-use install::{Installation, Prepared};
+use anyhow::Result;
+use install::{Prepared, Target};
 use release::Package;
 pub use release::RELEASES;
 use semver::Version;
@@ -44,7 +46,7 @@ impl Update {
 
 pub struct Updates {
     pub state: Update,
-    target: Option<Installation>,
+    target: Target,
     task: Option<JoinHandle<()>>,
     pub restart: bool,
 }
@@ -53,14 +55,18 @@ impl Updates {
     pub(super) fn new() -> Self {
         Self {
             state: Update::Idle,
-            target: Installation::detect(),
+            target: Target::detect(),
             task: None,
             restart: false,
         }
     }
 
     pub fn supported(&self) -> bool {
-        self.target.is_some()
+        matches!(self.target, Target::InPlace(_))
+    }
+
+    pub fn needs_install(&self) -> bool {
+        self.setup().is_some()
     }
 
     pub fn ready(&self) -> bool {
@@ -81,10 +87,9 @@ impl Updates {
         let Update::Ready(_, prepared) = std::mem::take(&mut self.state) else {
             anyhow::bail!("The update is no longer ready");
         };
-        let target = self
-            .target
-            .as_ref()
-            .context("Update this installation manually")?;
+        let Target::InPlace(target) = &self.target else {
+            anyhow::bail!("Update this installation manually");
+        };
         let exe = target.install(prepared)?;
         Ok(std::mem::take(&mut self.restart).then_some(exe))
     }
@@ -138,7 +143,7 @@ impl Model {
     }
 
     pub fn download_update(&mut self) {
-        let (Some(target), Update::Available(package)) =
+        let (Target::InPlace(target), Update::Available(package)) =
             (&self.updates.target, &self.updates.state)
         else {
             return;

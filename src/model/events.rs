@@ -8,6 +8,7 @@ type Listed = Result<(Location, Option<Box<Listing>>)>;
 pub(super) enum Event {
     CheckUpdates,
     Update(tokio::task::Id, updates::Update),
+    MacSetup(updates::Setup),
     Hosts(u64, Vec<hosts::Host>),
     Tailnet(Devices),
     SignIn(u64, engine::remote::native::Challenge),
@@ -64,6 +65,7 @@ impl Model {
             match event {
                 Event::CheckUpdates => self.auto_check(),
                 Event::Update(id, state) => self.update_result(id, state),
+                Event::MacSetup(result) => self.updates.finish_setup(result),
                 Event::SignIn(id, challenge) => {
                     if self.attempts.values().any(|attempt| attempt.id == id)
                         && !challenge.respond.is_closed()

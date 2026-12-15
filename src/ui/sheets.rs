@@ -1,6 +1,7 @@
 //! What is asked over everything else. A prompt says the thing, then qualifies it in a
 //! quieter tone, and its button repeats the verb.
 mod info;
+mod install;
 mod keys;
 mod preview;
 mod review;
@@ -65,6 +66,7 @@ impl Desktop {
                     .child(form.view(p, cx)),
             ),
             Dialog::Settings | Dialog::Updates => (318., self.settings(cx).list),
+            Dialog::Install => (396., self.install_sheet(cx)),
             Dialog::Keys => (872., self.keys_sheet()),
             Dialog::Transfer(id) => (448., self.transfer_details(id, cx)),
             Dialog::Preview(side, node) => (760., self.preview(side, node, cx)),
@@ -337,6 +339,7 @@ impl Desktop {
         };
         let value = self.view.prompt.clone();
         let action = match dialog {
+            Dialog::Install => return self.submit_install(),
             Dialog::Find(side) => {
                 if value.trim().is_empty() {
                     return self.app.notice("Say what to look for.");
