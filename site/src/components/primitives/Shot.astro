@@ -29,7 +29,21 @@ const sources = await Promise.all([
 ]);
 ---
 
-<picture>
+<picture
+  style={compact && `--wide-shot: ${src.width} / ${src.height}; --compact-shot: ${compact.width} / ${compact.height}`}
+>
   {sources.map(source => <source {...source} {sizes} />)}
   <Image src={src} {alt} widths={widths(src)} {sizes} format="webp" loading="lazy" decoding="async" class={className} />
 </picture>
+
+<style>
+  /* Use the new layout's proportions while the previous source is still decoded. */
+  picture :global(img) {
+    aspect-ratio: var(--wide-shot, auto);
+    object-fit: cover;
+    object-position: top;
+  }
+  @media (max-width: 48rem) {
+    picture :global(img) { aspect-ratio: var(--compact-shot, auto); }
+  }
+</style>

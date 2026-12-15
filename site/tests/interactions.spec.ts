@@ -293,9 +293,22 @@ test('the first workspace has two panes and the layout examples work without scr
   await expect(panel.getByText(/Drag a tab/)).toBeVisible();
   await expect(panel.getByText(/arrow keys/)).toBeVisible();
   await panel.getByRole('radio').first().focus();
+  // Measure while the desktop pictures are still in memory, then let the
+  // compact files arrive. Neither the download nor switching panes may shift the panel.
+  const compact = Promise.withResolvers<void>();
+  await page.route('**/_astro/panes-*-compact.*', async route => {
+    await compact.promise;
+    await route.continue();
+  });
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 850 });
     const size = await panel.evaluate(el => [el.clientWidth, el.clientHeight]);
+    if (width === 390) {
+      compact.resolve();
+      await expect.poll(() => panel.locator('.enlarge img').evaluateAll(images =>
+        images.every(image => image instanceof HTMLImageElement && image.complete && image.currentSrc.includes('-compact.')),
+      )).toBe(true);
+    }
     for (const name of ['Three columns', 'Stacked panes', 'Four panes']) {
       const radio = panel.getByRole('radio', { name });
       await expect(radio).toBeChecked();
