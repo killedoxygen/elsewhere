@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="34 56 188 144" fill="currentColor">
+  <title>Elsewhere</title>
+  <path id="wave" d="M34 147L51 78Q53.5 68 64 65L91 57.5Q102 54.5 111 62.5L139 87C171 115 199 109 222 65C205 131 166 149 128 116C93 85.6 58 93 34 147Z"/>
+  <use xlink:href="#wave" transform="rotate(180 128 128)"/>
+</svg>

@@ -66,7 +66,18 @@ import { headerLinks, site } from '@/data/site';
     font-weight: 500;
   }
 
+  .hero__bar::before {
+    content: '';
+    flex: none;
+    inline-size: 1.5rem;
+    aspect-ratio: 188 / 144;
+    margin-inline-end: 0.625rem;
+    background: var(--bone);
+    mask: url('../../../../assets/elsewhere-mark.svg') center / contain no-repeat;
+  }
+
   .hero__version {
+    margin-inline-end: auto;
     color: #b7b3b3;
     font-variant-numeric: tabular-nums;
   }
@@ -223,13 +234,12 @@ import { headerLinks, site } from '@/data/site';
     .hero :global(.statement__rest) { display: inline; }
   }
 
-  @container wall (width < 19rem) {
+  @container wall (width < 21rem) {
     .hero__version { display: none; }
-    .hero__nav { inline-size: 100%; }
-    .hero__nav > :first-child { margin-inline-end: auto; }
   }
 
   @media (forced-colors: active) {
+    .hero__bar::before { background: CanvasText; }
     .hero__name { color: CanvasText; }
   }
 </style>

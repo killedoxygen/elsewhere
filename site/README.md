@@ -4,7 +4,7 @@ Astro builds the product page, local fonts and responsive screenshots into `dist
 
 ## Enable automatic deployments
 
-The [Site workflow](../.github/workflows/site.yml) runs on pull requests and pushes to `main` that change `site/` or the workflow itself. Each run installs the locked dependencies, type-checks and builds the site, runs a Wrangler dry run, then tests the built files in Chromium. Only successful runs on `main` can publish.
+The [Site workflow](../.github/workflows/site.yml) runs on pull requests and pushes to `main` that change `site/`, the [header mark](../assets/elsewhere-mark.svg), the [app icon](../assets/elsewhere.svg) or the workflow itself. Each run installs the locked dependencies, type-checks and builds the site, runs a Wrangler dry run, then tests the built files in Chromium. Only successful runs on `main` can publish.
 
 1. In Cloudflare, confirm your account has a [workers.dev subdomain](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/). The workflow creates or updates the Worker named `elsewhere-site` in [wrangler.jsonc](wrangler.jsonc). Change that name before deploying if it belongs to another project.
 2. Follow [Cloudflare’s GitHub Actions instructions](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/#1-authentication) to create a token using the **Edit Cloudflare Workers** template, scoped to the target account.
@@ -47,6 +47,7 @@ Playwright starts and stops Wrangler locally on port 18787. Set `CHROMIUM` to an
 
 ## Update the page
 
+- After editing the [desktop icon](../assets/elsewhere.svg) or the [small-size favicon](public/favicon.svg), run `node scripts/render-icons.mjs` from `site/` to refresh the desktop, browser and home screen PNGs.
 - [src/pages/index.astro](src/pages/index.astro) assembles the sections. Each section owns its layout in [src/components/sections](src/components/sections).
 - [src/data/copy.ts](src/data/copy.ts) contains the text. [src/styles/tokens.css](src/styles/tokens.css) controls the palette, type and spacing.
 - [src/data/release.ts](src/data/release.ts) selects the desktop release. After publishing it on GitHub, update the version, prerelease flag and list of packages with their sizes in bytes. [src/lib/release.ts](src/lib/release.ts) derives the download and checksum URLs. A desktop tag alone leaves the site on its chosen release.

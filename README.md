@@ -1,4 +1,4 @@
-# Elsewhere
+# ![Elsewhere](docs/banner.svg)
 
 A native file manager for folders here and elsewhere, with built-in SFTP, FTP, explicit FTPS, WebDAV and S3. Use one folder, keep others in tabs or tile folders side by side and above one another. The desktop and the [command line](docs/automation.md) share the same Rust transfer engine.
 
