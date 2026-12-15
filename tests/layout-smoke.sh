@@ -34,6 +34,13 @@ head -c 2097152 /dev/zero > "$local_dir/Studio.bin"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 size 1240
 capture dark 1240 idle
+# Enter More from opposite edges. The hint belongs under the same button.
+for x in 588 608; do
+    xdotool mousemove --window "$win" "$(pixels "$x")" "$(pixels 18)"
+    capture dark 1240 toolbar-hint
+    xdotool mousemove --window "$win" 4 4
+    sleep .12
+done
 # A connection tab keeps the same rail and a separate address field, both
 # beside an open folder and in a shallow tile below it.
 xdotool windowsize "$win" "$(pixels 1240)" "$(pixels 700)"
@@ -129,6 +136,8 @@ for theme in dark light; do
             key ctrl+1 End
             capture "$theme" "$width" last-row
             xdotool mousemove --window "$win" "$(pixels 24)" "$(pixels 477)"
+            # Wait through the normal tooltip delay.
+            sleep .65
             capture "$theme" "$width" corner-hover
         fi
         click "$(pixels 24)" "$(pixels 477)"

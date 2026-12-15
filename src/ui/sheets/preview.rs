@@ -188,7 +188,7 @@ impl Desktop {
             control(Icon::Close, p)
                 .tap("close-preview", cx, Self::dismiss)
                 .button_label("Close preview")
-                .tooltip(hint("Close preview (Esc)", p)),
+                .hint("Close preview (Esc)", p),
         );
         let height = (self.layout.height - 150.).clamp(60., 540.);
         col()

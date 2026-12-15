@@ -16,14 +16,19 @@ fn shadow(y: f32, blur: f32, color: Rgba, a: f32) -> BoxShadow {
 }
 
 /// A raised button seated in a shallow surround tinted with the primary ink.
-pub fn floating_button(p: Palette, face: impl IntoElement) -> Div {
+pub fn floating_button(p: Palette, face: impl IntoElement, right_accent: Option<Rgba>) -> Div {
     let rim = |weight| mix(p.raised, p.ink, weight);
     let (top, bottom) = if p.dark {
         (rim(0.33), rim(0.16))
     } else {
-        (rim(0.10), rim(0.23))
+        (rim(0.18), rim(0.31))
     };
     row()
+        .group("floating")
+        .relative()
+        .size(px(metric::CONTROL))
+        .flex_none()
+        .p(px(3.))
         .rounded_full()
         .justify_center()
         .bg(linear_gradient(
@@ -36,6 +41,15 @@ pub fn floating_button(p: Palette, face: impl IntoElement) -> Div {
             shadow(1., 2., rgb(0), if p.dark { 0.24 } else { 0.10 }),
             shadow(3., 8., rgb(0), if p.dark { 0.18 } else { 0.07 }),
         ])
+        // Keep the tint under the raised face so it follows the existing rim.
+        .when_some(right_accent, |s, color| {
+            let tint = linear_gradient(
+                90.,
+                linear_color_stop(Rgba { a: 0., ..color }, 0.68),
+                linear_color_stop(color, 0.97),
+            );
+            s.child(div().absolute().inset_0().rounded_full().bg(tint))
+        })
         .child(
             row()
                 .size_full()
@@ -47,7 +61,7 @@ pub fn floating_button(p: Palette, face: impl IntoElement) -> Div {
                     shadow(-1., 0., rgb(0), 0.08).inset(),
                     shadow(1., 2., rgb(0), if p.dark { 0.28 } else { 0.15 }),
                 ])
-                .hover(move |s| s.bg(p.raised_hover))
+                .group_hover("floating", move |s| s.bg(p.raised_hover))
                 .child(face),
         )
 }

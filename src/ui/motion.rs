@@ -5,7 +5,7 @@ use explorer::folder::Mode;
 use kit::motion::{CONTROL, Response, settle};
 use std::time::Instant;
 
-const SHELF: SpringConfig = SpringConfig::new(1156., 68., 1.);
+pub(super) const SLIDE: SpringConfig = SpringConfig::new(1156., 68., 1.);
 const OPEN: Duration = Duration::from_millis(130);
 
 const LAND: Duration = Duration::from_millis(650);
@@ -18,6 +18,7 @@ fn next_status(age: Duration) -> Option<Duration> {
 
 pub(super) struct Motion {
     pub now: Instant,
+    pub update_slide: Response,
     shelf: Response,
     in_settings: bool,
     veil: Response,
@@ -65,6 +66,7 @@ impl Motion {
     pub fn new() -> Self {
         Self {
             now: Instant::now(),
+            update_slide: Response::default(),
             shelf: Response::default(),
             in_settings: false,
             veil: Response::default(),
@@ -117,7 +119,7 @@ impl Desktop {
         if self
             .motion
             .shelf
-            .advance(self.motion.now, f32::from(show), SHELF, snap)
+            .advance(self.motion.now, f32::from(show), SLIDE, snap)
         {
             w.request_animation_frame();
         }
@@ -224,7 +226,7 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        Duration, Instant, Listing, Mode, OPEN, Pane, Response, SAMPLE, SHELF, SLOW, next_status,
+        Duration, Instant, Listing, Mode, OPEN, Pane, Response, SAMPLE, SLIDE, SLOW, next_status,
     };
 
     #[test]
@@ -253,13 +255,13 @@ mod tests {
     }
 
     #[test]
-    fn shelf_stays_in_bounds_through_repeated_reversals() {
+    fn shelf_and_update_button_stay_in_bounds_through_repeated_reversals() {
         let now = Instant::now();
         let mut x = Response::default();
         for frame in 0..100 {
             let time = now + Duration::from_millis(frame * 8);
             let target = f32::from(matches!(frame, 1..=12 | 16..=21 | 23..));
-            let moving = x.advance(time, target, SHELF, false);
+            let moving = x.advance(time, target, SLIDE, false);
             assert!((0.0..=1.0).contains(&x.value()));
             if frame > 60 {
                 assert!(!moving);

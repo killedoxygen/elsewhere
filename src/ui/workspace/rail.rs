@@ -152,7 +152,7 @@ impl Desktop {
                         .mb(px(LIFT))
                         .tap("show-shelf", cx, Desktop::toggle_shelf)
                         .when(self.menu.is_none(), |button| {
-                            button.tooltip(hint("Show the shelf", p))
+                            button.hint("Show the shelf", p)
                         }),
                 ));
             } else if !mac {
@@ -317,10 +317,10 @@ impl Desktop {
                 .mb(px(LIFT))
                 .mr(px(plan::MORE - metric::CONTROL))
                 .when(self.menu.is_none(), |button| {
-                    button.tooltip(hint(
+                    button.hint(
                         kit::format::count(plan.hidden(), "more folder", "more folders"),
                         p,
-                    ))
+                    )
                 }),
             );
         }
@@ -380,9 +380,7 @@ impl Desktop {
         face.tap(("behind", id), cx, move |d: &mut Self| {
             d.apply(Action::Bring(id))
         })
-        .when(self.menu.is_none(), |button| {
-            button.tooltip(hint(tooltip, p))
-        })
+        .when(self.menu.is_none(), |button| button.hint(tooltip, p))
         .context_menu(Menu::Tab(id), cx)
         .on_mouse_down(
             MouseButton::Middle,

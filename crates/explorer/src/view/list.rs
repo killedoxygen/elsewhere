@@ -2,7 +2,7 @@
 use super::{Host, Key, Look, State, columns, grid, lines::Lines, row};
 use crate::{Folder, folder::Mode};
 use gpui::{prelude::*, *};
-use kit::hint;
+use kit::Hint;
 use std::ops::Range;
 
 pub(super) fn draw<H: Host>(
@@ -60,10 +60,10 @@ fn visible<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) ->
                 row::draw(&shown, &lines, at, key, &look, details, cx)
             };
             let name = &shown.entry.name;
-            let row = row::react(shape, &shown, key, folder.generation, &look, cx)
-                .when(!compact && name.chars().count() > 24, |s| {
-                    s.tooltip(hint(name.clone(), look.palette))
-                });
+            let row = row::react(shape, &shown, key, folder.generation, &look, cx).when(
+                !compact && look.name_hints && name.chars().count() > 24,
+                |s| s.hint(name.clone(), look.palette),
+            );
             kit::slot(row).into_any_element()
         })
         .collect()

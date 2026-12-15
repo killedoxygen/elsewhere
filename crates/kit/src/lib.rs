@@ -31,4 +31,4 @@ pub use line::{Align, Line, answer, heading, line, opener, slot};
 pub use progress::progress_fill;
 pub use text::{PLAIN, STRONG, caption, detail, label, measure, word};
 pub use theme::{Palette, metric, mix, radius};
-pub use tooltip::hint;
+pub use tooltip::Hint;

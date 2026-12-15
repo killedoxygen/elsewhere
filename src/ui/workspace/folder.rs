@@ -164,6 +164,10 @@ impl Host for Desktop {
         let tab = self.app.folders.tab(key);
         let prefs = &self.app.preferences;
         let comparing = self.comparing();
+        let unobstructed = self.menu.is_none()
+            && self.view.dialog.is_none()
+            && self.shown_login().is_none()
+            && (!self.view.transfers || self.view.shelf);
         let summary = if comparing {
             self.comparison_summary(self.app.folders.side(side))
         } else {
@@ -175,16 +179,11 @@ impl Host for Desktop {
             active: side == self.app.folders.active,
             focused_row: tab
                 .filter(|t| t.id == self.app.folders.front(self.app.folders.active).id)
-                .filter(|_| {
-                    self.menu.is_none()
-                        && self.view.dialog.is_none()
-                        && self.editing.is_none()
-                        && self.shown_login().is_none()
-                        && (!self.view.transfers || self.view.shelf)
-                })
+                .filter(|_| unobstructed && self.editing.is_none())
                 .and_then(|t| t.folder.focus),
             local: tab.is_some_and(|tab| tab.is_here()),
             stale: self.app.stage(key) == Stage::Lost,
+            name_hints: unobstructed && !self.view.corner_hovered,
             details: Details {
                 widths: self.state(key).widths,
                 size: true,

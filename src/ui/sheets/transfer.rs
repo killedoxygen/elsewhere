@@ -55,7 +55,7 @@ impl Desktop {
                         control(Icon::Open, p)
                             .size(px(24.))
                             .action(("open", id), cx, Action::EditFile(file.clone()))
-                            .tooltip(hint("Open it again", p)),
+                            .hint("Open it again", p),
                     )
                     .child(
                         control(Icon::Folder, p)
@@ -65,13 +65,13 @@ impl Desktop {
                                 cx,
                                 Action::ShowInSystem(edit.copy.directory.path().to_owned()),
                             )
-                            .tooltip(hint("Show your copy", p)),
+                            .hint("Show your copy", p),
                     )
                     .child(
                         control(Icon::Close, p)
                             .size(px(24.))
                             .action(("stop", id), cx, Action::StopEdit(id))
-                            .tooltip(hint("Stop watching this file", p)),
+                            .hint("Stop watching this file", p),
                     )
             };
             rows = rows.child(
@@ -305,7 +305,7 @@ impl Desktop {
                                 .on_click(cx.listener(move |_, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(digest.clone()))
                                 }))
-                                .tooltip(hint("Copy the whole of it", p)),
+                                .hint("Copy the whole of it", p),
                         ),
                 );
             }

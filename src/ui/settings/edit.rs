@@ -138,7 +138,7 @@ impl Desktop {
                                 }
                             })
                             .button_label("Cancel edit")
-                            .tooltip(hint("Cancel", p)),
+                            .hint("Cancel", p),
                     )
                     .child(
                         primary("Save", p)

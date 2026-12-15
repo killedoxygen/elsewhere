@@ -4,6 +4,7 @@ use super::*;
 use kit::motion::settle;
 use std::time::Instant;
 
+const MAX_WIDTH: f32 = 520.;
 const OFFER: Duration = Duration::from_secs(8);
 const MESSAGE: Duration = Duration::from_secs(6);
 const ENTER: Duration = Duration::from_millis(170);
@@ -53,7 +54,7 @@ impl Pending {
 impl Desktop {
     // Keep a centered notification clear of the Settings hit target.
     fn notice_width(&self) -> f32 {
-        self.layout.width - 2. * (metric::CONTROL + 16.)
+        (self.layout.width - 2. * (metric::CONTROL + 16.)).min(MAX_WIDTH)
     }
 
     pub(super) fn pending_edits(
@@ -126,13 +127,13 @@ impl Desktop {
             })
             .button_label("Review pending changes")
             .aria_description(message.clone())
-            .tooltip(hint(self.keys("Review next", "⇧ J"), p));
+            .hint(self.keys("Review next", "⇧ J"), p);
         let close = control(Icon::Close, p)
             .tap("hide-pending", cx, move |d: &mut Self| {
                 d.dismissed_review = Some(pending);
             })
             .button_label("Dismiss notification")
-            .tooltip(hint("Dismiss and keep in Transfers", p));
+            .hint("Dismiss and keep in Transfers", p);
         let icon = if pending.first.is_some() {
             Icon::Warning
         } else {
@@ -204,7 +205,7 @@ impl Desktop {
                         d.update_notice_until = Some(Instant::now())
                     })
                     .button_label("Dismiss update notification")
-                    .tooltip(hint("Dismiss and keep in Settings", p)),
+                    .hint("Dismiss and keep in Settings", p),
             );
         Some(self.timed_notice(body, OFFER - left, left, w, cx))
     }
@@ -229,10 +230,22 @@ impl Desktop {
         if status.is_none() && review.is_none() && update.is_none() {
             return None;
         }
+        // Reserve room for both buttons before hover so the notice stays put
+        // while the pointer moves between Settings and Update.
+        let corner_width = workspace::CORNER_CLEARANCE + metric::INSET + metric::CONTROL;
+        let above_corner = !self.view.shelf
+            && self.settings.is_none()
+            && self.layout.width < MAX_WIDTH + 2. * corner_width
+            && self.update_action().is_some();
+        let bottom = if above_corner {
+            18. + metric::CONTROL
+        } else {
+            18.
+        };
         Some(
             col()
                 .absolute()
-                .bottom(px(18.))
+                .bottom(px(bottom))
                 .left_0()
                 .right_0()
                 .items_center()
@@ -258,7 +271,7 @@ impl Desktop {
                 return None;
             }
             let body = surface(self.palette, kit::Layer::Popover)
-                .max_w(px(self.notice_width().min(520.)))
+                .max_w(px(self.notice_width()))
                 .px(px(14.))
                 .py(px(9.))
                 .text_size(px(12.))

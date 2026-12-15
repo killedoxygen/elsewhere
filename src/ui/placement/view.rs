@@ -65,10 +65,10 @@ impl Desktop {
                     .opacity(plan.slide.progress)
                     .id("placement-hint")
                     .when(self.menu.is_none() && !plan.dragging(), |s| {
-                        s.tooltip(hint(
+                        s.hint(
                             format!("Open pane    {OPEN_KEY}\nRight-click for placement"),
                             p,
-                        ))
+                        )
                     }),
             )
             .when(self.menu.is_none(), |s| s.children(guidance(plan, slot, p)))

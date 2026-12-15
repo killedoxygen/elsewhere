@@ -79,7 +79,7 @@ impl Desktop {
         }
         let close = control(Icon::Close, p)
             .tap("leave-search", cx, |d: &mut Self| d.app.search = None)
-            .tooltip(hint("Back to folder", p));
+            .hint("Back to folder", p);
         let header = row()
             .flex_none()
             .gap(px(8.))
@@ -140,7 +140,7 @@ impl Desktop {
                                         d.reveal_match(side, i)
                                     }
                                 })
-                                .tooltip(hint(node.location().label(), p)),
+                                .hint(node.location().label(), p),
                         )
                     })
                     .collect()

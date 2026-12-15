@@ -3,7 +3,7 @@ use crate::{
     icons::{Icon, glyph},
     layout::row,
     theme::{Palette, metric},
-    tooltip::hint,
+    tooltip::Hint,
 };
 use gpui::{prelude::*, *};
 use std::borrow::Cow;
@@ -192,14 +192,14 @@ pub fn buttons<V: Framed>(maximized: bool, p: Palette, cx: &Context<V>) -> Div {
         .into_any_element();
     let minimise = face("minimise", dash)
         .hover(move |s| s.bg(p.behind))
-        .tooltip(hint("Minimise", p));
+        .hint("Minimise", p);
     let maximise = face("maximise", frame)
         .hover(move |s| s.bg(p.behind))
-        .tooltip(hint(if maximized { "Restore" } else { "Maximise" }, p));
+        .hint(if maximized { "Restore" } else { "Maximise" }, p);
     let close = face("close", cross)
         .group("close")
         .hover(move |s| s.bg(p.there))
-        .tooltip(hint("Close", p));
+        .hint("Close", p);
     #[cfg(target_os = "windows")]
     let (minimise, maximise, close) = {
         let _ = cx;

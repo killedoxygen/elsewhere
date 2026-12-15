@@ -70,7 +70,7 @@ impl Desktop {
                 note.summary.clone()
             })
             .when(focused, |s| s.aria_active_descendant())
-            .tooltip(hint("View release on GitHub", p));
+            .hint("View release on GitHub", p);
         let meta = row()
             .ml(px(-6.))
             .gap(px(8.))

@@ -205,7 +205,7 @@ impl Desktop {
                 line.into_row()
                     .mt(px(4.))
                     .action("pause-or-carry-on", cx, Action::Batch(batch))
-                    .tooltip(hint(self.keys(words, "."), p))
+                    .hint(self.keys(words, "."), p)
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(|d, e: &MouseDownEvent, _, cx| {
@@ -293,7 +293,7 @@ impl Desktop {
                     .note(Some(format!("It {}.", jobs::short_reason(error)).into()))
                     .into_row()
                     .tap(("why", id), cx, move |d: &mut Self| d.details(id))
-                    .tooltip(hint(error.clone(), p))
+                    .hint(error.clone(), p)
                     .into_any_element()
             }
             Line::Job(index) => self.transfer_row(index, cx).into_any_element(),

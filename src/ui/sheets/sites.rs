@@ -53,10 +53,10 @@ impl Desktop {
                                     d.app.save_book();
                                 }
                             })
-                            .tooltip(hint(
+                            .hint(
                                 "A live site says so before anything on it is deleted or replaced",
                                 p,
-                            )),
+                            ),
                     )
                     .trail(
                         row()

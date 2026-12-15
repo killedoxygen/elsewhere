@@ -167,7 +167,7 @@ impl Desktop {
                     .button_label("Tab options")
                     .context_menu(Menu::Past(side), cx)
                     .when(self.menu.is_none(), |button| {
-                        button.tooltip(hint(what.to_owned(), p))
+                        button.hint(what.to_owned(), p)
                     }),
             );
         }
@@ -194,9 +194,7 @@ impl Desktop {
             return tab.child(
                 self.menu_button(name, ("connection-tab", id), Menu::Tab(id), cx)
                     .button_label(face.name.clone())
-                    .when(self.menu.is_none(), |button| {
-                        button.tooltip(hint(face.name, p))
-                    }),
+                    .when(self.menu.is_none(), |button| button.hint(face.name, p)),
             );
         }
         let tooltip = front
@@ -205,9 +203,7 @@ impl Desktop {
         let title = name
             .tap(("address", id), cx, move |d: &mut Self| d.open_path(side))
             .button_label(format!("Edit path {tooltip}"))
-            .when(self.menu.is_none(), |button| {
-                button.tooltip(hint(tooltip, p))
-            })
+            .when(self.menu.is_none(), |button| button.hint(tooltip, p))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |d, e: &MouseDownEvent, _, cx| {
@@ -223,7 +219,7 @@ impl Desktop {
                 self.menu_button(menu, ("ancestors", id), Menu::Ancestors(side), cx)
                     .button_label("Show path and enclosing folders")
                     .when(self.menu.is_none(), |button| {
-                        button.tooltip(hint("Show path and enclosing folders", p))
+                        button.hint("Show path and enclosing folders", p)
                     }),
             );
         }

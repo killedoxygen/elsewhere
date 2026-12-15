@@ -35,8 +35,7 @@ impl Desktop {
                     .child(self.shelf(cx)),
             );
         }
-        let corner = (!self.view.shelf && self.placement.is_none() && !cx.has_active_drag())
-            .then(|| self.settings_corner(cx));
+        let corner = self.settings_corner(w, cx);
         if let Some(page) = &self.settings {
             return layout.child(self.settings_page(page, cx)).children(corner);
         }

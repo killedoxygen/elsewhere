@@ -186,7 +186,7 @@ impl Desktop {
                     .mr(px(4.))
                     .tap("show-shelf", cx, Self::toggle_shelf)
                     .button_label("Show sidebar")
-                    .tooltip(hint(self.keys("Show sidebar", "B"), p)),
+                    .hint(self.keys("Show sidebar", "B"), p),
             );
         } else if self.view.shelf {
             let before = (column.inset - lead - 12.).max(0.);
@@ -207,7 +207,7 @@ impl Desktop {
                         .child(detail(back, p.ink_2))
                         .tap(back, cx, Self::settings_back)
                         .button_label(back)
-                        .tooltip(hint(format!("{back}   Esc"), p)),
+                        .hint(format!("{back}   Esc"), p),
                 );
         }
         rail = rail

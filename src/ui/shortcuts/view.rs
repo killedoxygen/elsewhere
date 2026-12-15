@@ -119,7 +119,7 @@ impl Desktop {
                     |s| s.child(glyph(Icon::Rename, p.ink_2).size(px(16.))),
                 ))
                 .id(("binding", i))
-                .tooltip(hint(fixed.unwrap_or("Change shortcut"), p))
+                .hint(fixed.unwrap_or("Change shortcut"), p)
                 .when(fixed.is_none(), |s| {
                     s.cursor_pointer().on_click(cx.listener(move |d, _, _, cx| {
                         cx.stop_propagation();

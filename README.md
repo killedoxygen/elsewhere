@@ -53,7 +53,9 @@ On older builds, macOS can [launch a downloaded app from a temporary read-only l
 
 The Windows ZIP, macOS app and Linux AppImage check GitHub Releases at startup and every six hours. Elsewhere downloads a newer build in the background and verifies its size and SHA-256 against the GitHub release metadata. Stable builds stay on stable releases. Prerelease builds also see newer prereleases.
 
-Open **Settings → Updates** to see the installed version and check for a new build. When an update is ready, close Elsewhere normally to install it, choose **Restart now** in the notification, or use **Update and restart** in Settings. The usual prompts for active transfers and files in your editor still apply. Closing during a download discards the incomplete update.
+Open **Settings → Updates** to see the installed version and check for a new build. When an update is available, the right edge of the floating **Settings** button lights up in coral. Hover over the button to reveal the update action on its right. With the sidebar open, the action appears just above **Settings**.
+
+When an update is ready, close Elsewhere normally to install it, choose **Restart now** in the notification, or use **Update and restart** in Settings. The usual prompts for active transfers and files in your editor still apply. Closing during a download discards the incomplete update.
 
 Choose **View changelog** to search [release notes](CHANGELOG.md) offline. Update checks add newer release summaries to the list. Select a version number to open its full release on GitHub.
 

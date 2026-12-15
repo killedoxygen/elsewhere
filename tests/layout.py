@@ -19,6 +19,13 @@ dark = theme == "dark"
 def inspect(frame):
     # The surface at the end of the last row identifies the actual theme.
     r, g, b = frame.getpixel((w - int(14 * scale), h - int(20 * scale)))
+    if state == "toolbar-hint":
+        # A 28-point hint sits six points below More, centred at x=598.
+        for x in (560, 636):
+            for y in (42, 62):
+                sample = frame.getpixel((round(x * scale), round(y * scale)))
+                assert sample == (39, 36, 37), (name, x, y, sample)
+        return
     if state in ("columns", "delayed", "canceled"):
         # Two minimum-width panes on the right, one with an overflow menu.
         def ink(offset, x1, y1, x2, y2):
@@ -95,9 +102,10 @@ def inspect(frame):
         return
     assert max(r, g, b) < 70 if dark else min(r, g, b) > 200, (name, r, g, b)
     if state in ("last-row", "corner-hover"):
-        # The floating button leaves the entire last row in the viewport.
-        selected = frame.getpixel((round(120 * scale), h - round(4 * scale)))
-        assert selected[0] - selected[1] > 9, (name, selected)
+        # Hovering Settings leaves the selected row visible beside it.
+        for bottom in (4, 12):
+            selected = frame.getpixel((round(120 * scale), h - round(bottom * scale)))
+            assert selected[0] - selected[1] > 9, (name, bottom, selected)
     if state in ("idle", "last-row", "corner-hover", "settings-no-sidebar", "settings-error"):
         # A muted surround and a raised center share a normal toolbar
         # button's footprint. Check either side away from the glyph.

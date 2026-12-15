@@ -88,7 +88,7 @@ impl Desktop {
                             d.reset_address(id, "")
                         })
                         .button_label("Clear address")
-                        .tooltip(hint("Clear address   Esc", p)),
+                        .hint("Clear address   Esc", p),
                 )
             })
             .map(|s| {
@@ -97,7 +97,7 @@ impl Desktop {
                         enter
                             .tap(("go", id), cx, move |d: &mut Self| d.go(id, false))
                             .button_label("Go there")
-                            .tooltip(hint("Go there", p)),
+                            .hint("Go there", p),
                     )
                 } else {
                     s.child(enter.opacity(0.5))
@@ -130,7 +130,7 @@ impl Desktop {
             .action(("cancel-open", id), cx, Action::CancelConnect(id))
             .button_label("Cancel connection")
             .aria_keyshortcuts("Escape")
-            .tooltip(hint("Cancel connection   Esc", p));
+            .hint("Cancel connection   Esc", p);
         field.child(
             Reveal::Hint.show(
                 ("connecting", id),
@@ -144,7 +144,7 @@ impl Desktop {
                             .id(("connection-status", id))
                             .role(Role::Status)
                             .aria_label(status)
-                            .tooltip(hint(host.to_owned(), p)),
+                            .hint(host.to_owned(), p),
                     )
                     .child(cancel),
             ),

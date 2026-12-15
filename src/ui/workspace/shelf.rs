@@ -26,7 +26,7 @@ impl Desktop {
         let hide = control(Icon::Sidebar, p)
             .mb(px(super::rail::LIFT))
             .tap("hide-shelf", cx, Desktop::toggle_shelf)
-            .tooltip(hint(self.keys("Put the shelf away", "B"), p));
+            .hint(self.keys("Put the shelf away", "B"), p);
         let mut head = row()
             .h(px(RAIL))
             .flex_none()
@@ -71,8 +71,9 @@ impl Desktop {
                 .into_row()
                 .tap("all-transfers", cx, |d: &mut Self| d.view.transfers = true),
         )
+        .children(self.update_action().map(|update| update.shelf_entry(p, cx)))
         .child(
-            self.settings_entry(entry(Icon::Sliders, "Settings", self.settings.is_some(), p))
+            entry(Icon::Sliders, "Settings", self.settings.is_some(), p)
                 .into_row()
                 .tap("settings", cx, Desktop::open_settings)
                 .button_label("Settings")

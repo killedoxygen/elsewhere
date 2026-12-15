@@ -212,7 +212,7 @@ impl Desktop {
                         d.app.notice("Key copied.");
                         cx.notify()
                     }))
-                    .tooltip(hint("Copy the whole key", p)),
+                    .hint("Copy the whole key", p),
             )
     }
 

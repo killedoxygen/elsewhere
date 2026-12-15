@@ -69,7 +69,7 @@ impl Tools {
                     .action(("dismiss-tab", id), cx, Action::CloseTab(id))
                     .button_label("Close tab")
                     .when(d.menu.is_none(), |button| {
-                        button.tooltip(hint(d.keys("Close tab", "W"), p))
+                        button.hint(d.keys("Close tab", "W"), p)
                     }),
             );
         } else if self.browsing {
@@ -84,7 +84,7 @@ impl Tools {
                 .mb(px(LIFT))
                 .button_label(format!("View, {}", mode.label()))
                 .when(d.menu.is_none(), |button| {
-                    button.tooltip(hint(format!("Change view ({})", mode.label()), p))
+                    button.hint(format!("Change view ({})", mode.label()), p)
                 }),
             );
         }
@@ -113,7 +113,7 @@ impl Tools {
             d.menu_button(more, ("more", side.0), Menu::More(side), cx)
                 .mb(px(LIFT))
                 .button_label(name.clone())
-                .when(d.menu.is_none(), |button| button.tooltip(hint(name, p))),
+                .when(d.menu.is_none(), |button| button.hint(name, p)),
         );
         if self.buttons {
             bar = bar.child(kit::window::buttons(d.chrome.maximized, p, cx).mb(px(LIFT)));
@@ -156,7 +156,7 @@ impl Desktop {
                 .action(("up", side.0), cx, Action::History(side, Nav::Go))
                 .button_label("Up one folder")
                 .when(self.menu.is_none(), |button| {
-                    button.tooltip(hint(format!("Up to {name} (Alt ↑)"), p))
+                    button.hint(format!("Up to {name} (Alt ↑)"), p)
                 })
                 .into_any_element()
         } else {
@@ -188,11 +188,11 @@ impl Desktop {
                 button.opacity(handoff.controls())
             })
             .when(self.menu.is_none() && self.placement.is_none(), |button| {
-                button.tooltip(hint(
+                button.hint(
                     self.keys("New tab", "⇧ T")
                         + "\nDrag to a pane edge to split\nRight-click for pane layout",
                     p,
-                ))
+                )
             });
         self.draggable_add(add, side, cx)
     }
@@ -218,7 +218,7 @@ impl Desktop {
         .tap("queue", cx, |d: &mut Self| d.view.transfers = true)
         .button_label(format!("Transfers, {label} pending"))
         .when(self.menu.is_none() && !self.view.transfers, |button| {
-            button.tooltip(hint(self.keys("Transfers", "J"), p))
+            button.hint(self.keys("Transfers", "J"), p)
         })
     }
 }

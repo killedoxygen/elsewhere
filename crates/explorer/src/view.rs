@@ -88,6 +88,8 @@ pub struct Look {
     pub local: bool,
     /// The listing is out of date and cannot be acted on: it is drawn fainter.
     pub stale: bool,
+    /// Full names can be shown when no other surface is over the row.
+    pub name_hints: bool,
     pub details: Details,
     /// What the heading row says beside Name, in place of the count.
     pub summary: Option<SharedString>,
@@ -110,6 +112,7 @@ impl Look {
             focused_row: None,
             local: true,
             stale: false,
+            name_hints: true,
             details: Details::default(),
             summary: None,
             summary_strong: false,

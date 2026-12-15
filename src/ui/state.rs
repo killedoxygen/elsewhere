@@ -167,6 +167,7 @@ pub struct View {
     pub places: Vec<places::Place>,
     /// The shelf is on show this frame.
     pub shelf: bool,
+    pub corner_hovered: bool,
 }
 
 impl View {

@@ -245,7 +245,7 @@ impl Desktop {
             } else {
                 answer.id(("offline", i))
             };
-            list = list.child(answer.tooltip(hint(tooltip, p)));
+            list = list.child(answer.hint(tooltip, p));
             index += 1;
         }
         if !typed && !ssh_header && self.app.catalog.hidden > 0 {

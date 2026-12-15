@@ -88,10 +88,7 @@ impl Desktop {
                         d.toggle_aliases(tab, false)
                     })
                     .button_label(name)
-                    .tooltip(hint(
-                        self.keys("Grouped aliases and local entries", "⇧ H"),
-                        p,
-                    )),
+                    .hint(self.keys("Grouped aliases and local entries", "⇧ H"), p),
             );
         }
         header.child(self.address_toggle(tab, ask.show_addresses, "ssh-addresses", cx))
@@ -117,7 +114,7 @@ impl Desktop {
             })
             .button_label(label)
             .when(self.menu.is_none(), |button| {
-                button.tooltip(hint(self.keys(label, "I"), p))
+                button.hint(self.keys(label, "I"), p)
             })
     }
 }

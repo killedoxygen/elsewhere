@@ -25,8 +25,8 @@ use engine::Side;
 use gpui::{prelude::*, *};
 use kit::motion::{Reveal, entrance, popover};
 use kit::{
-    ButtonLabel, Icon, Input, Palette, STRONG, Tap, base, button, caption, col, control, detail,
-    glyph, hint, label, metric, primary, row, surface, tick,
+    ButtonLabel, Hint, Icon, Input, Palette, STRONG, Tap, base, button, caption, col, control,
+    detail, glyph, label, metric, primary, row, surface, tick,
     window::{Chrome, Framed, system_dark},
     word,
 };
