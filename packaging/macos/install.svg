@@ -1,10 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="640" viewBox="0 0 560 320">
-  <!-- Render with the two Inter weights from crates/kit/assets to install@2x.png. -->
-  <rect width="560" height="320" fill="#f3f1ed"/>
-  <g text-anchor="middle" font-family="Inter, sans-serif" fill="#211e1f">
-    <text x="280" y="52" font-size="21" font-weight="600" letter-spacing="-.6">Drag Elsewhere to Applications</text>
-    <text x="280" y="269" font-size="14">Eject this disk, then open Elsewhere from Applications.</text>
-    <text x="280" y="291" font-size="13" fill="#645d60">If macOS can’t verify the app, see the guide on the release page.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1128" height="704" viewBox="0 0 564 352">
+  <!-- Render with the Inter fonts in crates/kit/assets to install@2x.png.
+       Finder draws the icons and their labels. Allow 4 pt of bleed at right and 32 pt below. -->
+  <defs>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#fffdfa"/>
+      <stop offset="1" stop-color="#f6f3f0"/>
+    </linearGradient>
+    <linearGradient id="ribbon">
+      <stop stop-color="#f47e50"/>
+      <stop offset=".54" stop-color="#f13c40"/>
+      <stop offset="1" stop-color="#dc163b"/>
+    </linearGradient>
+    <pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="1.05" fill="#ec4b40"/>
+    </pattern>
+    <radialGradient id="fade">
+      <stop stop-color="white" stop-opacity=".31"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="corners">
+      <ellipse cx="0" cy="0" rx="112" ry="98" fill="url(#fade)"/>
+      <ellipse cx="564" cy="325" rx="112" ry="98" fill="url(#fade)"/>
+    </mask>
+  </defs>
+  <rect width="564" height="352" fill="url(#paper)"/>
+  <rect width="564" height="352" fill="url(#dots)" mask="url(#corners)"/>
+  <g text-anchor="middle" font-family="Inter, sans-serif">
+    <text x="282" y="52" font-size="21" font-weight="600" letter-spacing="-.65" fill="#211e1f">Drag Elsewhere to Applications</text>
+    <text x="282" y="257" font-size="14" letter-spacing="-.18" fill="#312e2f">Eject the disk, then open Elsewhere from Applications.</text>
+    <text x="282" y="278" font-size="12.5" letter-spacing="-.15" fill="#665f60">If macOS can’t verify Elsewhere, see the GitHub release notes.</text>
   </g>
-  <path d="M225 146h110m-14-14 14 14-14 14" stroke="#e02c42" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <!-- The drag path follows the wave in the app icon. -->
+  <path d="M227 149 C246 128 262 129 282 144 S317 161 337 139 M322 139 H337 V154"
+        fill="none" stroke="url(#ribbon)" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

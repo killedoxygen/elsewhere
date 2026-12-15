@@ -76,7 +76,8 @@ CONTROL
     "$stage/tools/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: \
       --require-hashes -r packaging/macos/requirements.txt
     cp packaging/macos/install@2x.png "$stage/"
-    sips -z 320 560 "$stage/install@2x.png" --out "$stage/install.png" >/dev/null
+    # Keep the extra 4 pt of artwork that covers Finder's horizontal inset.
+    sips --resampleWidth 564 "$stage/install@2x.png" --out "$stage/install.png" >/dev/null
     "$stage/tools/bin/python" -m dmgbuild -s packaging/macos/dmg.py -D "stage=$stage" \
       "Install Elsewhere" "$base.dmg"
     ;;
