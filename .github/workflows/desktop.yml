@@ -54,7 +54,8 @@ jobs:
           if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null ||
              ! git diff --quiet --no-renames "$BEFORE" "$GITHUB_SHA" -- \
                 Cargo.toml Cargo.lock 'crates/*/Cargo.toml' build.rs packaging/ \
-                src/model/updates.rs src/model/updates/ .github/scripts/updater-test.py; then
+                src/model/updates.rs src/model/updates/ .github/scripts/updater-test.py \
+                .github/workflows/native.yml .github/scripts/linux-deps.sh; then
             echo 'packages=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Validate the tag and look for tested packages
