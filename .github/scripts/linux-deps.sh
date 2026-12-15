@@ -1,6 +1,33 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Restore Rust artifacts while apt runs. A failed or interrupted install
+# must stop the job before the first compile.
+case "$1" in
+    start)
+        dir=$(mktemp -d "$RUNNER_TEMP/deps.XXXXXXXX")
+        echo "LINUX_DEPS=$dir" >> "$GITHUB_ENV"
+        (
+            status=0
+            bash "$0" "$2" || status=$?
+            echo "$status" > "$dir/status"
+        ) </dev/null > "$dir/log" 2>&1 &
+        exit 0
+        ;;
+    wait)
+        for _ in {1..300}; do
+            [[ -s $LINUX_DEPS/status ]] && break
+            sleep 1
+        done
+        cat "$LINUX_DEPS/log"
+        if [[ ! -s $LINUX_DEPS/status ]]; then
+            echo "::error::Timed out installing Linux dependencies"
+            exit 1
+        fi
+        exit "$(cat "$LINUX_DEPS/status")"
+        ;;
+esac
+
 # Both runners link the app and exercise it under Xvfb.
 packages=(
     openssh-server openssh-sftp-server xvfb xauth xdotool

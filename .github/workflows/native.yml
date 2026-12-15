@@ -26,17 +26,28 @@ jobs:
     runs-on: ${{ inputs.os }}
     steps:
       - &checkout
+        if: runner.os != 'Windows'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      # Windows git checkout and cleanup can take 40s. These jobs need the
+      # exact files at the triggering SHA, including the merge commit on PRs.
+      - &windows
+        name: Extract the Windows build source
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xzf - --strip-components=1
+          # Avoid unstable Windows 8.3 aliases in AWS-LC's source paths.
+          echo "CARGO_HOME=$(cygpath -aw "$RUNNER_TEMP/cargo")" >> "$GITHUB_ENV"
+      - &linux-start
+        name: Start installing Linux dependencies
+        if: runner.os == 'Linux'
+        run: bash .github/scripts/linux-deps.sh start ${{ github.job }}
       - name: Install stable Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target ${{ inputs.target }} --no-self-update
-      # On Windows the runner's temp drive has 8.3 aliases disabled. AWS-LC
-      # otherwise records a short source path that can change after extraction.
-      - &registry
-        name: Keep Windows crate paths stable
-        if: runner.os == 'Windows'
-        run: '"CARGO_HOME=$env:RUNNER_TEMP\cargo" >> $env:GITHUB_ENV'
       - &cache
         name: Restore Rust dependencies and compiled crates
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -45,9 +56,9 @@ jobs:
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - &linux
-        name: Install Linux dependencies
+        name: Require Linux dependencies
         if: runner.os == 'Linux'
-        run: bash .github/scripts/linux-deps.sh ${{ github.job }}
+        run: bash .github/scripts/linux-deps.sh wait
       - run: cargo +stable fmt --all --check
         if: inputs.target == 'x86_64-unknown-linux-gnu'
       - run: cargo +stable clippy --locked --target ${{ inputs.target }} --all-targets -- -D warnings
@@ -99,9 +110,10 @@ jobs:
     runs-on: ${{ inputs.os }}
     steps:
       - *checkout
+      - *windows
+      - *linux-start
       - name: Install stable Rust
         run: rustup toolchain install stable --profile minimal --target ${{ inputs.target }} --no-self-update
-      - *registry
       - name: Select link optimization for development builds
         shell: bash
         run: |
