@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Real GPUI frames on X11. Optionally keep captures in ELSEWHERE_SCREENSHOTS.
+# Real GPUI frames on X11. Pass individual scales or run both by default.
+# Optionally keep captures in ELSEWHERE_SCREENSHOTS.
 set -euo pipefail
 
 if [[ ${1:-} != --in-xvfb ]]; then
-    for scale in 1 1.5; do
+    if (( $# == 0 )); then set -- 1 1.5; fi
+    for scale in "$@"; do
         GPUI_X11_SCALE_FACTOR=$scale xvfb-run -a -s '-screen 0 2048x1280x24' bash "$0" --in-xvfb
     done
     exit
