@@ -30,14 +30,8 @@ fn pane() {
     let mut pane = Folder::new(path.clone());
     let entries: Vec<_> = (0..25_000)
         .map(|i| Entry {
-            name: format!("Photo-{i:05}.jpg"),
-            kind: Kind::File,
-            hidden: false,
             size: i,
-            modified: None,
-            target: None,
-            details: Default::default(),
-            permissions: None,
+            ..Entry::new(format!("Photo-{i:05}.jpg"), Kind::File)
         })
         .collect();
     let parent = Location::Remote("/photos".into());

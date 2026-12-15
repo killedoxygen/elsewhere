@@ -1,27 +1,13 @@
 //! One listed thing, drawn as a line. Every state it can be in keeps the one row height
 //! and says what is true of the file in words beside its name.
-use super::{Destination, Details, Host, Intent, Key, Look, Mark, Target, drag, object_for};
-use crate::{Entry, Kind};
+use super::{
+    Destination, Details, Host, Intent, Key, Look, Mark, Target, drag,
+    lines::{Lines, Shown},
+    object_for,
+};
+use crate::{Entry, Kind, folder::Mode};
 use gpui::{prelude::*, *};
-use kit::{Align, Line, format, hint, line, opener, row};
-
-/// Everything a row is drawn from.
-pub(super) struct Shown<'a> {
-    pub entry: &'a Entry,
-    pub target: Target,
-    pub depth: usize,
-    /// The row is part of a tree: it keeps room for the chevron whether it has one or not.
-    pub tree: bool,
-    /// A folder that can open in place, and whether it is open.
-    pub unfolded: Option<bool>,
-    pub selected: bool,
-    /// The rows above and below are selected too, so the fills run together.
-    pub above: bool,
-    pub below: bool,
-    pub mark: Mark,
-    /// The listing this row belongs to.
-    pub generation: u64,
-}
+use kit::{Align, Line, format, line, opener, row};
 
 /// The part every layout shares: the object, the name or the field it is typed in, the
 /// note, and what the line is drawn on.
@@ -160,109 +146,65 @@ fn chevron<H: Host>(
 
 /// A row of a list or a tree.
 pub(super) fn draw<H: Host>(
-    shown: Shown<'_>,
+    item: &Shown<'_>,
+    lines: &Lines,
+    at: usize,
     key: Key,
     look: &Look,
     details: Details,
     cx: &Context<H>,
-) -> AnyElement {
-    let Shown {
-        entry,
-        target,
-        depth,
-        tree,
-        unfolded,
-        selected,
-        above,
-        below,
-        mark,
-        generation,
-    } = shown;
-    let mut line = face(entry, &mark, selected, look)
-        .indent(depth)
-        .joined(above, below);
-    if tree {
-        // Every row of a tree keeps the chevron's room, so names line up down the list.
-        line = match (unfolded, target) {
-            (Some(open), Target::Row(row)) => line.lead(chevron(key, row, open, look, cx)),
-            _ => line.lead_kept(),
+) -> Div {
+    let mut line = face(item.entry, &item.mark, item.selected, look).indent(item.depth);
+    if item.selected {
+        line = line.joined(at > 0 && lines.selected(at - 1), lines.selected(at + 1));
+    }
+    if lines.folder.mode() == Mode::Tree {
+        // Keep the chevron's room even on files and pending entries.
+        line = if let Target::Row(row) = item.target
+            && let Some(open) = lines.folder.unfolded(row)
+        {
+            line.lead(chevron(key, row, open, look, cx))
+        } else {
+            line.lead_kept()
         };
     }
-    line = cells(line, entry, &mark, details, look);
-    let shape = react(
-        line.into_div(),
-        entry,
-        key,
-        target,
-        selected,
-        generation,
-        look,
-        cx,
-    )
-    // A name too long to show whole can still be read whole.
-    .when(entry.name.chars().count() > 24, |shape| {
-        shape.tooltip(hint(entry.name.clone(), look.palette))
-    });
-    kit::slot(shape).into_any_element()
+    cells(line, item.entry, &item.mark, details, look).into_div()
 }
 
-/// Make a drawn thing answer as what it stands for: a listed row, or something that is
-/// not listed yet.
-#[allow(clippy::too_many_arguments)]
+/// Wire every layout to the same click, selection and drag behavior.
 pub(super) fn react<H: Host>(
     shape: Div,
-    entry: &Entry,
+    item: &Shown<'_>,
     key: Key,
-    target: Target,
-    selected: bool,
     generation: u64,
     look: &Look,
     cx: &Context<H>,
 ) -> Stateful<Div> {
-    match target {
-        Target::Ghost(id) => shape
-            .id(("ghost", id))
-            .role(Role::ListItem)
-            .aria_label(entry.name.clone())
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |host, _, w, cx| {
-                cx.stop_propagation();
-                host.act(key, Intent::Ghost(id), w, cx);
-                cx.notify()
-            })),
-        Target::Row(row) => interact(
-            shape
-                .id(("row", row))
-                .role(Role::ListBoxOption)
-                .aria_label(entry.name.clone())
-                .aria_selected(selected)
-                .when(look.focused_row == Some(row), |r| {
-                    r.aria_active_descendant()
-                }),
-            key,
-            row,
-            selected,
-            generation,
-            entry.kind == Kind::Folder,
-            look,
-            cx,
-        ),
-    }
-}
-
-/// What every listed thing answers to, whatever shape it is drawn in: a press selects, a
-/// second opens, the other button asks for the menu, and it can be picked up.
-#[allow(clippy::too_many_arguments)]
-fn interact<H: Host>(
-    line: Stateful<Div>,
-    key: Key,
-    row: usize,
-    selected: bool,
-    generation: u64,
-    folder: bool,
-    look: &Look,
-    cx: &Context<H>,
-) -> Stateful<Div> {
+    let name = item.entry.name.clone();
+    let row = match item.target {
+        Target::Ghost(id) => {
+            return shape
+                .id(("ghost", id))
+                .role(Role::ListItem)
+                .aria_label(name)
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |host, _, w, cx| {
+                    cx.stop_propagation();
+                    host.act(key, Intent::Ghost(id), w, cx);
+                    cx.notify()
+                }));
+        }
+        Target::Row(row) => row,
+    };
+    let selected = item.selected;
+    let line = shape
+        .id(("row", row))
+        .role(Role::ListBoxOption)
+        .aria_label(name)
+        .aria_selected(selected)
+        .when(look.focused_row == Some(row), |r| {
+            r.aria_active_descendant()
+        });
     let select = move |extend: bool, toggle: bool| Intent::Select {
         row,
         extend,
@@ -324,7 +266,7 @@ fn interact<H: Host>(
             }
         }));
     let line = drag::draggable(line, key, drag::Pickup::Selection(row), look, cx);
-    if folder && !look.stale {
+    if item.entry.kind == Kind::Folder && !look.stale {
         drag::receive(
             line,
             key,

@@ -127,7 +127,7 @@ impl Desktop {
         let pane = &tab.folder;
         let entry = pane
             .focus
-            .filter(|&row| self.node_of(tab.id, row).as_ref() == Some(&node))
+            .filter(|&row| tab.row_node(row).as_ref() == Some(&node))
             .map(|row| pane.at(row));
         let mut facts = Vec::new();
         if let Preview::Picture(image) = &self.app.preview[Side::Left as usize] {

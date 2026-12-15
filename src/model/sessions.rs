@@ -122,31 +122,27 @@ impl Model {
         }
     }
 
-    /// Show a place in a tab on one side: the tab in front if it is still asking, or a
-    /// new one behind it.
-    pub fn open_in(&mut self, side: PaneId, request: Request) {
+    /// Reuse an idle picker, including the welcome page. A pending
+    /// connection keeps its own tab until it answers.
+    fn reusable_tab(&mut self, side: PaneId) -> Option<TabId> {
         self.folders.focus(side);
         if self.folders.empty() {
-            self.folders.open(side, Place::Asking);
+            return Some(self.folders.open(side, Place::Asking));
         }
         let front = self.folders.front(side);
-        let tab = if front.place == Place::Asking && self.opening(front.id).is_none() {
-            front.id
-        } else {
-            self.folders.open(side, Place::Asking)
-        };
+        (front.place == Place::Asking && self.opening(front.id).is_none()).then_some(front.id)
+    }
+
+    pub fn open_in(&mut self, side: PaneId, request: Request) {
+        let tab = self
+            .reusable_tab(side)
+            .unwrap_or_else(|| self.folders.open(side, Place::Asking));
         self.open_request(request, Some(tab));
     }
 
     /// A folder on this computer, in a tab of its own on one side.
     pub fn open_here(&mut self, side: PaneId, path: PathBuf) {
-        self.folders.focus(side);
-        if self.folders.empty() {
-            self.folders.open(side, Place::Asking);
-        }
-        let front = self.folders.front(side);
-        let tab = if front.place == Place::Asking && self.opening(front.id).is_none() {
-            let id = front.id;
+        let tab = if let Some(id) = self.reusable_tab(side) {
             self.settle(id, Place::Here);
             id
         } else {
@@ -339,14 +335,13 @@ impl Model {
     }
 
     pub fn forget_password(&self, account: String) {
-        let send = self.send.clone();
-        self.runtime.spawn(async move {
+        self.dispatch(async move {
             let result = engine::remote::vault::forget(account).await;
-            send.send(Event::Notice(
+            Event::Notice(
                 result
                     .map(|_| "Saved password removed.".into())
                     .unwrap_or_else(|e| e.to_string()),
-            ));
+            )
         });
     }
 
@@ -437,12 +432,7 @@ impl Model {
                 let waiting = !attempt.tabs.is_empty();
                 for tab in attempt.tabs {
                     if let Some(tab) = self.folders.tab_mut(tab) {
-                        tab.ask.address = Request {
-                            host: host.clone(),
-                            path: tab.wanted.take(),
-                            ..Default::default()
-                        }
-                        .address();
+                        tab.ask.address = Request::new(&host, tab.wanted.take()).address();
                         tab.ask.cursor = None;
                         tab.ask.error = Some(message.clone());
                         tab.ask.started = None;

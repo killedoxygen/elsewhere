@@ -94,12 +94,8 @@ fn remote_entry(name: String, attr: russh_sftp::protocol::FileAttributes) -> Res
         FileType::Other => Kind::Other,
     };
     Ok(Entry {
-        hidden: name.starts_with('.'),
-        name,
-        kind,
         size: attr.len(),
         modified: attr.modified().ok(),
-        target: None,
         details: Details {
             owner: attr.uid,
             group: attr.gid,
@@ -109,6 +105,7 @@ fn remote_entry(name: String, attr: russh_sftp::protocol::FileAttributes) -> Res
             ..Default::default()
         },
         permissions: attr.permissions.map(|bits| bits & 0o777),
+        ..Entry::new(name, kind)
     })
 }
 

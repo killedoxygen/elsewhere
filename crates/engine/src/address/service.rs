@@ -159,11 +159,7 @@ impl Address {
     }
 
     pub fn request(self) -> Request {
-        Request {
-            host: self.session,
-            path: Some(self.path),
-            ..Default::default()
-        }
+        Request::new(self.session, Some(self.path))
     }
 }
 

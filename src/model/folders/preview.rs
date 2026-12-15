@@ -45,11 +45,7 @@ pub enum Preview {
 impl Model {
     /// Start reading the file on a row. Returns what is being read, for the sheet's heading.
     pub fn preview(&mut self, side: crate::model::PaneId, row: usize) -> Option<Node> {
-        if row >= self.pane(side).rows() {
-            return None;
-        }
-        let at = self.pane(side).location(row);
-        let file = Node::from_location(&at, self.folders.front(side).host().unwrap_or_default());
+        let file = self.folders.front(side).row_node(row)?;
         self.close_preview();
         let pane = self.pane_mut(side);
         pane.select(row, false, false);
@@ -67,7 +63,7 @@ impl Model {
         if entry.kind != Kind::File {
             return None;
         }
-        let file = Node::from_location(&tab.folder.location(row), tab.host().unwrap_or_default());
+        let file = tab.row_node(row)?;
         let opposite = self.folders.other(side)?;
         let other = self.node(opposite)?.child(&entry.name).ok()?;
         if file == other {
@@ -123,15 +119,10 @@ impl Model {
 
     fn read_preview(&mut self, side: Side, file: Node) {
         let token = fastrand::u64(..);
-        let send = self.send.clone();
         let pool = self.pool.clone();
-        self.preview[side as usize] = Preview::Loading(
-            token,
-            self.runtime.spawn(async move {
-                let result = preview::read(file, pool).await;
-                send.send(Event::Preview(token, result));
-            }),
-        );
+        let work =
+            self.dispatch(async move { Event::Preview(token, preview::read(file, pool).await) });
+        self.preview[side as usize] = Preview::Loading(token, work);
     }
     pub fn close_preview(&mut self) {
         for preview in std::mem::take(&mut self.preview) {

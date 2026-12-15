@@ -175,7 +175,7 @@ impl Desktop {
         let several = count > 1;
         let across = app.folders.other(side).unwrap_or(side);
         let here = tab.is_here();
-        let Some(node) = self.node_of(id, row) else {
+        let Some(node) = tab.row_node(row) else {
             return;
         };
         if several {
@@ -208,32 +208,21 @@ impl Desktop {
         }
         if !several {
             if entry.kind == Kind::Folder {
-                let to = pane.location(row);
-                let (behind, over) = match (&tab.place, &to) {
-                    (Place::Here, Location::Local(path)) => (
-                        Action::OpenHere(side, path.clone()),
-                        Action::OpenHere(across, path.clone()),
+                let open = |pane| match &node {
+                    Node::Local(path) => Action::OpenHere(pane, path.clone()),
+                    Node::Remote(host, path) => Action::OpenIn(
+                        pane,
+                        engine::address::Request::new(host, Some(path.clone())),
                     ),
-                    (Place::Host(host), Location::Remote(path)) => {
-                        let request = engine::address::Request {
-                            host: host.clone(),
-                            path: Some(path.clone()),
-                            ..Default::default()
-                        };
-                        (
-                            Action::OpenIn(side, request.clone()),
-                            Action::OpenIn(across, request),
-                        )
-                    }
-                    _ => return,
                 };
+                let behind = open(side);
                 m.run(Icon::Plus, "Open behind", "", move |d| {
                     // The new tab stands behind: this folder stays in front.
                     d.apply(behind.clone());
                     d.apply(Action::Bring(id));
                 });
                 if across != side {
-                    m.action(Icon::GoTo, "Open in other pane", "", over);
+                    m.action(Icon::GoTo, "Open in other pane", "", open(across));
                 }
             } else if entry.kind == Kind::File {
                 if here {

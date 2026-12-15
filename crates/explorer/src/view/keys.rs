@@ -148,18 +148,8 @@ mod tests {
     fn folder(mode: Mode) -> Folder {
         let path = Location::Remote("/".into());
         let mut folder = Folder::new(path.clone());
-        let entry = |name: &str, kind| Entry {
-            name: name.into(),
-            kind,
-            size: 0,
-            modified: None,
-            hidden: false,
-            target: None,
-            details: Default::default(),
-            permissions: None,
-        };
-        let mut entries = vec![entry("a", Kind::Folder)];
-        entries.extend((0..10).map(|i| entry(&format!("f{i}"), Kind::File)));
+        let mut entries = vec![Entry::new("a", Kind::Folder)];
+        entries.extend((0..10).map(|i| Entry::new(format!("f{i}"), Kind::File)));
         folder.loaded(Nav::Refresh, path, entries);
         folder.set_mode(mode);
         folder

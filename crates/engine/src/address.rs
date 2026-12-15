@@ -16,6 +16,15 @@ pub struct Request {
 }
 
 impl Request {
+    /// Open a known host, optionally at a specific folder.
+    pub fn new(host: impl Into<String>, path: Option<String>) -> Self {
+        Self {
+            host: host.into(),
+            path,
+            ..Self::default()
+        }
+    }
+
     pub fn address(&self) -> String {
         self.path.as_ref().map_or_else(
             || self.host.clone(),
@@ -64,11 +73,10 @@ impl Request {
         } else {
             destination.host
         };
-        Ok(Self {
-            host: format!("{prefix}{host}"),
-            path: (!path.is_empty()).then_some(path),
-            ..Self::default()
-        })
+        Ok(Self::new(
+            format!("{prefix}{host}"),
+            (!path.is_empty()).then_some(path),
+        ))
     }
 }
 // A numeric suffix is a port. Brackets keep the colons in IPv6

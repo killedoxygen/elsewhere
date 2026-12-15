@@ -281,36 +281,19 @@ impl Desktop {
     pub(super) fn browse_folder(&mut self, side: PaneId, cx: &mut Context<Self>) {
         self.menu = None;
         let tab = self.app.folders.front(side).id;
-        let selection = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Choose folder".into()),
+        PathPicker::Folder("Choose folder").open(cx, move |d, result, _| {
+            if d.app.folders.side_of(tab) != Some(side) || !d.app.folders.is_front(tab) {
+                return;
+            }
+            match result {
+                Ok(path) if d.app.folders.front(side).is_here() => {
+                    d.apply(Action::Navigate(side, Location::Local(path)));
+                }
+                Ok(path) => d.apply(Action::OpenHere(side, path)),
+                Err(()) => d
+                    .app
+                    .notice("Couldn’t open the system file picker. Type the path instead."),
+            }
         });
-        cx.spawn(async move |this, cx| {
-            let selection = selection.await;
-            let _ = this.update(cx, |d, cx| {
-                if d.app.folders.side_of(tab) != Some(side) || !d.app.folders.is_front(tab) {
-                    return;
-                }
-                match selection {
-                    Ok(Ok(Some(mut items))) => {
-                        if let Some(path) = items.pop() {
-                            if d.app.folders.front(side).is_here() {
-                                d.apply(Action::Navigate(side, Location::Local(path)));
-                            } else {
-                                d.apply(Action::OpenHere(side, path));
-                            }
-                        }
-                    }
-                    Ok(Ok(None)) => (),
-                    _ => d
-                        .app
-                        .notice("Couldn’t open the system file picker. Type the path instead."),
-                }
-                cx.notify()
-            });
-        })
-        .detach();
     }
 }

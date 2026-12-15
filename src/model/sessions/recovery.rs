@@ -76,12 +76,6 @@ impl Model {
         if self.attempts.contains_key(host) {
             return;
         }
-        self.open_request(
-            Request {
-                host: host.to_string(),
-                ..Default::default()
-            },
-            None,
-        );
+        self.open_request(Request::new(host, None), None);
     }
 }

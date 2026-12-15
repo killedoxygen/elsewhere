@@ -30,13 +30,12 @@ impl Model {
             return;
         }
         self.devices = Devices::Loading;
-        let send = self.send.clone();
-        self.runtime.spawn(async move {
+        self.dispatch(async move {
             let state = match tailscale::discover().await {
                 Ok(list) => Devices::Ready(list),
                 Err(err) => Devices::Failed(err.to_string()),
             };
-            send.send(Event::Tailnet(state));
+            Event::Tailnet(state)
         });
     }
 }

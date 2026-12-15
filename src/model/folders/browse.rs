@@ -35,7 +35,7 @@ impl Model {
         if !matches!(nav, Nav::Refresh) && self.folders.is_front(id) {
             self.close_comparison();
         }
-        let Some(tab) = self.folders.tab(id) else {
+        let Some(tab) = self.folders.tab_mut(id) else {
             return;
         };
         let conn = match tab.host() {
@@ -45,21 +45,19 @@ impl Model {
             },
             None => None,
         };
-        let tab = self.folders.tab_mut(id).expect("the tab was just found");
         let pane = &mut tab.folder;
         pane.generation += 1;
         let generation = pane.generation;
         pane.loading = true;
         let prepare = pane.prepare(nav);
-        let send = self.send.clone();
-        self.runtime.spawn(async move {
+        self.dispatch(async move {
             let result = async {
                 let (path, entries) = files::list(&dest, conn.as_deref()).await?;
                 files::prepare(prepare, path, entries).await
             }
             .await
             .with_context(|| format!("Could not open {}", dest.label()));
-            send.send(Event::Listed(id, generation, nav, follow, result));
+            Event::Listed(id, generation, nav, follow, result)
         });
     }
 
@@ -125,47 +123,30 @@ impl Model {
             if !self.listing(side) {
                 continue;
             }
-            let tab = self.folders.front_mut(side);
-            let wanted = tab.folder.wanted();
-            if wanted.is_empty() {
-                continue;
-            }
-            let id = tab.id;
-            let generation = tab.folder.generation;
-            let conn = tab.host().and_then(|host| self.pool.get(host)).cloned();
-            for at in wanted {
-                let send = self.send.clone();
-                let conn = conn.clone();
-                self.runtime.spawn(async move {
-                    let result = files::list(&at, conn.as_deref())
-                        .await
-                        .map(|(_, entries)| entries)
-                        .map_err(|e| format!("{e:#}"));
-                    send.send(Event::Branch(id, generation, at, result));
-                });
+            for at in self.pane_mut(side).wanted() {
+                self.read_branch(side, at);
             }
         }
     }
 
     /// Read one more folder beside the one in front, for a menu that lists it.
     pub fn read_beside(&mut self, side: PaneId, at: Location) {
-        if !self.listing(side) {
-            return;
+        if self.listing(side) && self.pane_mut(side).want(at.clone()) {
+            self.read_branch(side, at);
         }
-        let tab = self.folders.front_mut(side);
-        if !tab.folder.want(at.clone()) {
-            return;
-        }
+    }
+
+    fn read_branch(&self, side: PaneId, at: Location) {
+        let tab = self.folders.front(side);
         let id = tab.id;
         let generation = tab.folder.generation;
         let conn = tab.host().and_then(|host| self.pool.get(host)).cloned();
-        let send = self.send.clone();
-        self.runtime.spawn(async move {
+        self.dispatch(async move {
             let result = files::list(&at, conn.as_deref())
                 .await
                 .map(|(_, entries)| entries)
                 .map_err(|e| format!("{e:#}"));
-            send.send(Event::Branch(id, generation, at, result));
+            Event::Branch(id, generation, at, result)
         });
     }
 

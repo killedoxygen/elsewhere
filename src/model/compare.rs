@@ -61,8 +61,7 @@ impl Model {
             left: self.pane(self.folders.member(Side::Left)).show_hidden,
             right: self.pane(self.folders.member(Side::Right)).show_hidden,
         };
-        let send = self.send.clone();
-        let work = self.runtime.spawn(async move {
+        let work = self.dispatch(async move {
             let result = compare::scan(left, right, sessions, visible)
                 .await
                 .map(|plan| {
@@ -70,7 +69,7 @@ impl Model {
                     table.load(&plan);
                     Box::new((plan, table))
                 });
-            send.send(Event::Compared(token, result));
+            Event::Compared(token, result)
         });
         self.comparison = Comparison::Loading { token, work };
     }
@@ -112,9 +111,7 @@ impl Model {
             table.load(&plan);
             self.comparison = Comparison::Ready(plan, table);
         }
-        if !tasks.is_empty() {
-            self.add_tasks(tasks);
-        }
+        self.add_tasks(tasks);
     }
 
     pub fn tick(&mut self, rows: &[usize], source: Side, on: bool) {

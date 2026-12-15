@@ -1,12 +1,8 @@
 //! A folder as columns: its parents to the left, and to the right the inside of whatever
 //! is selected, or what the selected file is.
-use super::{
-    Destination, Ghost, Host, Intent, Key, Look, Mark, Target, drag,
-    lines::{Line, Lines},
-    row,
-};
+use super::{Destination, Host, Intent, Key, Look, drag, lines::Shown, row};
 use crate::{
-    Entry, Kind, Location,
+    Kind, Location,
     folder::{Branch, Folder},
 };
 use gpui::{prelude::*, *};
@@ -31,15 +27,13 @@ pub(super) fn branch_count(folder: &Folder, at: &Location) -> usize {
 }
 
 pub(super) fn draw<H: Host>(
-    host: &mut H,
+    folder: &Folder,
     key: Key,
     look: &Look,
-    ghosts: Vec<Ghost>,
+    own: impl IntoElement,
     cx: &Context<H>,
-) -> impl IntoElement + use<H> {
+) -> Div {
     let p = look.palette;
-    let folder = host.folder(key).expect("drawn folders exist");
-    let state = host.state(key);
     // The folder itself and what it leads to always show; parents take what is left.
     let parents = parents(folder, look.width);
     let mut strip = flex().size_full().items_stretch();
@@ -48,14 +42,6 @@ pub(super) fn draw<H: Host>(
         let on_path = towards.next().map(Location::leaf);
         strip = strip.child(branch(folder, key, n, parent.clone(), on_path, look, cx));
     }
-    let own = uniform_list(
-        ("column", key),
-        folder.rows() + ghosts.len(),
-        cx.processor(move |host, range: Range<usize>, _, cx| own_rows(host, key, range, cx)),
-    )
-    .track_scroll(&state.list)
-    .size_full()
-    .pt(px(4.));
     strip = strip.child(pane(p.line).child(own));
     match folder.peek() {
         Some(inside) => strip.child(branch(folder, key, parents.len(), inside, None, look, cx)),
@@ -82,62 +68,18 @@ fn opens(look: &Look) -> impl IntoElement {
 
 /// A row as a column draws it: the same line as a list's, with no room for columns of
 /// its own. What a transfer is doing is said at its end.
-fn compact(entry: &Entry, mark: &Mark, selected: bool, look: &Look) -> kit::Line {
+pub(super) fn compact(item: &Shown<'_>, look: &Look) -> kit::Line {
+    let mark = &item.mark;
     let p = look.palette;
-    let line = row::face(entry, mark, selected, look).note(None);
+    let line = row::face(item.entry, mark, item.selected, look).note(None);
     let said = mark.amount.clone().or_else(|| mark.when.clone());
     match said {
         Some(said) => {
             line.trail(detail(said, if mark.moving { p.accent } else { p.ink_3 }).flex_none())
         }
-        None if entry.kind == Kind::Folder => line.trail(opens(look)),
+        None if item.entry.kind == Kind::Folder => line.trail(opens(look)),
         None => line,
     }
-}
-
-fn own_rows<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) -> Vec<AnyElement> {
-    let Some(folder) = host.folder(key) else {
-        return Vec::new();
-    };
-    let look = host.look(key);
-    let mut ghosts = host.ghosts(key);
-    let placed = Lines::new(folder, &mut ghosts);
-    let rows = folder.rows();
-    range
-        .filter(|&at| at < placed.count(rows))
-        .map(|at| {
-            let shape = match placed.resolve(at) {
-                Line::Ghost(index, _) => {
-                    let ghost = &ghosts[index];
-                    row::react(
-                        compact(&ghost.entry, &ghost.mark, false, &look).into_div(),
-                        &ghost.entry,
-                        key,
-                        Target::Ghost(ghost.id),
-                        false,
-                        folder.generation,
-                        &look,
-                        cx,
-                    )
-                }
-                Line::Row(index) => {
-                    let entry = folder.at(index);
-                    let selected = folder.selected.contains(&index);
-                    row::react(
-                        compact(entry, &host.mark(key, index, entry), selected, &look).into_div(),
-                        entry,
-                        key,
-                        Target::Row(index),
-                        selected,
-                        folder.generation,
-                        &look,
-                        cx,
-                    )
-                }
-            };
-            kit::slot(shape).into_any_element()
-        })
-        .collect()
 }
 
 /// A column listing some other folder. Its rows only take you places.

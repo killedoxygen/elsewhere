@@ -2,7 +2,6 @@
 //! say beyond their listing, and what the user's intents mean here.
 use super::*;
 use crate::model::Selection;
-use engine::transfer::Node;
 use explorer::{
     Entry, Folder, Kind,
     view::{Details, Empty, Ghost, Host, Intent, Key, Look, Mark, Mend, State},
@@ -68,13 +67,6 @@ impl Desktop {
             1 => Some("1 matching name".to_owned()),
             n => Some(format!("{n} matching names")),
         }
-    }
-
-    /// The node of a row, in the folder in front of a tab.
-    pub(in crate::ui) fn node_of(&self, tab: TabId, row: usize) -> Option<Node> {
-        let tab = self.app.folders.tab(tab)?;
-        (row < tab.folder.rows())
-            .then(|| Node::from_location(&tab.folder.location(row), tab.host().unwrap_or_default()))
     }
 
     pub(in crate::ui) fn clear_filter(&mut self, side: PaneId) {
@@ -238,11 +230,7 @@ impl Host for Desktop {
             mark.when = Some("Just now".into());
         }
         let cut = self.app.cut_files();
-        if !cut.is_empty()
-            && self
-                .node_of(key, row)
-                .is_some_and(|node| cut.contains(&node))
-        {
+        if !cut.is_empty() && tab.row_node(row).is_some_and(|node| cut.contains(&node)) {
             mark.dim = true;
         }
         if mark.note.is_none() {
@@ -260,7 +248,7 @@ impl Host for Desktop {
                 return mark;
             }
             let editing = (!self.app.edits.is_empty())
-                .then(|| self.node_of(key, row))
+                .then(|| tab.row_node(row))
                 .flatten();
             if let Some(session) = editing.and_then(|node| {
                 self.app
@@ -300,7 +288,7 @@ impl Host for Desktop {
         if entry.kind != Kind::File || !engine::preview::is_picture(&entry.name) {
             return None;
         }
-        let file = self.node_of(key, row)?;
+        let file = tab.row_node(row)?;
         if entry.size > engine::preview::thumbnail_limit(&file) {
             return None;
         }
@@ -330,21 +318,17 @@ impl Host for Desktop {
             && naming.what != Named::Existing
             && let Some(tab) = self.app.folders.tab(key)
         {
+            let kind = if naming.what == Named::Folder {
+                Kind::Folder
+            } else {
+                Kind::File
+            };
             ghosts.push(Ghost {
                 id: NAMING,
                 entry: Entry {
+                    // Keep the editor visible even while typing a dotfile name.
                     hidden: false,
-                    name: self.view.name_text.clone(),
-                    kind: if naming.what == Named::Folder {
-                        Kind::Folder
-                    } else {
-                        Kind::File
-                    },
-                    size: 0,
-                    modified: None,
-                    target: None,
-                    details: Default::default(),
-                    permissions: None,
+                    ..Entry::new(&self.view.name_text, kind)
                 },
                 mark: Mark {
                     field: Some(self.input.clone().into()),

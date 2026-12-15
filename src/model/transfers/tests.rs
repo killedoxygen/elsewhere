@@ -9,6 +9,48 @@ fn make(i: usize) -> Job {
 }
 
 #[test]
+fn sending_a_tree_keeps_the_path_at_each_destination() -> Result<()> {
+    use explorer::{Entry, folder::Mode};
+
+    let from = Node::Remote("studio".into(), "/project".into());
+    let mut folder = Folder::new(from.location());
+    folder.loaded(
+        Nav::Refresh,
+        from.location(),
+        vec![Entry::new("src", Kind::Folder)],
+    );
+    folder.set_mode(Mode::Tree);
+    folder.unfold(0, true);
+    folder.supply(
+        from.location().child("src"),
+        Ok(vec![Entry::new("main.rs", Kind::File)]),
+    );
+    folder.select(1, false, false);
+
+    let targets = [
+        Node::Local("backup".into()),
+        Node::Remote("work".into(), "/app".into()),
+    ];
+    let tasks = selected_transfers(&from, &folder, &targets)?;
+    assert_eq!(tasks.len(), targets.len());
+    for (task, target) in tasks.iter().zip(&targets) {
+        assert_eq!(task.from, from.descend("src/main.rs")?);
+        assert_eq!(task.to, target.descend("src/main.rs")?);
+        assert_eq!(task.under.as_ref(), Some(target));
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_names_reject_the_whole_batch() {
+    let items = [
+        (Node::Local("valid".into()), Kind::File),
+        (Node::Local("/".into()), Kind::Folder),
+    ];
+    assert!(into_folders(&items, &[Node::Local("backup".into())]).is_err());
+}
+
+#[test]
 fn edits_and_removals_keep_worker_ids_groups_and_badges_current() {
     let mut list = Jobs::default();
     list.extend((0..201).map(make));

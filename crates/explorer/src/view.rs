@@ -247,11 +247,11 @@ impl State {
 
 impl State {
     /// Scroll to the row a folder asked to have in view. Call once a frame, before drawing.
-    pub fn follow(&self, folder: &mut Folder, mut ghosts: Vec<Ghost>) {
+    pub fn follow(&self, folder: &mut Folder, ghosts: Vec<Ghost>) {
         let Some(row) = folder.scroll_to.take() else {
             return;
         };
-        let row = lines::Lines::new(folder, &mut ghosts).line_of(row);
+        let row = lines::Lines::new(folder, ghosts).line_of(row);
         let item = match folder.mode() {
             Mode::Icons => row / self.across.get().max(1),
             _ => row,
@@ -349,32 +349,39 @@ pub fn folder<H: Host>(host: &mut H, key: Key, cx: &Context<H>) -> AnyElement {
     let ghosts = host.ghosts(key);
     // The column heading already reports loading. Wait for the first listing
     // before replacing the file area with an empty-folder message.
-    if !folder.loading && folder.rows() == 0 && ghosts.is_empty() && folder.mode() != Mode::Columns
-    {
-        let empty = host.empty(key).unwrap_or_else(|| Empty::of(folder));
-        return empty::draw(empty, key, &look, cx).into_any_element();
-    }
-    let path = folder.path.label();
-    let body = match folder.mode() {
-        Mode::List | Mode::Tree => list::draw(host, key, ghosts, cx).into_any_element(),
-        Mode::Icons => grid::draw(host, key, &look, ghosts, cx).into_any_element(),
-        Mode::Columns => columns::draw(host, key, &look, ghosts, cx).into_any_element(),
+    let empty = !folder.loading
+        && folder.rows() == 0
+        && ghosts.is_empty()
+        && folder.mode() != Mode::Columns;
+    let area = if empty {
+        let message = host.empty(key).unwrap_or_else(|| Empty::of(folder));
+        empty::draw(message, key, &look, cx)
+    } else {
+        let list = list::draw(folder, key, &look, host.state(key), ghosts.len(), cx);
+        let body = if folder.mode() == Mode::Columns {
+            columns::draw(folder, key, &look, list, cx).into_any_element()
+        } else {
+            list.into_any_element()
+        };
+        div()
+            .id(("explorer", key))
+            .role(Role::ListBox)
+            .aria_label(folder.path.label())
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(div().flex_1().min_h_0().child(body))
     };
-    let area = div()
-        .id(("explorer", key))
-        .role(Role::ListBox)
-        .aria_label(path)
-        .size_full()
-        .flex()
-        .flex_col()
-        .overflow_hidden()
+    let area = area
         .opacity(look.opacity)
-        .child(div().flex_1().min_h_0().child(body))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |host, _, w, cx| {
                 host.act(key, Intent::Focus, w, cx);
-                host.act(key, Intent::Deselect, w, cx);
+                if !empty {
+                    host.act(key, Intent::Deselect, w, cx);
+                }
                 cx.notify()
             }),
         )

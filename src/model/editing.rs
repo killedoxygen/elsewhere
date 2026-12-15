@@ -50,11 +50,8 @@ impl Model {
             return;
         }
         let pool = self.pool.clone();
-        let send = self.send.clone();
         self.notice(format!("Opening {}…", node.name()));
-        self.runtime.spawn(async move {
-            send.send(Event::OpenedEditor(WorkingCopy::prepare(node, &pool).await));
-        });
+        self.dispatch(async move { Event::OpenedEditor(WorkingCopy::prepare(node, &pool).await) });
     }
 
     pub(super) fn opened_editor(&mut self, result: Result<WorkingCopy>) {

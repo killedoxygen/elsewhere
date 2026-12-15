@@ -100,41 +100,5 @@ pub(super) fn draw<H: Host>(empty: Empty, key: Key, look: &Look, cx: &Context<H>
             ),
         );
     }
-    let p = look.palette;
-    let area = message
-        .opacity(look.opacity)
-        .size_full()
-        .id(("empty", key))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |host, _, w, cx| {
-                host.act(key, Intent::Focus, w, cx);
-                cx.notify()
-            }),
-        )
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |host, e: &MouseDownEvent, w, cx| {
-                host.act(key, Intent::Focus, w, cx);
-                host.act(
-                    key,
-                    Intent::Menu {
-                        row: None,
-                        at: e.position,
-                    },
-                    w,
-                    cx,
-                );
-                cx.notify()
-            }),
-        );
-    area.when(!look.stale, |area| {
-        super::receive(
-            area,
-            key,
-            super::Destination::Folder,
-            move |s| s.bg(p.selected_idle),
-            cx,
-        )
-    })
+    message.size_full().id(("empty", key))
 }

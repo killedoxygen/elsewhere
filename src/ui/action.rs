@@ -266,21 +266,13 @@ impl Desktop {
                 let Some(side) = app.folders.side_of(id) else {
                     return;
                 };
-                match (&tab.place, &tab.folder.path) {
-                    (Place::Here, Location::Local(path)) => {
-                        let path = path.clone();
-                        app.open_here(side, path)
-                    }
-                    (Place::Host(host), Location::Remote(path)) => {
-                        let request = Request {
-                            host: host.clone(),
-                            path: Some(path.clone()),
-                            ..Default::default()
-                        };
+                match tab.node() {
+                    Some(Node::Local(path)) => app.open_here(side, path),
+                    Some(Node::Remote(host, path)) => {
                         let fresh = app.folders.open(side, Place::Asking);
-                        app.open_request(request, Some(fresh));
+                        app.open_request(Request::new(host, Some(path)), Some(fresh));
                     }
-                    _ => (),
+                    None => (),
                 }
                 // The new one stands behind: the folder being looked at stays in front.
                 app.folders.bring(id);
@@ -509,14 +501,7 @@ impl Desktop {
                     .into_iter()
                     .find(|&side| self.app.folders.front(side).host().is_some())
                     .unwrap_or(self.shown());
-                self.apply(Action::OpenIn(
-                    side,
-                    Request {
-                        host,
-                        path: Some(path),
-                        ..Default::default()
-                    },
-                ));
+                self.apply(Action::OpenIn(side, Request::new(host, Some(path))));
             }
         }
     }

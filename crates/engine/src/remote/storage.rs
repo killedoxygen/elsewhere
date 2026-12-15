@@ -58,14 +58,9 @@ pub(super) fn item(
         "Invalid server entry"
     );
     Ok(Entry {
-        hidden: name.starts_with('.'),
-        name,
-        kind,
         size,
         modified,
-        target: None,
-        details: Default::default(),
-        permissions: None,
+        ..Entry::new(name, kind)
     })
 }
 

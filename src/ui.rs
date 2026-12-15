@@ -7,6 +7,7 @@ mod keyboard;
 mod menus;
 mod motion;
 mod notices;
+mod path_picker;
 mod placement;
 mod settings;
 mod sheets;
@@ -29,6 +30,7 @@ use kit::{
     window::{Chrome, Framed, system_dark},
     word,
 };
+use path_picker::PathPicker;
 use state::{Dialog, Field, Focus, Menu, Named, Naming, View};
 use std::{collections::HashMap, time::Duration};
 

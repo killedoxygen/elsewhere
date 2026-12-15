@@ -117,11 +117,20 @@ impl Tab {
 
     /// The folder as transfers name it. A tab that is still asking has none.
     pub fn node(&self) -> Option<Node> {
-        match (&self.place, &self.folder.path) {
-            (Place::Here, Location::Local(path)) => Some(Node::Local(path.clone())),
-            (Place::Host(host), Location::Remote(path)) => {
-                Some(Node::Remote(host.clone(), path.clone()))
-            }
+        self.node_at(self.folder.path.clone())
+    }
+
+    pub fn row_node(&self, row: usize) -> Option<Node> {
+        if row >= self.folder.rows() {
+            return None;
+        }
+        self.node_at(self.folder.location(row))
+    }
+
+    pub fn node_at(&self, location: Location) -> Option<Node> {
+        match (&self.place, location) {
+            (Place::Here, Location::Local(path)) => Some(Node::Local(path)),
+            (Place::Host(host), Location::Remote(path)) => Some(Node::Remote(host.clone(), path)),
             _ => None,
         }
     }

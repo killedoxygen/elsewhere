@@ -119,35 +119,7 @@ impl Desktop {
             .id("import-sites")
             .cursor_pointer()
             .on_click(cx.listener(|_, _, _, cx| {
-                let selection = cx.prompt_for_paths(PathPromptOptions {
-                    files: true,
-                    directories: false,
-                    multiple: false,
-                    prompt: Some("Read sites from".into()),
-                });
-                cx.spawn(async move |this, cx| {
-                    let Ok(Ok(Some(files))) = selection.await else {
-                        return;
-                    };
-                    let Some(path) = files.into_iter().next() else {
-                        return;
-                    };
-                    let preview = cx
-                        .background_executor()
-                        .spawn(async move { Import::read(&path) })
-                        .await;
-                    let _ = this.update(cx, |this, cx| {
-                        if !matches!(this.view.dialog, Some(Dialog::Sites)) {
-                            return;
-                        }
-                        match preview {
-                            Ok(list) => this.ask(Dialog::ImportSites(list), ""),
-                            Err(e) => this.app.notice(e.to_string()),
-                        }
-                        cx.notify()
-                    });
-                })
-                .detach()
+                PathPicker::File("Read sites from").open(cx, Self::read_sites);
             }));
         body.child(
             row()
@@ -160,6 +132,25 @@ impl Desktop {
                     }),
                 ),
         )
+    }
+
+    fn read_sites(&mut self, result: Result<std::path::PathBuf, ()>, cx: &mut Context<Self>) {
+        let Ok(path) = result else { return };
+        let preview = cx.background_spawn(async move { Import::read(&path) });
+        cx.spawn(async move |this, cx| {
+            let preview = preview.await;
+            let _ = this.update(cx, |this, cx| {
+                if !matches!(this.view.dialog, Some(Dialog::Sites)) {
+                    return;
+                }
+                match preview {
+                    Ok(list) => this.ask(Dialog::ImportSites(list), ""),
+                    Err(e) => this.app.notice(e.to_string()),
+                }
+                cx.notify()
+            });
+        })
+        .detach()
     }
 
     pub(super) fn edit_site(&mut self, dialog: Dialog, value: String) {

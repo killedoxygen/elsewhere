@@ -13,18 +13,47 @@ pub use list::{Group, Jobs};
 
 use super::*;
 
+#[derive(PartialEq, Eq)]
+enum Operation {
+    Copy,
+    Move,
+}
+
+fn selected_transfers(from: &Node, folder: &Folder, targets: &[Node]) -> Result<Vec<Transfer>> {
+    let mut tasks = Vec::new();
+    for (relative, entry) in folder.selected_paths() {
+        let source = from.descend(&relative)?;
+        for target in targets {
+            let mut task = Transfer::new(source.clone(), target.descend(&relative)?, entry.kind);
+            if relative.contains('/') {
+                // Create the intervening folders on the way.
+                task.under = Some(target.clone());
+            }
+            tasks.push(task);
+        }
+    }
+    Ok(tasks)
+}
+
+fn into_folders(items: &[(Node, Kind)], folders: &[Node]) -> Result<Vec<Transfer>> {
+    let mut tasks = Vec::new();
+    for (from, kind) in items {
+        for folder in folders {
+            let to = folder.child(from.name())?;
+            tasks.push(Transfer::new(from.clone(), to, *kind));
+        }
+    }
+    Ok(tasks)
+}
+
 impl Model {
     /// The selection of the folder in front on one side, as transfers name it.
     pub fn selection(&self, side: PaneId) -> Vec<(Node, Kind)> {
         let tab = self.folders.front(side);
-        let host = tab.host().unwrap_or_default();
-        let pane = &tab.folder;
-        pane.selected
+        tab.folder
+            .selected
             .iter()
-            .map(|row| {
-                let at = pane.location(row);
-                (Node::from_location(&at, host), pane.at(row).kind)
-            })
+            .filter_map(|row| Some((tab.row_node(row)?, tab.folder.at(row).kind)))
             .collect()
     }
 
@@ -51,66 +80,18 @@ impl Model {
         }
         let tab = self.folders.front(side);
         let Some(from) = tab.node() else { return };
-        let mut tasks = Vec::new();
-        for (relative, entry) in tab.folder.selected_paths() {
-            for to in &targets {
-                let made = (|| {
-                    let source = from.descend(&relative)?;
-                    let mut task = Transfer::new(source, to.descend(&relative)?, entry.kind);
-                    if relative.contains('/') {
-                        // The folders it sits in are made on the way.
-                        task.under = Some(to.clone());
-                    }
-                    anyhow::Ok(task)
-                })();
-                match made {
-                    Ok(task) => tasks.push(task),
-                    Err(e) => return self.notice(e.to_string()),
-                }
-            }
-        }
-        self.add_tasks(tasks);
+        let tasks = selected_transfers(&from, &tab.folder, &targets);
+        self.enqueue(Operation::Copy, tasks);
     }
 
     /// Copy items into each of these folders under their own names.
     pub fn send_to(&mut self, items: Vec<(Node, Kind)>, folders: &[Node]) {
-        let list = items
-            .iter()
-            .flat_map(|(from, kind)| {
-                folders.iter().map(move |to| {
-                    let path = to.child(from.name())?;
-                    Ok(Transfer::new(from.clone(), path, *kind))
-                })
-            })
-            .collect::<Result<Vec<_>>>();
-        match list {
-            Ok(tasks) => self.add_tasks(tasks),
-            Err(e) => self.notice(e.to_string()),
-        }
+        self.enqueue(Operation::Copy, into_folders(&items, folders));
     }
 
-    /// Copy items into a folder and remove each original once its copy has arrived.
+    /// Remove each original once its copy has arrived.
     pub(super) fn move_to(&mut self, items: Vec<(Node, Kind)>, folder: Node) {
-        let list = items
-            .into_iter()
-            .map(|(from, kind)| {
-                let path = folder.child(from.name())?;
-                Ok(Transfer::new(from, path, kind))
-            })
-            .collect::<Result<Vec<_>>>();
-        match list {
-            Ok(tasks) => {
-                self.jobs.extend(tasks.into_iter().map(|task| {
-                    let mut job = Job::new(task);
-                    job.route = job.task.route(&self.pool);
-                    job.moving = true;
-                    job
-                }));
-                self.start_next();
-                self.save_jobs();
-            }
-            Err(e) => self.notice(e.to_string()),
-        }
+        self.enqueue(Operation::Move, into_folders(&items, &[folder]));
     }
 
     /// Files dropped from another program land in this folder.
@@ -141,26 +122,36 @@ impl Model {
                 };
                 Ok(Transfer::new(from, to, kind))
             })
-            .collect::<Result<Vec<_>>>();
-        match tasks {
-            Ok(tasks) => self.add_tasks(tasks),
-            Err(error) => self.notice(error.to_string()),
-        }
+            .collect();
+        self.enqueue(Operation::Copy, tasks);
     }
 
-    pub(super) fn add_tasks(&mut self, mut tasks: Vec<Transfer>) {
-        tasks.retain(|task| task.from != task.to);
-        if tasks.is_empty() {
-            return;
+    pub(super) fn add_tasks(&mut self, tasks: Vec<Transfer>) {
+        self.enqueue(Operation::Copy, Ok(tasks));
+    }
+
+    /// Validate the entire batch before scheduling any of it.
+    fn enqueue(&mut self, operation: Operation, tasks: Result<Vec<Transfer>>) {
+        let mut tasks = match tasks {
+            Ok(tasks) => tasks,
+            Err(error) => return self.notice(error.to_string()),
+        };
+        if operation == Operation::Copy {
+            tasks.retain(|task| task.from != task.to);
+            if tasks.is_empty() {
+                return;
+            }
         }
         self.jobs.extend(tasks.into_iter().map(|task| {
             let mut job = Job::new(task);
             job.route = job.task.route(&self.pool);
+            job.moving = operation == Operation::Move;
             job
         }));
         self.start_next();
         self.save_jobs();
     }
+
     pub fn cancel(&mut self, index: usize) {
         self.cancel_job(index);
         self.save_jobs();

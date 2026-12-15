@@ -158,14 +158,7 @@ impl Model {
                     self.refresh_tab(id);
                 }
                 Node::Remote(host, path) => {
-                    self.open_request(
-                        Request {
-                            host: host.clone(),
-                            path: Some(path),
-                            ..Default::default()
-                        },
-                        Some(id),
-                    );
+                    self.open_request(Request::new(&host, Some(path)), Some(id));
                     if let Some(attempt) = self.attempts.get(&host) {
                         self.restoring.insert(attempt.id);
                     }

@@ -18,16 +18,7 @@ fn focus_follows_selected_files_when_the_listing_refreshes() {
     let entries = |values: &[&str]| {
         values
             .iter()
-            .map(|name| Entry {
-                name: (*name).into(),
-                kind: Kind::File,
-                size: 0,
-                modified: None,
-                hidden: false,
-                target: None,
-                details: Default::default(),
-                permissions: None,
-            })
+            .map(|name| Entry::new(*name, Kind::File))
             .collect()
     };
     pane.loaded(Nav::Refresh, path.clone(), entries(&["a", "b", "c"]));
@@ -64,16 +55,7 @@ fn folders_stay_first_and_filter_resets_selection() {
     let mut p = Folder::new(Location::Remote("/".into()));
     let files = ["z", "A", "b", ".dot"]
         .into_iter()
-        .map(|s| Entry {
-            name: s.into(),
-            kind: if s == "b" { Kind::Folder } else { Kind::File },
-            size: 1,
-            modified: None,
-            hidden: s.starts_with('.'),
-            target: None,
-            details: Default::default(),
-            permissions: None,
-        })
+        .map(|s| named(s, if s == "b" { Kind::Folder } else { Kind::File }, 1))
         .collect();
     p.loaded(Nav::Go, Location::Remote("/tmp".into()), files);
     assert_eq!(p.at(0).name, "b");
@@ -101,16 +83,7 @@ fn visibility_follows_each_pane_and_keeps_the_selection() {
     let files = || {
         [".env", "notes"]
             .into_iter()
-            .map(|name| Entry {
-                name: name.into(),
-                kind: Kind::File,
-                size: 0,
-                modified: None,
-                hidden: name.starts_with('.'),
-                target: None,
-                details: Default::default(),
-                permissions: None,
-            })
+            .map(|name| Entry::new(name, Kind::File))
             .collect()
     };
     for pane in [&mut left, &mut right] {
@@ -135,19 +108,17 @@ fn ranges_and_toggles_preserve_counts_order_and_file_bytes() {
     let path = Location::Remote("/".into());
     let mut p = Folder::new(path.clone());
     let entries = (0..83)
-        .map(|i| Entry {
-            name: format!("item-{i:03}"),
-            kind: if i % 13 == 0 {
+        .map(|i| {
+            let kind = if i % 13 == 0 {
                 Kind::Folder
             } else {
                 Kind::File
-            },
-            size: i * 479,
-            modified: None,
-            hidden: i % 8 == 0,
-            target: None,
-            details: Default::default(),
-            permissions: None,
+            };
+            Entry {
+                size: i * 479,
+                hidden: i % 8 == 0,
+                ..Entry::new(format!("item-{i:03}"), kind)
+            }
         })
         .collect();
     p.loaded(Nav::Go, path, entries);
@@ -194,16 +165,7 @@ fn changing_and_widening_a_filter_includes_new_matches() {
     let mut p = Folder::new(path.clone());
     let rows = [".Äpfel", "art", "Ärger", "Äpfel", "Banana"]
         .into_iter()
-        .map(|s| Entry {
-            name: s.into(),
-            kind: Kind::File,
-            hidden: s.starts_with('.'),
-            size: 3,
-            modified: None,
-            target: None,
-            details: Default::default(),
-            permissions: None,
-        })
+        .map(|s| named(s, Kind::File, 3))
         .collect();
     p.loaded(Nav::Go, path, rows);
     for (q, count) in [("ä", 2), ("Äp", 1), ("Ä", 2), ("AN", 1), ("", 4), ("ä", 2)] {
@@ -228,15 +190,13 @@ fn reversed_ranges_and_search_history_agree_with_the_displayed_files() {
     let path = Location::Remote("/".into());
     let mut p = Folder::new(path.clone());
     let mut entries: Vec<_> = (0..135)
-        .map(|i| Entry {
-            name: format!("item-{i}"),
-            kind: if i % 7 == 0 { Kind::Folder } else { Kind::File },
-            size: i * 47,
-            modified: None,
-            hidden: i % 5 == 0,
-            target: None,
-            details: Default::default(),
-            permissions: None,
+        .map(|i| {
+            let kind = if i % 7 == 0 { Kind::Folder } else { Kind::File };
+            Entry {
+                size: i * 47,
+                hidden: i % 5 == 0,
+                ..Entry::new(format!("item-{i}"), kind)
+            }
         })
         .collect();
     p.loaded(Nav::Go, path.clone(), entries.clone());
@@ -306,14 +266,9 @@ fn prepared_listings_respect_changes_made_while_waiting_for_the_server() {
     pane.toggle_hidden();
     let entries = (0..2000)
         .map(|i| Entry {
-            name: format!("file-{i}"),
             size: i,
             hidden: i % 2 == 0,
-            kind: Kind::File,
-            modified: None,
-            target: None,
-            details: Default::default(),
-            permissions: None,
+            ..Entry::new(format!("file-{i}"), Kind::File)
         })
         .collect();
     let listing = pending.build(&path, entries);
@@ -325,14 +280,8 @@ fn prepared_listings_respect_changes_made_while_waiting_for_the_server() {
 
 fn named(name: &str, kind: Kind, size: u64) -> Entry {
     Entry {
-        name: name.into(),
-        kind,
         size,
-        modified: None,
-        hidden: name.starts_with('.'),
-        target: None,
-        details: Default::default(),
-        permissions: None,
+        ..Entry::new(name, kind)
     }
 }
 

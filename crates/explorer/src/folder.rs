@@ -474,24 +474,11 @@ impl Folder {
 
     /// Where an entry that is not listed yet would be shown, as a top-level position.
     pub fn slot(&self, incoming: &Entry) -> usize {
-        let n = self.visible.len();
-        let folders = self.visible.folders;
-        let (mut low, mut high) = if !self.folders_first {
-            (0, n)
-        } else if incoming.kind == Kind::Folder {
-            (0, folders)
-        } else {
-            (folders, n)
-        };
-        let wanted = if self.descending {
-            std::cmp::Ordering::Greater
-        } else {
-            std::cmp::Ordering::Less
-        };
+        let (mut low, mut high) = (0, self.visible.len());
         while low < high {
             let middle = (low + high) / 2;
             let listed = self.listed(middle);
-            if order::compare(listed, incoming, self.column, self.folders_first) == wanted {
+            if self.shown_before(listed, incoming) {
                 low = middle + 1
             } else {
                 high = middle
@@ -625,16 +612,19 @@ impl Folder {
 
     /// Whether one entry is shown before another among the entries of one folder.
     pub fn shown_before(&self, a: &Entry, b: &Entry) -> bool {
-        let folder = |e: &Entry| e.kind == Kind::Folder;
-        if self.folders_first && folder(a) != folder(b) {
-            return folder(a);
-        }
-        let wanted = if self.descending {
-            std::cmp::Ordering::Greater
+        self.display_order(a, b).is_lt()
+    }
+
+    pub(crate) fn display_order(&self, a: &Entry, b: &Entry) -> std::cmp::Ordering {
+        // Descending reverses each group, never the folders-first rule.
+        let order = order::compare(a, b, self.column, self.folders_first);
+        let same_group =
+            !self.folders_first || (a.kind == Kind::Folder) == (b.kind == Kind::Folder);
+        if self.descending && same_group {
+            order.reverse()
         } else {
-            std::cmp::Ordering::Less
-        };
-        order::compare(a, b, self.column, self.folders_first) == wanted
+            order
+        }
     }
 
     /// Where something not listed yet would be shown inside a folder opened in the tree:

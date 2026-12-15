@@ -1,96 +1,70 @@
-//! A folder as rows: flat, or with folders opened in place.
-use super::{
-    Ghost, Host, Key, Target,
-    lines::{Line, Lines},
-    row,
-};
-use crate::folder::Mode;
+//! All four layouts draw the same virtual list. Only icons pack several items into a line.
+use super::{Host, Key, Look, State, columns, grid, lines::Lines, row};
+use crate::{Folder, folder::Mode};
 use gpui::{prelude::*, *};
+use kit::hint;
 use std::ops::Range;
 
 pub(super) fn draw<H: Host>(
-    host: &mut H,
+    folder: &Folder,
     key: Key,
-    ghosts: Vec<Ghost>,
+    look: &Look,
+    state: &State,
+    ghosts: usize,
     cx: &Context<H>,
 ) -> impl IntoElement + use<H> {
-    let handle = host.state(key).list.clone();
-    let total = host
-        .folder(key)
-        .map_or(0, |folder| folder.rows() + ghosts.len());
+    let count = folder.rows() + ghosts;
+    let (id, total, inset) = match folder.mode() {
+        Mode::Icons => {
+            let fit = grid::across(look.width);
+            state.across.set(fit);
+            ("tiles", count.div_ceil(fit), 8.)
+        }
+        Mode::Columns => ("column", count, 4.),
+        Mode::List | Mode::Tree => ("rows", count, 4.),
+    };
     uniform_list(
-        ("rows", key),
+        (id, key),
         total,
-        cx.processor(move |host, range: Range<usize>, _, cx| lines(host, key, range, cx)),
+        cx.processor(move |host, range, _, cx| visible(host, key, range, cx)),
     )
-    .track_scroll(&handle)
+    .track_scroll(&state.list)
     .size_full()
-    .pt(px(4.))
+    .pt(px(inset))
 }
 
-fn lines<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) -> Vec<AnyElement> {
+fn visible<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) -> Vec<AnyElement> {
     let Some(folder) = host.folder(key) else {
         return Vec::new();
     };
     let look = host.look(key);
+    let lines = Lines::new(folder, host.ghosts(key));
+    let item = |at| lines.resolve(at, |index, entry| host.mark(key, index, entry));
+    if folder.mode() == Mode::Icons {
+        return grid::rows(range, lines.count(), &look, |at, width| {
+            let shown = item(at);
+            let tile = grid::tile(&shown, width, &look, host, key);
+            row::react(tile, &shown, key, folder.generation, &look, cx)
+        });
+    }
+
     let details = look.details.fitting(look.width);
-    let mut ghosts = host.ghosts(key);
-    let lines = Lines::new(folder, &mut ghosts);
-    let rows = folder.rows();
-    let tree = folder.mode() == Mode::Tree;
-    let chosen_at = |row: usize| row < rows && folder.selected.contains(&row);
+    let compact = folder.mode() == Mode::Columns;
     range
-        .filter(|&line| line < lines.count(rows))
-        .map(|line| match lines.resolve(line) {
-            Line::Ghost(index, depth) => {
-                let ghost = &ghosts[index];
-                row::draw(
-                    row::Shown {
-                        entry: &ghost.entry,
-                        target: Target::Ghost(ghost.id),
-                        depth,
-                        tree,
-                        unfolded: None,
-                        selected: false,
-                        above: false,
-                        below: false,
-                        mark: ghost.mark.clone(),
-                        generation: folder.generation,
-                    },
-                    key,
-                    &look,
-                    details,
-                    cx,
-                )
-            }
-            Line::Row(index) => {
-                let entry = folder.at(index);
-                let selected = chosen_at(index);
-                // A ghost between two chosen rows keeps their fills apart.
-                let beside = |other: Option<usize>, line: Option<usize>| {
-                    selected
-                        && other.is_some_and(chosen_at)
-                        && line.is_some_and(|l| lines.is_row(l))
-                };
-                row::draw(
-                    row::Shown {
-                        entry,
-                        target: Target::Row(index),
-                        depth: folder.depth(index),
-                        tree,
-                        unfolded: folder.unfolded(index),
-                        selected,
-                        above: beside(index.checked_sub(1), line.checked_sub(1)),
-                        below: beside(Some(index + 1), Some(line + 1)),
-                        mark: host.mark(key, index, entry),
-                        generation: folder.generation,
-                    },
-                    key,
-                    &look,
-                    details,
-                    cx,
-                )
-            }
+        .take_while(|&at| at < lines.count())
+        .map(|at| {
+            let shown = item(at);
+            let shape = if compact {
+                columns::compact(&shown, &look).into_div()
+            } else {
+                row::draw(&shown, &lines, at, key, &look, details, cx)
+            };
+            let name = &shown.entry.name;
+            let row = row::react(shape, &shown, key, folder.generation, &look, cx)
+                .when(!compact && name.chars().count() > 24, |s| {
+                    s.tooltip(hint(name.clone(), look.palette))
+                });
+            kit::slot(row).into_any_element()
         })
         .collect()
 }

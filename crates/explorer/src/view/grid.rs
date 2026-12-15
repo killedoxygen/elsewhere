@@ -1,11 +1,6 @@
 //! A folder as icons: the same objects, larger, a few to a line. A tile says the same
 //! things a row does, in the line under its name.
-use super::{
-    Ghost, Host, Key, Look, Mark, Target,
-    lines::{Line, Lines},
-    row,
-};
-use crate::Entry;
+use super::{Host, Key, Look, Mark, Target, lines::Shown};
 use gpui::{prelude::*, *};
 use kit::{col, label, object, progress_fill, row as flex};
 use std::ops::Range;
@@ -21,28 +16,26 @@ pub(super) fn across(width: f32) -> usize {
     (((width - 2. * EDGE) / TILE).floor() as usize).max(1)
 }
 
-pub(super) fn draw<H: Host>(
-    host: &mut H,
-    key: Key,
+pub(super) fn rows(
+    range: Range<usize>,
+    total: usize,
     look: &Look,
-    ghosts: Vec<Ghost>,
-    cx: &Context<H>,
-) -> impl IntoElement + use<H> {
-    let state = host.state(key);
+    draw: impl Fn(usize, f32) -> Stateful<Div>,
+) -> Vec<AnyElement> {
     let fit = across(look.width);
-    state.across.set(fit);
-    let handle = state.list.clone();
-    let tiles = host
-        .folder(key)
-        .map_or(0, |folder| folder.rows() + ghosts.len());
-    uniform_list(
-        ("tiles", key),
-        tiles.div_ceil(fit),
-        cx.processor(move |host, range: Range<usize>, _, cx| lines(host, key, range, cx)),
-    )
-    .track_scroll(&handle)
-    .size_full()
-    .pt(px(8.))
+    let width = (look.width - 2. * EDGE) / fit as f32;
+    range
+        .map(|n| {
+            let tiles = n * fit..((n + 1) * fit).min(total);
+            flex()
+                .w_full()
+                .h(px(TILE_HEIGHT))
+                .px(px(EDGE))
+                .items_start()
+                .children(tiles.map(|at| draw(at, width)))
+                .into_any_element()
+        })
+        .collect()
 }
 
 /// What a tile says under its name: how far along, what it is waiting for, how it
@@ -70,15 +63,13 @@ fn caption(mark: &Mark, look: &Look) -> Option<Div> {
 
 /// One tile: the object or the picture, the name or the field it is typed in, and the
 /// line under it.
-#[allow(clippy::too_many_arguments)]
-fn tile(
-    entry: &Entry,
-    mark: &Mark,
-    picture: Option<std::sync::Arc<RenderImage>>,
-    selected: bool,
-    width: f32,
-    look: &Look,
-) -> Div {
+pub(super) fn tile(item: &Shown<'_>, width: f32, look: &Look, host: &impl Host, key: Key) -> Div {
+    let entry = item.entry;
+    let mark = &item.mark;
+    let picture = match item.target {
+        Target::Row(index) => host.picture(key, index, entry),
+        Target::Ghost(_) => None,
+    };
     let p = look.palette;
     let faint = entry.hidden || mark.dim || look.stale;
     let shown = match picture {
@@ -126,7 +117,7 @@ fn tile(
         .gap(px(4.))
         .rounded(px(kit::radius::CONTROL))
         .overflow_hidden();
-    tile = if selected {
+    tile = if item.selected {
         tile.bg(if look.active {
             p.selected
         } else {
@@ -154,65 +145,4 @@ fn tile(
                 .max_w(px(width - 16.))
                 .children(caption(mark, look)),
         )
-}
-
-fn lines<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) -> Vec<AnyElement> {
-    let Some(folder) = host.folder(key) else {
-        return Vec::new();
-    };
-    let look = host.look(key);
-    let fit = across(look.width);
-    let width = (look.width - 2. * EDGE) / fit as f32;
-    let mut ghosts = host.ghosts(key);
-    let placed = Lines::new(folder, &mut ghosts);
-    let rows = folder.rows();
-    let total = placed.count(rows);
-    range
-        .map(|n| {
-            let mut tiles = flex()
-                .w_full()
-                .h(px(TILE_HEIGHT))
-                .px(px(EDGE))
-                .items_start();
-            for at in (n * fit..(n + 1) * fit).filter(|&at| at < total) {
-                tiles = tiles.child(match placed.resolve(at) {
-                    Line::Ghost(index, _) => {
-                        let ghost = &ghosts[index];
-                        row::react(
-                            tile(&ghost.entry, &ghost.mark, None, false, width, &look),
-                            &ghost.entry,
-                            key,
-                            Target::Ghost(ghost.id),
-                            false,
-                            folder.generation,
-                            &look,
-                            cx,
-                        )
-                    }
-                    Line::Row(index) => {
-                        let entry = folder.at(index);
-                        let selected = folder.selected.contains(&index);
-                        row::react(
-                            tile(
-                                entry,
-                                &host.mark(key, index, entry),
-                                host.picture(key, index, entry),
-                                selected,
-                                width,
-                                &look,
-                            ),
-                            entry,
-                            key,
-                            Target::Row(index),
-                            selected,
-                            folder.generation,
-                            &look,
-                            cx,
-                        )
-                    }
-                });
-            }
-            tiles.into_any_element()
-        })
-        .collect()
 }

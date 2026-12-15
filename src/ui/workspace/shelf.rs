@@ -123,13 +123,7 @@ impl Desktop {
             .into_iter()
             .find(|&side| !self.app.folders.front(side).is_here())
             .unwrap_or(self.shown());
-        self.apply(Action::OpenIn(
-            side,
-            Request {
-                host,
-                ..Default::default()
-            },
-        ));
+        self.apply(Action::OpenIn(side, Request::new(host, None)));
     }
 
     fn places(&self, cx: &Context<Self>) -> Stateful<Div> {

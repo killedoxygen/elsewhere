@@ -146,23 +146,13 @@ mod tests {
     use super::*;
     #[test]
     fn only_folders_match_and_an_explicit_dot_includes_hidden_names() {
-        let entries = ["Pictures", "picture books", "private", ".photos", "notes"]
-            .into_iter()
-            .map(|name| Entry {
-                name: name.into(),
-                kind: if name == "notes" {
-                    Kind::File
-                } else {
-                    Kind::Folder
-                },
-                size: 0,
-                modified: None,
-                hidden: name.starts_with('.'),
-                target: None,
-                permissions: None,
-                details: Default::default(),
-            })
-            .collect::<Vec<_>>();
+        let entries = [
+            Entry::new("Pictures", Kind::Folder),
+            Entry::new("picture books", Kind::Folder),
+            Entry::new("private", Kind::Folder),
+            Entry::new(".photos", Kind::Folder),
+            Entry::new("notes", Kind::File),
+        ];
         assert_eq!(
             candidates(&entries, "p", false),
             ["picture books", "private", "Pictures"]

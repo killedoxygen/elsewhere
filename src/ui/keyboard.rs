@@ -329,7 +329,7 @@ impl Desktop {
                 let Some(row) = one.filter(|&row| pane.at(row).kind == Kind::File) else {
                     return true;
                 };
-                match self.node_of(id, row) {
+                match tab.row_node(row) {
                     Some(node) => Action::EditFile(node),
                     None => return true,
                 }

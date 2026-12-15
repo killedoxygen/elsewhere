@@ -1,69 +1,61 @@
 //! Things that are not listed yet are drawn among the things that are, where they will
 //! sort. This says which of the two a drawn line is, without building a merged list of a
 //! folder that may hold a million rows. Every layout places its lines through it.
-use super::Ghost;
-use crate::Folder;
+use super::{Ghost, Mark, Target};
+use crate::{Entry, Folder};
 
-pub struct Lines {
-    /// The line each ghost is drawn on, in order, and how deep it sits.
-    at: Vec<(usize, usize)>,
+pub(super) struct Lines<'a> {
+    pub folder: &'a Folder,
+    ghosts: Vec<Slot>,
 }
 
-pub(super) enum Line {
-    Row(usize),
-    /// A ghost, by its place among the ghosts, and its depth in a tree.
-    Ghost(usize, usize),
+struct Slot {
+    at: usize,
+    depth: usize,
+    ghost: Ghost,
 }
 
-impl Lines {
-    /// Work out where each ghost goes. The ghosts are put in the order they are drawn,
-    /// so the nth one handed back is the nth one on screen.
-    pub fn new(folder: &Folder, ghosts: &mut Vec<Ghost>) -> Self {
-        let mut slots: Vec<(usize, usize, usize)> = ghosts
-            .iter()
-            .enumerate()
-            .map(|(i, ghost)| {
+/// One visible item, with the same identity and selection in every layout.
+pub(super) struct Shown<'a> {
+    pub entry: &'a Entry,
+    pub target: Target,
+    pub depth: usize,
+    pub selected: bool,
+    pub mark: Mark,
+}
+
+impl<'a> Lines<'a> {
+    pub fn new(folder: &'a Folder, ghosts: Vec<Ghost>) -> Self {
+        let mut ghosts: Vec<_> = ghosts
+            .into_iter()
+            .map(|ghost| {
                 let inside = ghost
                     .under
                     .as_ref()
                     .and_then(|container| folder.row_under(container, &ghost.entry));
-                let (row, depth) =
+                let (at, depth) =
                     inside.unwrap_or_else(|| (folder.row_of(folder.slot(&ghost.entry)), 0));
-                (row, depth, i)
+                Slot { at, depth, ghost }
             })
             .collect();
-        // At one row, what is deeper ends the folder above before anything beside that
-        // folder begins; things at one depth keep the folder's own order.
-        slots.sort_by(|a, b| {
-            let among = || {
-                let (a, b) = (&ghosts[a.2].entry, &ghosts[b.2].entry);
-                match (folder.shown_before(a, b), folder.shown_before(b, a)) {
-                    (true, _) => std::cmp::Ordering::Less,
-                    (_, true) => std::cmp::Ordering::Greater,
-                    _ => std::cmp::Ordering::Equal,
-                }
-            };
-            (a.0.cmp(&b.0))
-                .then(b.1.cmp(&a.1))
-                .then_with(among)
-                .then(a.2.cmp(&b.2))
+        // Finish a nested folder before its siblings. Stable sorting preserves
+        // arrival order when two pending entries have the same sort key.
+        ghosts.sort_by(|a, b| {
+            a.at.cmp(&b.at)
+                .then(b.depth.cmp(&a.depth))
+                .then_with(|| folder.display_order(&a.ghost.entry, &b.ghost.entry))
         });
-        let mut sorted: Vec<Ghost> = slots.iter().map(|&(_, _, i)| ghosts[i].clone()).collect();
-        std::mem::swap(ghosts, &mut sorted);
-        Self {
-            at: slots
-                .iter()
-                .enumerate()
-                .map(|(n, &(row, depth, _))| (row + n, depth))
-                .collect(),
+        for (before, slot) in ghosts.iter_mut().enumerate() {
+            slot.at += before;
         }
+        Self { folder, ghosts }
     }
 
     /// Convert a real row to a display index, accounting for placeholders above it.
     pub fn line_of(&self, row: usize) -> usize {
         let mut line = row;
-        for &(at, _) in &self.at {
-            if at > line {
+        for slot in &self.ghosts {
+            if slot.at > line {
                 break;
             }
             line += 1;
@@ -71,66 +63,80 @@ impl Lines {
         line
     }
 
-    /// How many lines there are for this many rows.
-    pub fn count(&self, rows: usize) -> usize {
-        rows + self.at.len()
+    pub fn count(&self) -> usize {
+        self.folder.rows() + self.ghosts.len()
     }
 
-    pub(super) fn resolve(&self, line: usize) -> Line {
-        match self.at.binary_search_by_key(&line, |&(at, _)| at) {
-            Ok(ghost) => Line::Ghost(ghost, self.at[ghost].1),
-            Err(before) => Line::Row(line - before),
+    fn slot(&self, at: usize) -> Result<usize, usize> {
+        self.ghosts.binary_search_by_key(&at, |slot| slot.at)
+    }
+
+    /// A ghost between two selected rows keeps their fills apart.
+    pub fn selected(&self, at: usize) -> bool {
+        at < self.count()
+            && self
+                .slot(at)
+                .is_err_and(|before| self.folder.selected.contains(&(at - before)))
+    }
+
+    pub fn resolve(&self, at: usize, mark: impl FnOnce(usize, &Entry) -> Mark) -> Shown<'_> {
+        match self.slot(at) {
+            Ok(i) => {
+                let Slot { ghost, depth, .. } = &self.ghosts[i];
+                Shown {
+                    entry: &ghost.entry,
+                    target: Target::Ghost(ghost.id),
+                    depth: *depth,
+                    selected: false,
+                    mark: ghost.mark.clone(),
+                }
+            }
+            Err(before) => {
+                let row = at - before;
+                let entry = self.folder.at(row);
+                Shown {
+                    entry,
+                    target: Target::Row(row),
+                    depth: self.folder.depth(row),
+                    selected: self.folder.selected.contains(&row),
+                    mark: mark(row, entry),
+                }
+            }
         }
-    }
-
-    /// Whether a line is a listed row, so that two chosen rows either side of a ghost do
-    /// not run their fills together across it.
-    pub fn is_row(&self, line: usize) -> bool {
-        matches!(self.resolve(line), Line::Row(_))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Ghost, Line, Lines};
+    use super::{Ghost, Lines, Target};
     use crate::{
         Entry, Folder, Kind, Location,
         folder::{Mode, Nav},
         view::Mark,
     };
 
-    fn entry(name: &str, kind: Kind) -> Entry {
-        Entry {
-            name: name.into(),
-            kind,
-            size: 0,
-            modified: None,
-            hidden: false,
-            target: None,
-            details: Default::default(),
-            permissions: None,
-        }
-    }
-
     fn ghost(id: u64, name: &str, under: Option<Location>) -> Ghost {
         Ghost {
             id,
-            entry: entry(name, Kind::File),
+            entry: Entry::new(name, Kind::File),
             mark: Mark::default(),
             under,
         }
     }
 
-    fn drawn(folder: &Folder, lines: &Lines, ghosts: &[Ghost]) -> Vec<String> {
-        (0..lines.count(folder.rows()))
-            .map(|line| match lines.resolve(line) {
-                Line::Row(row) => folder.at(row).name.clone(),
-                Line::Ghost(index, depth) => {
-                    format!(
-                        "{}{}",
-                        ">".repeat(depth),
-                        ghosts[index].entry.name.to_uppercase()
-                    )
+    fn drawn(lines: &Lines) -> Vec<String> {
+        (0..lines.count())
+            .map(|at| {
+                let item = lines.resolve(at, |_, _| Mark::default());
+                match item.target {
+                    Target::Row(_) => item.entry.name.clone(),
+                    Target::Ghost(_) => {
+                        format!(
+                            "{}{}",
+                            ">".repeat(item.depth),
+                            item.entry.name.to_uppercase()
+                        )
+                    }
                 }
             })
             .collect()
@@ -143,17 +149,22 @@ mod tests {
         folder.loaded(
             Nav::Refresh,
             path,
-            vec![entry("b", Kind::File), entry("d", Kind::File)],
+            vec![Entry::new("b", Kind::File), Entry::new("d", Kind::File)],
         );
-        let mut ghosts = vec![
+        folder.select_all();
+        let ghosts = vec![
             ghost(1, "e", None),
             ghost(2, "a", None),
             ghost(3, "c", None),
         ];
-        let lines = Lines::new(&folder, &mut ghosts);
-        assert_eq!(drawn(&folder, &lines, &ghosts), ["A", "b", "C", "d", "E"]);
+        let lines = Lines::new(&folder, ghosts);
+        assert_eq!(drawn(&lines), ["A", "b", "C", "d", "E"]);
         assert_eq!(lines.line_of(0), 1);
         assert_eq!(lines.line_of(1), 3);
+        let pending = lines.resolve(2, |_, _| panic!("only listed files request marks"));
+        assert!(matches!(pending.target, Target::Ghost(3)));
+        assert!(!pending.selected);
+        assert!(lines.selected(1) && !lines.selected(2) && lines.selected(3));
     }
 
     #[test]
@@ -163,25 +174,31 @@ mod tests {
         folder.loaded(
             Nav::Refresh,
             path.clone(),
-            vec![entry("src", Kind::Folder), entry("z.txt", Kind::File)],
+            vec![
+                Entry::new("src", Kind::Folder),
+                Entry::new("z.txt", Kind::File),
+            ],
         );
         folder.set_mode(Mode::Tree);
         folder.unfold(0, true);
         let src = path.child("src");
         folder.supply(
             src.clone(),
-            Ok(vec![entry("a.ts", Kind::File), entry("c.ts", Kind::File)]),
+            Ok(vec![
+                Entry::new("a.ts", Kind::File),
+                Entry::new("c.ts", Kind::File),
+            ]),
         );
-        let mut ghosts = vec![
+        let ghosts = vec![
             // A folder that is not open has nowhere inside to show it: it sorts at the top.
             ghost(4, "y.txt", Some(path.child("closed"))),
             ghost(1, "b.ts", Some(src.clone())),
             ghost(3, "a.txt", None),
             ghost(2, "d.ts", Some(src)),
         ];
-        let lines = Lines::new(&folder, &mut ghosts);
+        let lines = Lines::new(&folder, ghosts);
         assert_eq!(
-            drawn(&folder, &lines, &ghosts),
+            drawn(&lines),
             [
                 "src", "a.ts", ">B.TS", "c.ts", ">D.TS", "A.TXT", "Y.TXT", "z.txt"
             ]

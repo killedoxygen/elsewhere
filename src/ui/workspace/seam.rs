@@ -1,7 +1,6 @@
 //! Interactions between panes. A drag supplies its own destination. Only
 //! keyboard and menu commands need to resolve the opposite pane.
 use super::*;
-use engine::transfer::Node;
 use explorer::{
     Kind,
     view::{Destination, Dropped, Key},
@@ -82,10 +81,8 @@ impl Desktop {
         };
         let to = match onto {
             Destination::Folder => tab.node(),
-            Destination::Row(row) => self.node_of(key, row),
-            Destination::Column(path) => {
-                Some(Node::from_location(&path, tab.host().unwrap_or_default()))
-            }
+            Destination::Row(row) => tab.row_node(row),
+            Destination::Column(path) => tab.node_at(path),
         };
         let Some(to) = to else { return };
         match files {
@@ -100,10 +97,11 @@ impl Desktop {
                 {
                     return;
                 }
-                let host = source.host().unwrap_or_default();
                 let mut copies = Vec::with_capacity(items.len());
                 for (path, kind) in items {
-                    let file = Node::from_location(&path, host);
+                    let Some(file) = source.node_at(path) else {
+                        return;
+                    };
                     if file == to || (kind == Kind::Folder && to.within(&file)) {
                         return self.app.notice("A folder can’t be copied into itself.");
                     }

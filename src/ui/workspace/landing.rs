@@ -89,14 +89,8 @@ impl Desktop {
                 landing.ghosts.push(Ghost {
                     id: job.task.id,
                     entry: Entry {
-                        name: name.to_owned(),
-                        kind: source.map_or(job.task.kind, |m| m.kind),
                         size: source.map_or(0, |m| m.size),
-                        modified: None,
-                        hidden: name.starts_with('.'),
-                        target: None,
-                        details: Default::default(),
-                        permissions: None,
+                        ..Entry::new(name, source.map_or(job.task.kind, |m| m.kind))
                     },
                     mark: mark.clone(),
                     under,

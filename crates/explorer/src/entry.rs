@@ -35,6 +35,21 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// A named entry with no extra metadata. Dotfiles start out hidden.
+    pub fn new(name: impl Into<String>, kind: Kind) -> Self {
+        let name = name.into();
+        Self {
+            hidden: name.starts_with('.'),
+            name,
+            kind,
+            size: 0,
+            modified: None,
+            target: None,
+            permissions: None,
+            details: Details::default(),
+        }
+    }
+
     /// What follows the last dot of a file's name, in lower case. Folders have none.
     pub fn extension(&self) -> String {
         if self.kind != Kind::File {
@@ -112,14 +127,8 @@ mod tests {
     #[test]
     fn kinds_and_permissions_read_as_words() {
         let mut entry = Entry {
-            name: "main.ts".into(),
-            kind: Kind::File,
-            size: 0,
-            modified: None,
-            hidden: false,
-            target: None,
-            details: Default::default(),
             permissions: Some(0o644),
+            ..Entry::new("main.ts", Kind::File)
         };
         assert_eq!(entry.kind_label(), "TypeScript");
         assert_eq!(entry.permission_text().as_deref(), Some("rw-r--r--"));

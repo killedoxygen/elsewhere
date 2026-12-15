@@ -61,11 +61,10 @@ impl Model {
         if !self.pictures.begin(&key) {
             return;
         }
-        let send = self.send.clone();
         let pool = self.pool.clone();
-        self.runtime.spawn(async move {
+        self.dispatch(async move {
             let small = preview::thumbnail(&key.file, &pool).await.ok();
-            send.send(Event::Picture(key, small));
+            Event::Picture(key, small)
         });
     }
 

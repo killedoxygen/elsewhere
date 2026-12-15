@@ -63,6 +63,16 @@ impl Sender {
 }
 
 impl Model {
+    /// Run one background operation and wake the window with its result.
+    /// Keep the handle when a later user action can cancel the work.
+    pub(super) fn dispatch(
+        &self,
+        work: impl Future<Output = Event> + Send + 'static,
+    ) -> tokio::task::JoinHandle<()> {
+        let send = self.send.clone();
+        self.runtime.spawn(async move { send.send(work.await) })
+    }
+
     pub fn update(&mut self) {
         let mut finished = false;
         while let Ok(event) = self.events.try_recv() {

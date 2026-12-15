@@ -154,34 +154,16 @@ impl Desktop {
         pick.id("pick-key")
             .cursor_pointer()
             .on_click(cx.listener(move |_, _, _, cx| {
-                let selection = cx.prompt_for_paths(PathPromptOptions {
-                    files: true,
-                    directories: false,
-                    multiple: false,
-                    prompt: Some("Use private key".into()),
+                PathPicker::File("Use private key").open(cx, move |d, result, _| match result {
+                    Ok(path) => d.app.answer_login(id, Some(Reply::Key(path))),
+                    Err(()) if d.shown_login() == Some(id) => {
+                        d.app.answer_login(id, None);
+                        d.app.notice(
+                            "Couldn’t open the system file picker. Check your desktop settings.",
+                        );
+                    }
+                    Err(()) => {}
                 });
-                cx.spawn(async move |this, cx| {
-                    let result = selection.await;
-                    let _ = this.update(cx, |this, cx| {
-                        match result {
-                            Ok(Ok(Some(mut files))) => {
-                                if let Some(file) = files.pop() {
-                                    this.app.answer_login(id, Some(Reply::Key(file)))
-                                }
-                            }
-                            Ok(Ok(None)) => {}
-                            _ if this.shown_login() == Some(id) => {
-                                this.app.answer_login(id, None);
-                                this.app.notice(
-                                    "Couldn’t open the system file picker. Check your desktop settings.",
-                                );
-                            }
-                            _ => {}
-                        }
-                        cx.notify()
-                    });
-                })
-                .detach()
             }))
     }
 

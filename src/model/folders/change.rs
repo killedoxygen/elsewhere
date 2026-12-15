@@ -165,10 +165,9 @@ impl Model {
     /// Make one change in a folder, then let every tab showing it read it again.
     pub fn edit(&mut self, folder: Node, op: Edit) {
         let conn = folder.host().and_then(|host| self.pool.get(host)).cloned();
-        let send = self.send.clone();
-        self.runtime.spawn(async move {
+        self.dispatch(async move {
             let result = files::edit(&folder.location(), conn.as_deref(), op).await;
-            send.send(Event::Edited(folder, result));
+            Event::Edited(folder, result)
         });
     }
 
@@ -227,11 +226,9 @@ impl Model {
 
     pub fn edit_many(&mut self, items: Arc<Selection>, op: BatchEdit) {
         let pool = self.pool.clone();
-        let send = self.send.clone();
-        self.runtime.spawn(async move {
-            let result = items.apply(op, &pool).await;
-            send.send(Event::Edited(items.root.clone(), result));
-        });
+        self.dispatch(
+            async move { Event::Edited(items.root.clone(), items.apply(op, &pool).await) },
+        );
     }
 }
 

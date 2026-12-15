@@ -135,8 +135,7 @@ impl Model {
             return;
         }
         self.updates.state = Update::Checking;
-        let send = self.send.clone();
-        self.updates.task = Some(self.runtime.spawn(async move {
+        self.updates.task = Some(self.dispatch(async move {
             let (state, notes) = match release::check().await {
                 Ok((package, notes)) => (
                     package.map_or(Update::Current, Update::Available),
@@ -144,7 +143,7 @@ impl Model {
                 ),
                 Err(err) => (Update::failed("check for updates", err), None),
             };
-            send.send(Event::Update(task::id(), state, notes));
+            Event::Update(task::id(), state, notes)
         }));
     }
 
@@ -160,8 +159,7 @@ impl Model {
         let package = package.clone();
         self.updates.state = Update::Downloading(package.version.clone());
         let stage = target.stage();
-        let send = self.send.clone();
-        self.updates.task = Some(self.runtime.spawn(async move {
+        self.updates.task = Some(self.dispatch(async move {
             let prepare = async {
                 let stage = stage?;
                 package.download(&stage.path().join("download")).await?;
@@ -171,7 +169,7 @@ impl Model {
                 Ok(payload) => Update::Ready(package.version, payload),
                 Err(err) => Update::failed("prepare the update", err),
             };
-            send.send(Event::Update(task::id(), state, None));
+            Event::Update(task::id(), state, None)
         }));
     }
 

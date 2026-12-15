@@ -116,10 +116,9 @@ impl Model {
             return;
         }
         let engine = self.engine();
-        let send = self.send.clone();
         let serial = self.clipboard.serial;
         self.notice("Preparing files for your desktop…");
-        self.runtime.spawn(async move {
+        self.dispatch(async move {
             let result = async {
                 let directory = tempfile::Builder::new()
                     .prefix("elsewhere-copy-")
@@ -146,7 +145,7 @@ impl Model {
                 })
             }
             .await;
-            send.send(Event::Exported(serial, result));
+            Event::Exported(serial, result)
         });
     }
     pub(in crate::model) fn exported(&mut self, serial: u64, result: Result<Export>) {
@@ -217,13 +216,11 @@ impl Model {
                     return;
                 }
                 let tab = self.folders.front(side);
-                let Some(mut folder) = tab.node() else { return };
-                if let Some(row) = tab.folder.insertion_parent() {
-                    folder = Node::from_location(
-                        &tab.folder.location(row),
-                        tab.host().unwrap_or_default(),
-                    );
-                }
+                let folder = match tab.folder.insertion_parent() {
+                    Some(row) => tab.row_node(row),
+                    None => tab.node(),
+                };
+                let Some(folder) = folder else { return };
                 // Clipboard ownership can change between Cut and Paste. Never move a
                 // file from the system clipboard unless it was in that exact cut.
                 let moving = cut && items == self.clipboard.references;
