@@ -14,9 +14,14 @@ mod view;
 use super::*;
 use crate::model::{Direction, Folders};
 use layout::Rect;
+use std::time::Instant;
+
+const QUICK_OPEN_DELAY: Duration = Duration::from_millis(1500);
 
 pub(super) struct Placement {
     source: PaneId,
+    /// Only an untouched keyboard shortcut can accept the default split.
+    open_at: Option<Instant>,
     pointer: Option<drag::Pointer>,
     panes: Vec<(PaneId, Rect)>,
     target: Target,
@@ -39,6 +44,7 @@ impl Placement {
         };
         Self {
             source,
+            open_at: None,
             pointer: None,
             panes: layout.panes.clone(),
             target: Target {
@@ -57,6 +63,7 @@ impl Placement {
     }
 
     fn steer(&mut self, edge: Direction) {
+        self.open_at = None;
         let next = if self.history.is_empty() {
             Target {
                 pane: self.source,
@@ -95,6 +102,13 @@ impl Placement {
 }
 
 impl Desktop {
+    pub(super) fn placement_shortcut(&mut self, source: PaneId) {
+        self.start_placement(source);
+        if let Some(plan) = &mut self.placement {
+            plan.open_at = Some(Instant::now() + QUICK_OPEN_DELAY);
+        }
+    }
+
     pub(super) fn start_placement(&mut self, source: PaneId) {
         self.handoff = None;
         self.resizing = None;
@@ -112,6 +126,7 @@ impl Desktop {
         height: f32,
         shelf: f32,
         w: &Window,
+        cx: &Context<Self>,
     ) -> Option<Layout> {
         let current = self.placement.as_ref()?;
         let panes = self.app.folders.panes();
@@ -133,6 +148,18 @@ impl Desktop {
             return None;
         }
         let plan = self.placement.as_mut()?;
+        if let Some(deadline) = plan.open_at {
+            // A wake only redraws. A cancelled or superseded preview can
+            // never open a pane when an earlier wake arrives.
+            if self.menu.is_some() || !w.is_window_active() || self.input.read(cx).composing() {
+                plan.open_at = None;
+            } else if self.motion.now >= deadline {
+                self.place_pane();
+                return None;
+            } else {
+                self.wake.within(deadline - self.motion.now, cx);
+            }
+        }
         if plan.slide.shown.is_none()
             && let Some(pointer) = &plan.pointer
             && pointer.moving(self.motion.now)
@@ -204,6 +231,7 @@ impl Desktop {
         if e.is_held {
             return false;
         }
+        plan.open_at = None;
         match e.keystroke.key.as_str() {
             "escape" => self.placement = None,
             "w" if command => self.placement = None,

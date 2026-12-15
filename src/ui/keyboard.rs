@@ -106,7 +106,7 @@ impl Desktop {
                 self.close_fields();
                 self.apply(Action::NewTab(active));
             } else {
-                self.start_placement(active);
+                self.placement_shortcut(active);
             }
         } else if command && key == "k" {
             if let Some(peer) = self.app.folders.other(active) {

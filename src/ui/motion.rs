@@ -138,7 +138,7 @@ impl Desktop {
         {
             self.placement = None;
         }
-        if let Some(layout) = self.preview_layout(width, height, shelf, w) {
+        if let Some(layout) = self.preview_layout(width, height, shelf, w, cx) {
             self.layout = layout;
             return;
         }

@@ -65,6 +65,17 @@ accessible "button" "Up one folder"
 accessible "button" "View, List"
 accessible "button" "More actions"
 accessible "button" "New tab"
+# Only the untouched placement shortcut accepts its default. Steering
+# keeps the preview open past the same deadline, even after undo.
+key ctrl+t
+accessible "button" "Open new pane"
+accessible "button" "Close tab"
+key ctrl+w
+focus "list item" "Home.txt" SELECTED
+key ctrl+t Right BackSpace
+sleep 1.6
+accessible "button" "Open new pane"
+key Escape
 key ctrl+t Right Up
 accessible "button" "Open new pane"
 key F10

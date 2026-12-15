@@ -4,6 +4,30 @@ use super::*;
 use face::{chip, paper};
 use kit::mix;
 
+const OPEN_KEY: &str = if cfg!(target_os = "macos") {
+    "Return"
+} else {
+    "Enter"
+};
+
+fn guidance(plan: &Placement, slot: Rect, p: Palette) -> Option<Div> {
+    // Keep the plus centred as the hint changes and the split slides in.
+    if plan.dragging() || slot.width < 170. || slot.height < 115. {
+        return None;
+    }
+    let message = if plan.history.is_empty() {
+        "Use arrow keys to move".into()
+    } else {
+        format!("Press {OPEN_KEY} to open")
+    };
+    Some(
+        detail(message, p.ink_2)
+            .absolute()
+            .top(px((slot.height * 0.5).round() + 28.))
+            .opacity(((plan.slide.progress - 0.65) / 0.35).clamp(0., 1.)),
+    )
+}
+
 pub(super) fn bounds(r: Rect) -> Div {
     row()
         .absolute()
@@ -41,10 +65,22 @@ impl Desktop {
                     .opacity(plan.slide.progress)
                     .id("placement-hint")
                     .when(self.menu.is_none() && !plan.dragging(), |s| {
-                        s.tooltip(hint("Open pane    Enter\nRight-click for placement", p))
+                        s.tooltip(hint(
+                            format!("Open pane    {OPEN_KEY}\nRight-click for placement"),
+                            p,
+                        ))
                     }),
             )
+            .when(self.menu.is_none(), |s| s.children(guidance(plan, slot, p)))
             .when(!plan.overview.is_empty(), |s| s.child(overview(plan, p)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|d, _, _, _| {
+                    if let Some(plan) = &mut d.placement {
+                        plan.open_at = None;
+                    }
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|d, e: &MouseDownEvent, _, cx| {
@@ -61,7 +97,10 @@ impl Desktop {
                 cx.notify();
             }))
             .role(Role::Button)
-            .aria_label("Open new pane");
+            .aria_label("Open new pane")
+            .aria_description(format!(
+                "Use the arrow keys to position the pane. {OPEN_KEY} opens it. Escape cancels."
+            ));
         layer = layer.child(target);
         if plan.dragging() {
             return Some(layer.on_drop(cx.listener(Desktop::drop_pane)));
