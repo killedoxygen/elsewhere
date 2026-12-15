@@ -196,6 +196,19 @@ test('the Mac guide accompanies the download and works independently', async ({ 
   await expect(page.getByRole('link', { name: /^Download / })).toHaveAttribute('href', url);
 });
 
+test('the wordmark leaves both main navigation links clickable', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 850 });
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  for (const [name, target] of [['downloads', '#builds'], ['shortcuts', '#shortcuts']] as const) {
+    await page.goto('/');
+    await page.evaluate(() => document.fonts.ready);
+    const link = nav.getByRole('link', { name });
+    await link.hover();
+    await link.click();
+    await expect(page.locator(target + ':target')).toBeInViewport();
+  }
+});
+
 test('the hero keeps the name whole and both actions in view on a laptop', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/');

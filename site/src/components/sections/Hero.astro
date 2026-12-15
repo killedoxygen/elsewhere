@@ -6,13 +6,11 @@ import Glyph from '@/components/primitives/Glyph.astro';
 import Room from '@/components/primitives/Room.astro';
 import Statement from '@/components/primitives/Statement.astro';
 import { copy } from '@/data/copy';
-import { release } from '@/data/release';
 import { headerLinks, site } from '@/data/site';
 ---
 
 <header id="top" class="hero">
   <div class="hero__bar">
-    <span class="hero__version">v{release.version}</span>
     <nav class="hero__nav" aria-label="Main">
       {headerLinks.map((link) => <a class="link" href={link.href}>{link.label}</a>)}
       <a class="icon-link" href={site.repo} aria-label={`${site.name} on GitHub`}>
@@ -52,11 +50,12 @@ import { headerLinks, site } from '@/data/site';
   .hero__bar,
   .hero__name {
     position: relative;
-    z-index: 2;
     grid-column: 1 / -1;
   }
 
   .hero__bar {
+    /* The wordmark's text extends above its short line box into this row. */
+    z-index: 3;
     grid-row: 1;
     display: flex;
     align-items: center;
@@ -71,15 +70,8 @@ import { headerLinks, site } from '@/data/site';
     flex: none;
     inline-size: 1.5rem;
     aspect-ratio: 188 / 144;
-    margin-inline-end: 0.625rem;
     background: var(--bone);
     mask: url('../../../../assets/elsewhere-mark.svg') center / contain no-repeat;
-  }
-
-  .hero__version {
-    margin-inline-end: auto;
-    color: #b7b3b3;
-    font-variant-numeric: tabular-nums;
   }
 
   .hero__nav {
@@ -95,6 +87,7 @@ import { headerLinks, site } from '@/data/site';
   }
 
   .hero__name {
+    z-index: 2;
     grid-row: 2;
     margin: calc(0.6 * var(--air)) 0 calc(1.25cqi + 0.65 * var(--air));
     line-height: 0.88;
@@ -232,10 +225,6 @@ import { headerLinks, site } from '@/data/site';
 
   @container summary (width < 13rem) {
     .hero :global(.statement__rest) { display: inline; }
-  }
-
-  @container wall (width < 21rem) {
-    .hero__version { display: none; }
   }
 
   @media (forced-colors: active) {
