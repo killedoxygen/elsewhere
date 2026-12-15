@@ -37,7 +37,13 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-          fetch-depth: 2
+          # Keep enough history for a normal multi-commit push. Only the
+          # tag check reads blobs. Change detection needs the trees alone.
+          fetch-depth: 20
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Cargo.toml
+            /.github/scripts/release-source.sh
       - name: Prebuild releases and check packaging changes
         id: changes
         if: github.ref_type == 'branch'
@@ -46,7 +52,7 @@ jobs:
         run: |
           # A new branch or a push beyond the shallow history gets the full matrix.
           if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null ||
-             ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- \
+             ! git diff --quiet --no-renames "$BEFORE" "$GITHUB_SHA" -- \
                 Cargo.toml Cargo.lock 'crates/*/Cargo.toml' build.rs packaging/ \
                 src/model/updates.rs src/model/updates/ .github/scripts/updater-test.py; then
             echo 'packages=true' >> "$GITHUB_OUTPUT"
