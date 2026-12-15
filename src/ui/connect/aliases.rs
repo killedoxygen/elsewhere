@@ -45,32 +45,19 @@ impl Desktop {
         }
     }
 
-    pub(super) fn alias_header(&self, tab: TabId, typed: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn alias_header(
+        &self,
+        mut header: Div,
+        tab: TabId,
+        typed: bool,
+        cx: &Context<Self>,
+    ) -> Div {
         let p = self.palette;
         let Some(state) = self.app.folders.tab(tab) else {
             return div();
         };
         let ask = &state.ask;
         let hidden = self.app.catalog.hidden;
-        let side = self.app.folders.side_of(tab).unwrap_or(self.shown());
-        let narrow = self.layout.pane(side) < 410.;
-        let mut header = row()
-            .h(px(GROUP))
-            .flex_none()
-            .pl(px(10.))
-            .pr(px(4.))
-            .gap(px(5.))
-            .child(
-                caption(
-                    if narrow {
-                        "SSH config"
-                    } else {
-                        "From your SSH config"
-                    },
-                    p,
-                )
-                .flex_1(),
-            );
         if hidden > 0 && !typed {
             let open = ask.show_hidden_hosts;
             let name = if open {

@@ -19,25 +19,36 @@ dark = theme == "dark"
 def inspect(frame):
     # The surface at the end of the last row identifies the actual theme.
     r, g, b = frame.getpixel((w - int(14 * scale), h - int(20 * scale)))
-    if state in ("split", "embedded"):
-        # No second title bar. The field and the folder share a baseline.
-        crop = frame.crop((w // 2, h // 2, w, h // 2 + round(47 * scale)))
-        colors = crop.getcolors(crop.width * crop.height)
+    if state in ("picker", "split", "embedded"):
+        top = 0 if state == "picker" else h // 2
+        pane = frame.crop((w // 2, top, w, h))
+
+        def part(x1, y1, x2, y2):
+            return pane.crop(tuple(round(v * scale) for v in (x1, y1, x2, y2)))
+
+        # Both the draft and the opened folder have one coral tab mark.
+        rail = part(0, 0, 400, 36)
+        colors = rail.getcolors(rail.width * rail.height)
         red = sum(n for n, (r, g, b) in colors if r > 210 and g < 130)
-        assert red < 500 * scale ** 2, (name, red)
-        if state == "embedded":
-            assert red > 130 * scale ** 2, (name, red)
-        else:
-            # Focus belongs to the search glyph. A bright outline across the
-            # empty end of the tab would crowd the 28-point editor again.
-            mark = crop.crop(tuple(round(v * scale) for v in (14, 8, 40, 28)))
-            colors = mark.getcolors(mark.width * mark.height)
-            assert any(r > 160 and r - g > 55 for _, (r, g, b) in colors), name
-            clear = crop.crop(tuple(round(v * scale) for v in (230, 2, 310, 34)))
-            assert max(high for _, high in clear.getextrema()) < 95, name
-        text = crop.crop((round(12 * scale), round(7 * scale), round(190 * scale), round(30 * scale)))
+        assert 130 * scale ** 2 < red < 500 * scale ** 2, (name, red)
+        text = part(12, 7, 260, 30)
         ink = sum(n for n, rgb in text.getcolors(text.width * text.height) if min(rgb) > 102)
         assert ink > 55 * scale ** 2, (name, ink)
+        if state != "embedded":
+            # Focus brightens the neutral search glyph. Only the tab is coral.
+            y, height = (48, 32) if state == "picker" else (38, 28)
+            mark = part(14, y, 35, y + height)
+            colors = mark.getcolors(mark.width * mark.height)
+            assert any(min(rgb) > 185 for _, rgb in colors), name
+            assert all(max(rgb) - min(rgb) < 16 for _, rgb in colors), name
+            # Sample the recessed fill, rounded end and space past the width cap.
+            clear = part(230, y, 310, y + height)
+            assert max(high for _, high in clear.getextrema()) < 95, name
+            low, high = part(270, y + 13, 280, y + 15).getextrema()[0]
+            assert 32 <= low <= high <= 41, (name, low, high)
+            assert part(526, y + 10, 540, y + 17).getextrema()[0][1] < 30, name
+            assert part(10, y + 2, 11, y + 3).getextrema()[0][1] < 30, name
+            assert part(10, y + 13, 11, y + 15).getextrema()[0][0] > 35, name
         return
     if state.startswith("preview"):
         def ink(x1, y1, x2, y2):

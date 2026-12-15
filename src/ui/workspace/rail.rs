@@ -173,7 +173,6 @@ impl Desktop {
         let front = app.folders.front(side);
         let id = front.id;
         let listing = matches!(app.stage(id), Stage::Open | Stage::Lost);
-        let asking = app.stage(id) == Stage::Asking && self.inline_picker(side);
         let editing = listing
             && !self.comparing()
             && (self.view.filter == Some(side) || self.view.path == Some(side));
@@ -243,10 +242,10 @@ impl Desktop {
         let mut plan = plan(&Measured {
             room,
             face: face.width(),
-            add: !tools.inline,
+            add: !tools.dismiss,
             before: before.iter().map(|tab| tab.width).collect(),
             after: after.iter().map(|tab| tab.width).collect(),
-            editing: editing || asking,
+            editing,
         });
         before.drain(..plan.dropped.0);
         after.truncate(after.len() - plan.dropped.1);
@@ -295,14 +294,7 @@ impl Desktop {
                     cx.notify();
                 }),
             );
-        let tab = if asking {
-            self.address_field(
-                id,
-                front.ask.cursor.is_some(),
-                Some((tab, plan.front_width)),
-                cx,
-            )
-        } else if editing {
+        let tab = if editing {
             self.tab_field(tab, side, plan.front_width, tone, cx)
         } else {
             self.tab_path(tab, side, face, plan.front_width, tone, cx)

@@ -84,20 +84,16 @@ impl Desktop {
                     );
                 }
             }
-            let area = area.when(
-                !self.inline_picker(side) && matches!(stage, Stage::Asking | Stage::Opening),
-                |area| {
-                    let (field, margin) = self.page(side);
-                    let room = width - field - margin;
-                    area.relative().when(room >= 28., |area| {
-                        area.child(kit::halftone_corner(
-                            ("connection-paper", id),
-                            p.accent_fill,
-                            room,
-                        ))
-                    })
-                },
-            );
+            let area = area.when(matches!(stage, Stage::Asking | Stage::Opening), |area| {
+                let room = self.picker_gutter(side);
+                area.relative().when(room >= 28., |area| {
+                    area.child(kit::halftone_corner(
+                        ("connection-paper", id),
+                        p.accent_fill,
+                        room,
+                    ))
+                })
+            });
             let area = match stage {
                 Stage::Asking => area.child(self.where_to(id, cx)),
                 Stage::Opening => match self.app.login(id) {

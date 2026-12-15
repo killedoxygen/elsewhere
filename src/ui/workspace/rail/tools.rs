@@ -9,7 +9,7 @@ const ACTIVITY_GAP: f32 = 8.;
 pub(super) struct Tools {
     side: PaneId,
     pub browsing: bool,
-    pub inline: bool,
+    pub dismiss: bool,
     last: bool,
     buttons: bool,
 }
@@ -25,7 +25,10 @@ impl Tools {
         Self {
             side,
             browsing,
-            inline: !listing && d.inline_picker(side),
+            // Secondary tiles keep a direct way to dismiss the draft.
+            dismiss: !listing
+                && !d.app.folders.empty()
+                && (l.top(side) > 0. || d.app.folders.pane_count() > 2),
             last,
             buttons: last && d.chrome.buttons,
         }
@@ -33,7 +36,11 @@ impl Tools {
 
     /// The fixed end contains More and, at most, one context-specific control.
     pub fn width(&self) -> f32 {
-        let controls = if self.browsing || self.inline { 2. } else { 1. };
+        let controls = if self.browsing || self.dismiss {
+            2.
+        } else {
+            1.
+        };
         controls * FACE + EDGE + if self.buttons { BUTTONS } else { 0. }
     }
 
@@ -56,7 +63,7 @@ impl Tools {
         if matches!(activity, Activity::Button) {
             bar = bar.child(d.queue_button(jobs, cx));
         }
-        if self.inline {
+        if self.dismiss {
             let id = d.app.folders.front(side).id;
             bar = bar.child(
                 control(Icon::Close, p)

@@ -2,7 +2,7 @@
 use super::*;
 
 use kit::PLAIN;
-const CHOICE: f32 = 32.;
+
 const NAME_MAX: f32 = 164.;
 const NAME_SHARE: f32 = 0.34;
 
@@ -11,7 +11,7 @@ fn heading(source: Source) -> &'static str {
         Source::Site => "Saved sites",
         Source::Saved(_) => "Pairs",
         Source::Recent(_) => "Recently",
-        Source::Config => "From your SSH config",
+        Source::Config => "SSH config",
         Source::Tailnet => "On your tailnet",
         Source::Typed => "As typed",
     }
@@ -21,14 +21,18 @@ impl Desktop {
     fn choice(&self, icon: Icon, name: String, address: String, selected: bool, live: bool) -> Div {
         let p = self.palette;
         row()
-            .h(px(CHOICE))
+            .h(px(if self.app.folders.empty() {
+                32.
+            } else {
+                metric::ROW
+            }))
             .flex_none()
             .rounded(px(kit::radius::CONTROL))
-            .pl(px(8.))
-            .pr(px(10.))
+            .pl(px(kit::line::EDGE))
+            .pr(px(kit::line::GAP))
             .gap(px(8.))
             .when(selected, |s| s.bg(p.hover))
-            .child(glyph(icon, if live { p.ink_2 } else { p.ink_4 }).size(px(22.)))
+            .child(glyph(icon, if live { p.ink_2 } else { p.ink_4 }).size(px(24.)))
             .child(
                 label(name)
                     .when(address.is_empty(), |name| name.flex_1())
@@ -52,11 +56,12 @@ impl Desktop {
             .flex_none()
             .min_h(px(44.))
             .rounded(px(kit::radius::CONTROL))
-            .px(px(8.))
+            .pl(px(kit::line::EDGE))
+            .pr(px(kit::line::GAP))
             .py(px(4.))
             .gap(px(8.))
             .when(selected, |s| s.bg(p.hover))
-            .child(glyph(icon, p.ink_2).size(px(22.)))
+            .child(glyph(icon, p.ink_2).size(px(24.)))
             .child(
                 col()
                     .flex_1()
@@ -82,6 +87,7 @@ impl Desktop {
         tab: TabId,
         rows: &[Candidate],
         hot: Option<usize>,
+        layout: &PickerLayout,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let p = self.palette;
@@ -93,24 +99,25 @@ impl Desktop {
             *devices.entry(row.name.as_str()).or_insert(0) += 1;
         }
         let side = self.app.folders.side_of(tab).unwrap_or(self.shown());
-        let inline = self.inline_picker(side);
-        let width = self.page(side).0;
+        let width = layout.width;
         let name_width = ((width - 18.) * NAME_SHARE).clamp(96., NAME_MAX);
         let mut list = col()
             .id(("choices", tab))
             .bg(p.surface)
-            .mt(px(if inline { 0. } else { 8. }))
+            .mt(px(layout.list_gap))
             .track_scroll(&self.choices[&tab])
             .flex_1()
             .min_h_0()
             .overflow_y_scroll();
-        let group = |title: &'static str| {
+        let group = |title: &'static str, first: bool| {
             row()
-                .h(px(if inline { metric::CAPTIONS } else { GROUP }))
+                .h(px(metric::SECTION))
                 .flex_none()
-                .px(px(10.))
-                .when(!inline, |s| s.pt(px(6.)))
-                .child(caption(title, p))
+                .mt(px(if first { 0. } else { layout.group_gap }))
+                .pl(px(10.))
+                .pr(px(4.))
+                .gap(px(5.))
+                .child(detail(title, p.ink_2).font_weight(STRONG).flex_1())
         };
         let mut last = None;
         let mut tailnet = false;
@@ -119,16 +126,13 @@ impl Desktop {
         for (i, candidate) in rows.iter().enumerate() {
             let source = candidate.source;
             let title = heading(source);
-            if source == Source::Config && !ssh_header {
-                ssh_header = true;
-                last = Some(title);
-                list = list.child(self.alias_header(tab, typed, cx));
-                index += 1;
-            }
             if last != Some(title) {
+                let mut header = group(title, last.is_none());
                 last = Some(title);
-                let mut header = group(title).justify_between();
-                if source == Source::Tailnet {
+                if source == Source::Config {
+                    ssh_header = true;
+                    header = self.alias_header(header, tab, typed, cx);
+                } else if source == Source::Tailnet {
                     tailnet = true;
                     header = header.child(
                         row()
@@ -221,7 +225,9 @@ impl Desktop {
             index += 1;
         }
         if !typed && !ssh_header && self.app.catalog.hidden > 0 {
-            list = list.child(self.alias_header(tab, false, cx));
+            let header = group(heading(Source::Config), last.is_none());
+            list = list.child(self.alias_header(header, tab, false, cx));
+            ssh_header = true;
         }
         if !typed
             && ask.show_hidden_hosts
@@ -244,7 +250,7 @@ impl Desktop {
         }
         // Folders on this computer are as good an answer as any host.
         if !typed {
-            list = list.child(group("On this computer"));
+            list = list.child(group("On this computer", last.is_none() && !ssh_header));
             for (i, place) in self.view.places.iter().enumerate() {
                 let Location::Local(path) = &place.location else {
                     continue;
@@ -262,7 +268,7 @@ impl Desktop {
                     .action(("local", i), cx, Action::OpenHere(side, to)),
                 );
             }
-            list = list.child(group("Something else"));
+            list = list.child(group("More options", false));
             list = list.child(
                 self.choice(
                     Icon::Sliders,
@@ -285,9 +291,9 @@ impl Desktop {
                 list = list.child(
                     self.choice(
                         Icon::Open,
-                        "Bring sites".into(),
+                        "Import sites".into(),
                         if width < 400. {
-                            "Import sites"
+                            "FileZilla or Cyberduck"
                         } else {
                             "From FileZilla or Cyberduck"
                         }

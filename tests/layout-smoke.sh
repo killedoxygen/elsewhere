@@ -34,8 +34,14 @@ head -c 2097152 /dev/zero > "$local_dir/Studio.bin"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 size 1240
 capture dark 1240 idle
-# Arrange the pane from its own More button. The lower pane starts at
-# the field, without a second title bar.
+# A connection tab keeps the same rail and a separate address field, both
+# beside an open folder and in a shallow tile below it.
+xdotool windowsize "$win" "$(pixels 1240)" "$(pixels 700)"
+click "$(pixels 816)" "$(pixels 172)"
+key ctrl+shift+t
+capture dark 1240 picker
+key ctrl+w
+size 1240
 click "$(pixels 1218)" "$(pixels 18)"
 xdotool type --delay 25 pane
 key Return

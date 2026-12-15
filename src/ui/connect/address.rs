@@ -1,13 +1,12 @@
 //! The field a tab asks its question in, and the sentence for an answer that did not work.
 use super::*;
-use kit::cap;
 
 impl Desktop {
-    pub(in crate::ui) fn address_field(
+    pub(super) fn address_field(
         &self,
         id: TabId,
         ready: bool,
-        rail: Option<(Div, f32)>,
+        layout: &PickerLayout,
         cx: &mut Context<Self>,
     ) -> Div {
         let p = self.palette;
@@ -15,37 +14,36 @@ impl Desktop {
             return div();
         };
         let side = self.app.folders.side_of(id).unwrap_or(self.shown());
-        let inline = rail.is_some();
         let typing = self.editing == Some(Field::Address(id));
         let full = !tab.ask.address.trim().is_empty();
         let invalid = tab.ask.error.is_some();
-        let enter = || {
-            if inline {
-                cap("↵", p)
-            } else {
-                kit::return_key(p)
-            }
-        };
-        // The tab already supplies the shape and active fill. Keep the focus
-        // cue inside it so the editor has the same space as a location label.
-        let (field, placeholder) = if let Some((tab, width)) = rail {
-            // The slot also accounts for neighbouring tabs and native controls.
-            let hint = if width >= 240. {
-                ADDRESS_HINT
-            } else if width >= 160. {
-                "Host or alias"
-            } else {
-                "Host"
-            };
-            (
-                tab.overflow_hidden().pl(px(9.)).pr(px(6.)).gap(px(6.)),
-                hint,
-            )
-        } else {
+        let (field, placeholder) = if layout.welcome {
             let field = kit::address(p).when(typing || invalid, |field| {
                 kit::ring(field, if invalid { p.danger } else { p.focus })
             });
             (field, ADDRESS_HINT)
+        } else {
+            let fill = if p.dark {
+                kit::mix(p.well, p.surface, 0.30)
+            } else {
+                kit::mix(p.well, p.pill, 0.25)
+            };
+            let field = kit::address(p)
+                .bg(fill)
+                .mx(px(layout::FIELD_INSET))
+                .h(px(layout.field_height))
+                .rounded(px(layout.field_height / 2.))
+                .pl(px(7.))
+                .pr(px(4.))
+                .gap(px(7.));
+            (
+                field,
+                if layout.width < 320. {
+                    "Host or alias"
+                } else {
+                    ADDRESS_HINT
+                },
+            )
         };
         // Resizing an active tab should never reset its selection or caret.
         if typing && self.input.read(cx).hint != placeholder {
@@ -54,14 +52,15 @@ impl Desktop {
                 cx.notify();
             });
         }
-        let mark = if inline && invalid {
+        let mark = if !layout.welcome && invalid {
             glyph(Icon::Warning, p.danger)
         } else {
-            glyph(
-                Icon::Search,
-                if inline && typing { p.accent } else { p.ink_2 },
-            )
+            glyph(Icon::Search, if typing { p.ink } else { p.ink_2 })
         };
+        let enter = kit::return_key(p).when(!layout.welcome, |key| {
+            let size = layout.field_height - 8.;
+            key.size(px(size)).rounded(px(size / 2.))
+        });
         field
             .on_mouse_down(
                 MouseButton::Left,
@@ -75,23 +74,32 @@ impl Desktop {
             .child(mark.size(px(20.)))
             .child(
                 self.editor(Field::Address(id), &tab.ask.address, placeholder)
-                    .text_size(px(if inline { 13. } else { 14. })),
+                    .text_size(px(if layout.welcome { 14. } else { 13. })),
             )
-            .when(full && !inline, |s| {
-                s.child(control(Icon::Close, p).tap(
-                    ("clear-address", id),
-                    cx,
-                    move |d: &mut Self| d.reset_address(id, ""),
-                ))
-            })
-            .when(ready || full, |s| {
+            .when(full, |s| {
                 s.child(
-                    enter()
-                        .tap(("go", id), cx, move |d: &mut Self| d.go(id, None, false))
-                        .tooltip(hint("Go there", p)),
+                    control(Icon::Close, p)
+                        .tap(("clear-address", id), cx, move |d: &mut Self| {
+                            d.reset_address(id, "")
+                        })
+                        .role(Role::Button)
+                        .aria_label("Clear address")
+                        .tooltip(hint("Clear address   Esc", p)),
                 )
             })
-            .when(!(ready || full), |s| s.child(enter().opacity(0.5)))
+            .map(|s| {
+                if ready || full {
+                    s.child(
+                        enter
+                            .tap(("go", id), cx, move |d: &mut Self| d.go(id, None, false))
+                            .role(Role::Button)
+                            .aria_label("Go there")
+                            .tooltip(hint("Go there", p)),
+                    )
+                } else {
+                    s.child(enter.opacity(0.5))
+                }
+            })
     }
 
     /// Why the last answer did not get there: a sentence, the line the transport gave for

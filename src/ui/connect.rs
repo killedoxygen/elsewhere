@@ -1,10 +1,12 @@
-//! A tab that is nowhere yet asks one question, "Where to?", and offers everywhere it
-//! knows of: saved sites and pairs, SSH aliases, tailnet devices, folders on this computer.
+//! A connection tab has a fixed address field above its destinations.
+//! The welcome page introduces the same picker when no tabs are open.
 mod address;
 mod aliases;
 mod choices;
 pub(in crate::ui) mod form;
+mod layout;
 mod meeting;
+use self::layout::{PickerLayout, TITLE_GAP, TITLE_HEIGHT};
 pub(super) use meeting::Choice;
 
 use super::*;
@@ -13,7 +15,6 @@ use explorer::Location;
 use words::picker::{self, Candidate, Source};
 use workspace::RAIL;
 
-const GROUP: f32 = 30.;
 pub(super) const ADDRESS_HINT: &str = "Host, alias or user@host";
 
 impl Desktop {
@@ -176,57 +177,6 @@ impl Desktop {
             .set_offset(Point::default());
     }
 
-    /// Compact panes edit the active location directly in the header.
-    pub(in crate::ui) fn inline_picker(&self, side: PaneId) -> bool {
-        !self.app.folders.empty()
-            && (self.layout.rect(side).height < 520.
-                || self.app.folders.pane_count() > 2
-                || self.app.folders.other(side).is_some_and(|peer| {
-                    self.app.stage(self.app.folders.front(peer).id) == Stage::Asking
-                }))
-    }
-
-    /// The page width and the margin from the folder's edge, for a folder this wide.
-    pub(in crate::ui) fn page(&self, side: PaneId) -> (f32, f32) {
-        let width = self.layout.pane(side);
-        if self.inline_picker(side) {
-            return ((width - 12.).min(728.), 6.);
-        }
-        let margin = if width < 440. { 16. } else { 34. };
-        let field = (width - margin * 2.).min(562.);
-        (
-            field,
-            if self.app.folders.empty() {
-                (width - field) / 2.
-            } else {
-                margin
-            },
-        )
-    }
-
-    /// Where the protocols menu opens: under the words that offer it.
-    pub(super) fn protocol_anchor(&self) -> Point<Pixels> {
-        let side = self.app.folders.active;
-        let (_, margin) = self.page(side);
-        if self.inline_picker(side) {
-            return point(
-                px(self.layout.left_of(side) + margin),
-                px(self.layout.top(side) + RAIL),
-            );
-        }
-        point(
-            px(self.layout.left_of(side) + margin),
-            px(self.layout.top(side)
-                + RAIL
-                + metric::ADDRESS
-                + if self.layout.rect(side).height >= 520. {
-                    80.
-                } else {
-                    56.
-                }),
-        )
-    }
-
     fn picker_title(&self, width: f32) -> Div {
         const TITLE: &str = "Where to?";
         const FULL: &str = "Pick a place or type an address";
@@ -241,39 +191,31 @@ impl Desktop {
             .unwrap_or(("", 18.));
         self.sentence(TITLE, qualifier)
             .text_size(px(size))
-            .line_height(px(28.))
+            .line_height(px(TITLE_HEIGHT))
             .flex_none()
-            .mb(px(10.))
+            .mb(px(TITLE_GAP))
     }
 
     /// The page a tab shows while it is nowhere.
     pub(super) fn where_to(&self, id: TabId, cx: &mut Context<Self>) -> Div {
         let side = self.app.folders.side_of(id).unwrap_or(self.shown());
-        let (width, margin) = self.page(side);
+        let layout = self.picker_layout(side);
         let rows = self.candidates(id);
         let hot = self.cursor(id, &rows);
         let Some(tab) = self.app.folders.tab(id) else {
             return div();
         };
-        let roomy = self.layout.rect(side).height >= 520.;
-        let inside = self.inline_picker(side);
         let mut page = col()
-            .w(px(width))
-            .ml(px(margin))
-            .mt(px(if inside {
-                0.
-            } else if roomy {
-                38.
-            } else {
-                14.
-            }))
+            .w(px(layout.width))
+            .ml(px(layout.inset))
+            .mt(px(layout.top))
             .flex_1()
             .min_h_0()
             .pb(px(10.))
-            .when(!inside, |page| {
-                page.child(self.picker_title(width))
-                    .child(self.address_field(id, hot.is_some(), None, cx))
-            });
+            .when(layout.welcome, |page| {
+                page.child(self.picker_title(layout.width))
+            })
+            .child(self.address_field(id, hot.is_some(), &layout, cx));
         if let Some(raw) = &tab.ask.error {
             page = page.child(Reveal::Inline.show(
                 ("connection-error", id),
@@ -283,7 +225,7 @@ impl Desktop {
         if let Some(also) = self.pair_note(hot.and_then(|i| rows.get(i))) {
             page = page.child(also);
         }
-        page = page.child(self.choices(id, &rows, hot, cx).with_animation(
+        page = page.child(self.choices(id, &rows, hot, &layout, cx).with_animation(
             ("destinations", id),
             entrance(205),
             |list, t| {
@@ -310,7 +252,9 @@ impl Desktop {
     pub(super) fn reaching(&self, id: TabId, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let side = self.app.folders.side_of(id).unwrap_or(self.shown());
-        let (width, margin) = self.page(side);
+        let layout = self.picker_layout(side);
+        let margin = layout.inset.max(16.);
+        let width = layout.width.min(self.layout.pane(side) - margin * 2.);
         let host = self.app.opening(id).unwrap_or_default().to_owned();
         let name = words::paths::host_label(&self.app.book, &host);
         let waiting = self
