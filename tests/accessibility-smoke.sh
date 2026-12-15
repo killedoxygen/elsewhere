@@ -24,7 +24,7 @@ import time
 
 import gi
 gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi
+from gi.repository import Atspi, GLib
 
 Atspi.init()
 role, name, *states = sys.argv[1:]
@@ -38,8 +38,8 @@ def descendants(parent):
             yield from descendants(child)
 
 
-desktop = Atspi.get_desktop(0)
-for _ in range(20):
+def check_tree():
+    desktop = Atspi.get_desktop(0)
     app = next((a for a in (desktop.get_child_at_index(i) for i in range(desktop.get_child_count()))
                 if a and a.get_name() == "elsewhere"), None)
     if app:
@@ -50,8 +50,20 @@ for _ in range(20):
             if matches and " ".join((node.get_name() or "").split()) == name:
                 actual = node.get_state_set()
                 if all(actual.contains(getattr(Atspi.StateType, s)) for s in states):
-                    print(role, name, *states)
-                    sys.exit(0)
+                    return True
+    return False
+
+
+for _ in range(20):
+    try:
+        if check_tree():
+            print(role, name, *states)
+            sys.exit(0)
+    except GLib.Error as error:
+        # A pane can replace a child between enumeration and get_role().
+        # Read the new tree on the next poll. Other bus errors are fatal.
+        if error.domain != "atspi_error" or not error.message.startswith("Unknown object "):
+            raise
     time.sleep(.1)
 raise AssertionError(f"Missing accessible {role} {name} with states {states}")
 PY
