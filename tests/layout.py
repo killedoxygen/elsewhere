@@ -180,8 +180,6 @@ def inspect(frame):
         assert all(max(frame.getpixel((x, y))) < 70 for x in range(0, w, 4)), name
         return
 
-    # A decision must never insert a row in the folder. The single Review
-    # button stays in the bottom notice through filtering and scrolling.
     def button_bands(area):
         rows = []
         for y in range(area.height):
@@ -196,6 +194,14 @@ def inspect(frame):
         return rows
 
     edge = frame.crop((w - round(91 * scale), round(75 * scale), w, round(275 * scale)))
+    if state == "bulk-review":
+        # The primary Keep both button appears only once both conflicts
+        # are ready. Wait for its fill above and below the click at y=88.
+        bands = button_bands(edge)
+        assert bands and bands[0] < 9 * scale and bands[-1] > 17 * scale, (name, bands)
+        return
+    # A decision must never insert a row in the folder. The single Review
+    # button stays in the bottom notice through filtering and scrolling.
     assert not button_bands(edge), name
     notice = frame.crop((w // 2, h - round(59 * scale), w // 2 + round(164 * scale), h - round(18 * scale)))
     bands = button_bands(notice)

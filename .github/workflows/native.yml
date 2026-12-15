@@ -62,6 +62,8 @@ jobs:
           ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" python3 tests/automation.py
       - name: OpenSSH and desktop integration
         if: runner.os == 'Linux'
+        env:
+          ELSEWHERE_FAILED_FRAMES: ${{ runner.temp }}/layout-failures/workspace
         run: |
           cargo +stable test --locked --target "$TARGET" openssh_ -- --ignored
           cargo +stable build --locked --target "$TARGET"

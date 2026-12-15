@@ -7,6 +7,8 @@ if [[ ${1:-} != --in-xvfb ]]; then
 fi
 
 source "$(dirname "$0")/workspace-fixture.sh"
+mkdir -p "$XDG_CONFIG_HOME/elsewhere"
+printf '{"dark":true}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 
 # Remember the pair, review one-way sync, and follow a matching subfolder.
@@ -135,7 +137,8 @@ sleep 0.4
 click 628 18
 xdotool type --delay 25 trans
 key Return
-click 592 97
+/usr/bin/python3 "$(dirname "$0")/layout.py" "$win" 1 dark 650 bulk-review
+click 588 88
 for name in one two; do
     expect_file "$root/studio/Batch/$name copy.txt" "$root/Batch/$name.txt"
     grep -qx original "$root/studio/Batch/$name.txt"
