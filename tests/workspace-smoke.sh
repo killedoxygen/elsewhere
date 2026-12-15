@@ -126,7 +126,9 @@ for name in one two; do
     echo "new $name" > "$root/Batch/$name.txt"
     echo original > "$root/studio/Batch/$name.txt"
 done
-start_workspace "$root/Batch" 'studio:~/Batch'
+# Disable software Vulkan for this capture as in the layout suite.
+# On Ubuntu 22.04 it returns a black X11 drawable.
+VK_ICD_FILENAMES=/dev/null start_workspace "$root/Batch" 'studio:~/Batch'
 click 270 88
 key ctrl+a
 key ctrl+Return
