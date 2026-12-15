@@ -1,131 +1,181 @@
-//! A straight-on version of the landing page keyboard. Each row has fifteen
-//! units. The function row and separate arrows keep every shortcut visible.
+//! Straight-on render of the site's Keyboard.astro. The exporter measures
+//! the click regions and renders each pressed key at the same coordinates.
 use super::*;
-use kit::{mix, motion::switch};
+use image::imageops::crop_imm;
+use kit::{image_frame, motion::switch};
+use serde::Deserialize;
+use std::sync::{Arc, LazyLock};
 
-const ROWS: &[&str] = &[
-    "Esc F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 Del",
-    "` 1 2 3 4 5 6 7 8 9 0 - = ⌫",
-    "Tab Q W E R T Y U I O P [ ] \\",
-    "Caps A S D F G H J K L ; ' ↵",
-    "⇧ Z X C V B N M , . / Shift ↑",
-    if cfg!(target_os = "macos") {
-        "Fn ctrl Alt Ctrl Space Cmd Option ← ↓ →"
-    } else {
-        "Ctrl Fn Alt Space AltGr ctrl ← ↓ →"
-    },
+#[derive(Deserialize)]
+struct Deck {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    keys: Vec<Cap>,
+}
+
+#[derive(Deserialize)]
+struct Cap {
+    key: String,
+    left: u32,
+    top: u32,
+    width: u32,
+    height: u32,
+}
+
+impl Cap {
+    fn binding(&self) -> &str {
+        match self.key.as_str() {
+            "cmd" if cfg!(target_os = "macos") => "Ctrl",
+            "ctrl" if !cfg!(target_os = "macos") => "Ctrl",
+            "ctrl" | "cmd" | "caps" | "esc" => "",
+            "alt" => "Alt",
+            "fn" => "Fn",
+            "shift" => "⇧",
+            "enter" => "↵",
+            "tab" => "Tab",
+            "space" => "Space",
+            "delete" => "⌫",
+            "left" => "←",
+            "up" => "↑",
+            "right" => "→",
+            key => key,
+        }
+    }
+}
+
+const FUNCTION: [&str; 14] = [
+    "", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Del",
 ];
-
-fn units(key: &str) -> f32 {
-    match key {
-        "Esc" | "Del" | "Tab" | "\\" | "Shift" => 1.5,
-        "⌫" => 2.,
-        "Caps" => 1.75,
-        "↵" => 2.25,
-        "⇧" => 2.5,
-        "Ctrl" | "ctrl" | "Cmd" | "Alt" | "Option" | "AltGr" => 1.25,
-        "Space" if cfg!(target_os = "macos") => 4.75,
-        "Space" => 6.,
-        _ => 1.,
-    }
+pub(super) fn uses_functions(keys: &str) -> bool {
+    keys.split_whitespace().any(|k| FUNCTION.contains(&k))
 }
 
-fn legend(key: &str) -> &str {
-    match key {
-        "Ctrl" | "Cmd" if cfg!(target_os = "macos") => "⌘",
-        "Alt" | "Option" if cfg!(target_os = "macos") => "⌥",
-        "Shift" => "⇧",
-        "Space" => "",
-        "ctrl" => "Ctrl",
-        k => k,
-    }
+type Frame = Arc<RenderImage>;
+
+struct Board {
+    deck: Deck,
+    base: Frame,
+    size: (u32, u32),
+    pressed: Vec<Frame>,
+    function: Vec<(Frame, Frame)>,
 }
 
-fn shade(y: f32, blur: f32, color: Rgba, a: f32) -> BoxShadow {
-    BoxShadow::new(px(0.), px(y), Rgba { a, ..color }.into()).blur_radius(px(blur))
+// The four layers are the ordinary and alternate legends, each at rest and
+// pressed. Keep only the sprites used on this platform after the first visit.
+static BOARD: LazyLock<Board> = LazyLock::new(|| {
+    let deck: Deck = serde_json::from_str(include_str!("../../../assets/keyboard/layout.json"))
+        .expect("keyboard geometry");
+    let atlas = image::load_from_memory(include_bytes!("../../../assets/keyboard/keys.png"))
+        .expect("keyboard sprites")
+        .into_rgba8();
+    let height = atlas.height() / 4;
+    let mut base = crop_imm(&atlas, 0, 0, atlas.width(), height).to_image();
+    let mut pressed = Vec::new();
+    let mut function = Vec::new();
+    for (i, cap) in deck.keys.iter().enumerate() {
+        let crop = |layer: u32| {
+            crop_imm(
+                &atlas,
+                cap.left,
+                cap.top + layer * height,
+                cap.width,
+                cap.height,
+            )
+        };
+        let mac = cfg!(target_os = "macos") && cap.key == "cmd";
+        if mac {
+            image::imageops::replace(&mut base, &*crop(2), cap.left.into(), cap.top.into());
+        }
+        pressed.push(image_frame(crop(if mac { 3 } else { 1 }).to_image()));
+        if (1..FUNCTION.len()).contains(&i) {
+            function.push((
+                image_frame(crop(2).to_image()),
+                image_frame(crop(3).to_image()),
+            ));
+        }
+    }
+    Board {
+        deck,
+        size: base.dimensions(),
+        base: image_frame(base),
+        pressed,
+        function,
+    }
+});
+
+fn sprite(frame: &Frame) -> Img {
+    img(frame.clone())
+        .absolute()
+        .size_full()
+        .object_fit(ObjectFit::Fill)
 }
 
 pub(super) fn keyboard(
     width: f32,
     keys: &str,
-    p: Palette,
+    function_row: bool,
     record: Option<&Context<Desktop>>,
 ) -> Div {
-    let edge = (width * 0.013).round();
-    let unit = (width - 2. * edge) / 15.;
-    let gap = (unit * 0.09).round();
-    let case = if p.dark { rgb(0x191718) } else { rgb(0xd4cfce) };
-    let face = if p.dark { rgb(0x332f31) } else { rgb(0xfaf8f7) };
-    let mut deck = col()
+    let board = &*BOARD;
+    let deck = &board.deck;
+    let scale = width / deck.width;
+    let mut body = div()
+        .relative()
         .flex_none()
         .w(px(width))
-        .p(px(edge))
-        .rounded(px(unit * 0.38))
-        .bg(case)
-        .shadow(vec![
-            shade(1., 0., p.ink, 0.17).inset(),
-            shade(3., 0., rgb(0), if p.dark { 0.5 } else { 0.22 }),
-            shade(9., 16., rgb(0), if p.dark { 0.24 } else { 0.09 }),
-        ]);
-    for (i, names) in ROWS.iter().enumerate() {
-        let height = (unit * if i == 0 { 0.74 } else { 1. }).round();
-        let mut line = row().h(px(height)).flex_none();
-        let mut x = 0_f32;
-        for (j, key) in names.split_whitespace().enumerate() {
-            let w = ((x + units(key)) * unit).round() - (x * unit).round();
-            x += units(key);
-            let down = keys.split_whitespace().any(|k| k == key);
-            let name = legend(key);
-            let small = name.len() > 1 && name.is_ascii();
-            let font = (unit * if small { 0.29 } else { 0.36 })
-                .round()
-                .max(if small { 8. } else { 9. });
-            let cap = row()
-                .justify_center()
-                .flex_none()
-                .w(px(w - gap))
-                .h(px(height - gap - 1.))
-                .relative()
-                .text_size(px(font))
-                .line_height(px(font + 1.))
-                .font_weight(FontWeight::MEDIUM)
-                .rounded(px(unit * 0.17))
-                .child(name.to_owned())
-                .with_spring(("cap", i * 16 + j), switch(down), move |s, t| {
-                    let c = mix(face, p.there, t);
-                    s.top(px(1.5 * t))
-                        .text_color(mix(p.ink_2, p.on_there, t))
-                        .bg(linear_gradient(
-                            165.,
-                            linear_color_stop(mix(c, rgb(0xffffff), 0.055 + 0.19 * t), 0.),
-                            linear_color_stop(mix(c, rgb(0), 0.06), 1.),
-                        ))
-                        .shadow(vec![
-                            shade(1., 0., rgb(0xffffff), 0.13 + 0.28 * t).inset(),
-                            shade(2. - t, 0., rgb(0), if p.dark { 0.55 } else { 0.21 }),
-                            shade(2., 3., rgb(0), if p.dark { 0.48 } else { 0.09 }),
-                        ])
-                });
-            let button = row().w(px(w)).flex_none().justify_center().child(cap);
-            line = if let Some(cx) = record.filter(|_| {
-                !matches!(key, "Caps" | "Fn" | "AltGr" | "Esc")
-                    && !(cfg!(target_os = "macos") && key == "ctrl")
-            }) {
-                line.child(
-                    button
-                        .hover(|s| s.opacity(0.82))
-                        .tap(("record-cap", i * 16 + j), cx, move |d| {
-                            d.browser().tap_key(key)
-                        })
-                        .role(Role::Button)
-                        .aria_label(display(key)),
-                )
-            } else {
-                line.child(button)
-            };
-        }
-        debug_assert_eq!(x, 15.);
-        deck = deck.child(line);
+        .h(px(deck.height * scale))
+        .child(
+            sprite(&board.base)
+                .left(px(-deck.x * scale))
+                .top(px(-deck.y * scale))
+                .w(px(board.size.0 as f32 * scale))
+                .h(px(board.size.1 as f32 * scale)),
+        );
+    let mut held = keys
+        .split_whitespace()
+        .map(|k| if k == "↓" { "↑" } else { k })
+        .collect::<Vec<_>>();
+    let functions = function_row || uses_functions(keys);
+    if functions {
+        held.push("Fn");
     }
-    deck
+    for (i, cap) in deck.keys.iter().enumerate() {
+        let mut button = div()
+            .absolute()
+            .left(px((cap.left as f32 - deck.x) * scale))
+            .top(px((cap.top as f32 - deck.y) * scale))
+            .w(px(cap.width as f32 * scale))
+            .h(px(cap.height as f32 * scale));
+        let (key, pressed) = if functions && (1..FUNCTION.len()).contains(&i) {
+            let (idle, pressed) = &board.function[i - 1];
+            button = button.child(sprite(idle));
+            (FUNCTION[i], pressed)
+        } else {
+            (cap.binding(), &board.pressed[i])
+        };
+        // Highlight just one of each pair of modifiers.
+        let down = held.iter().position(|k| *k == key);
+        if let Some(j) = down {
+            held.swap_remove(j);
+        }
+        let button = button.child(div().absolute().size_full().with_spring(
+            ("cap", i),
+            switch(down.is_some()),
+            move |s, t| s.when(t > 0., |s| s.child(sprite(pressed)).opacity(t)),
+        ));
+        body = if let Some(cx) = record.filter(|_| !key.is_empty()) {
+            body.child(
+                button
+                    .hover(|s| s.bg(rgba(0xffffff16)).rounded(px(7.)))
+                    .tap(("record-cap", i), cx, move |d| d.browser().tap_key(key))
+                    .role(Role::Button)
+                    .aria_label(display(key)),
+            )
+        } else {
+            body.child(button)
+        };
+    }
+    body
 }

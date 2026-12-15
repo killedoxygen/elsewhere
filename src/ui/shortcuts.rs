@@ -63,6 +63,7 @@ pub(super) struct Browser {
     scroll: ScrollHandle,
     mode: Mode,
     held: String,
+    function_row: bool,
 }
 
 #[derive(Default)]
@@ -84,6 +85,7 @@ impl Browser {
 
     fn choose(&mut self, group: usize, index: usize) {
         self.mode = Mode::Browse;
+        self.function_row = false;
         self.held.clear();
         self.group = group;
         self.index = index;
@@ -114,12 +116,17 @@ impl Browser {
         let Mode::Record(candidate) = &mut self.mode else {
             return;
         };
-        let key = match key {
-            "Cmd" | "ctrl" => "Ctrl",
-            "Option" => "Alt",
-            "Shift" => "⇧",
-            k => k,
-        };
+        if key == "Fn" {
+            let selected = candidate.as_deref().is_some_and(board::uses_functions);
+            self.function_row = !(self.function_row || selected);
+            if selected {
+                *candidate = candidate
+                    .as_deref()
+                    .and_then(|s| s.rsplit_once(' '))
+                    .map(|(m, _)| m.to_owned());
+            }
+            return;
+        }
         let modifiers = ["Ctrl", "Alt", "⇧"];
         let current = candidate.as_deref().unwrap_or(&self.held);
         let mut next = modifiers
@@ -232,6 +239,7 @@ impl Desktop {
         let cmd = b.selected();
         match &mut b.mode {
             Mode::Record(candidate) => {
+                b.function_row = false;
                 if plain && key == "enter" {
                     if let Some(keys) = candidate.clone() {
                         self.save_shortcut(&keys);

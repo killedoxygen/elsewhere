@@ -74,7 +74,7 @@ impl Desktop {
         let board = board::keyboard(
             width.min(self.layout.height.round()),
             keys,
-            p,
+            b.function_row,
             matches!(b.mode, Mode::Record(_)).then_some(cx),
         );
         let gap = if short { 16. } else { 26. };
@@ -87,7 +87,7 @@ impl Desktop {
             .child(board.mb(px(gap)));
         match &b.mode {
             Mode::Browse => page
-                .child(b.groups(width, cx, p).mb(px(8.)))
+                .child(b.groups(cx, p).mb(px(8.)))
                 .child(self.shortcut_rows(b, short, cx)),
             Mode::Record(candidate) => page.child(self.recording(b, candidate.as_deref(), cx)),
             Mode::Practice(round) => page.child(self.practice_prompt(b, round, cx)),
@@ -152,36 +152,10 @@ impl Desktop {
 }
 
 impl Browser {
-    fn groups(&self, width: f32, cx: &Context<Desktop>, p: Palette) -> Div {
-        let current = self.group;
-        let mut tabs = row().w_full().h(px(28.)).gap(px(2.)).flex_none();
-        if width < 408. {
-            for (icon, index) in [
-                (Icon::Back, (current + GROUPS.len() - 1) % GROUPS.len()),
-                (Icon::Forward, (current + 1) % GROUPS.len()),
-            ] {
-                tabs = tabs.child(
-                    control(icon, p)
-                        .tap(("step-group", index), cx, move |d| {
-                            d.browser().change_group(index)
-                        })
-                        .role(Role::Button)
-                        .aria_label(GROUPS[index].title),
-                );
-                if icon == Icon::Back {
-                    tabs = tabs.child(
-                        row()
-                            .flex_1()
-                            .justify_center()
-                            .child(word(GROUPS[current].title).font_weight(STRONG)),
-                    );
-                }
-            }
-            return tabs;
-        }
-        tabs = tabs.justify_between();
+    fn groups(&self, cx: &Context<Desktop>, p: Palette) -> Div {
+        let mut tabs = row().w_full().flex_wrap().gap(px(3.)).flex_none();
         for (i, group) in GROUPS.iter().enumerate() {
-            let on = i == current;
+            let on = i == self.group;
             tabs = tabs.child(
                 button(group.title, p)
                     .font_weight(FontWeight::MEDIUM)
