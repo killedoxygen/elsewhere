@@ -1,5 +1,11 @@
 # Elsewhere changelog
 
+## 0.0.1-dev.9 (2026-12-15)
+
+### Practice and customize your shortcuts
+
+Press ? to explore shortcuts by group. Pick a command to see its keys light up, or choose Practice to try them without changing your files. To change a binding, select its keys and type or click a new combination.
+
 ## 0.0.1-dev.8 (2026-12-15)
 
 ### A smoother connection
