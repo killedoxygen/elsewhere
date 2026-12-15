@@ -18,9 +18,11 @@ for scale in 1 1.5; do
         ELSEWHERE_FAILED_FRAMES="$RUNNER_TEMP/layout-failures/$scale" run layout "$scale" &
     pids+=("$!")
 done
-(run workspace && run tiling) &
+run workspace &
 pids+=("$!")
-(run desktop && run accessibility && run builtin) &
+(run desktop && run tiling) &
+pids+=("$!")
+(run accessibility && run builtin) &
 pids+=("$!")
 
 status=0

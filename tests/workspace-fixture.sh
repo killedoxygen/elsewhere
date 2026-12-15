@@ -48,11 +48,11 @@ export PATH="$root/bin:$PATH" VISUAL="$root/bin/editor"
 
 click() {
     xdotool mousemove --window "$win" "$1" "$2" click 1
-    sleep 0.3
+    sleep .12
 }
 key() {
-    xdotool key --delay 100 "$@"
-    sleep 0.3
+    xdotool key --delay 50 "$@"
+    sleep .12
 }
 expect_file() {
     for _ in {1..100}; do

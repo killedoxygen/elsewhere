@@ -7,6 +7,11 @@ on:
   pull_request:
     paths-ignore: ['site/**', '.github/workflows/site.yml', 'docs/**', 'design/**', 'README.md']
   workflow_dispatch:
+    inputs:
+      packages:
+        description: Build and verify installers
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -19,7 +24,7 @@ concurrency:
 
 jobs:
   source:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -27,12 +32,28 @@ jobs:
     outputs:
       version: ${{ steps.source.outputs.version }}
       run_id: ${{ steps.source.outputs.run_id }}
+      packages: ${{ steps.changes.outputs.packages }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Prebuild releases and check packaging changes
+        id: changes
+        if: github.ref_type == 'branch'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A new branch or a push beyond the shallow history gets the full matrix.
+          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null ||
+             ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- \
+                Cargo.toml Cargo.lock 'crates/*/Cargo.toml' build.rs packaging/ \
+                src/model/updates.rs src/model/updates/ .github/scripts/updater-test.py; then
+            echo 'packages=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Validate the tag and look for tested packages
         id: source
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/release-source.sh
@@ -43,6 +64,11 @@ jobs:
       !cancelled() && (needs.source.result == 'skipped' ||
       (needs.source.result == 'success' && !needs.source.outputs.run_id))
     name: ${{ matrix.target }}
+    # A newer checks-only push can supersede an older one. Release builds,
+    # tagged revisions and manual runs each keep a separate group.
+    concurrency:
+      group: desktop-${{ matrix.target }}-${{ github.event_name == 'push' && github.ref_type == 'branch' && needs.source.outputs.packages != 'true' && 'head' || github.run_id }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
@@ -61,11 +87,15 @@ jobs:
     with:
       os: ${{ matrix.os }}
       target: ${{ matrix.target }}
+      packages: >-
+        ${{ github.ref_type == 'tag' || needs.source.outputs.packages == 'true' ||
+        (github.event_name == 'workflow_dispatch' && inputs.packages) }}
 
   release:
     needs: [source, desktop]
     if: >-
-      !cancelled() && needs.source.result == 'success' &&
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      needs.source.result == 'success' &&
       (needs.desktop.result == 'success' ||
       (needs.desktop.result == 'skipped' && needs.source.outputs.run_id != ''))
     runs-on: ubuntu-latest

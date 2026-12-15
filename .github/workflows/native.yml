@@ -8,6 +8,9 @@ on:
       target:
         type: string
         required: true
+      packages:
+        type: boolean
+        required: true
 
 permissions:
   contents: read
@@ -72,7 +75,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - name: Locate the compiled updater test
-        if: github.event_name != 'pull_request'
+        if: inputs.packages
         shell: bash
         run: |
           python=python3
@@ -80,7 +83,7 @@ jobs:
           cargo +stable test --locked --target "$TARGET" --no-run --message-format=json |
             "$python" .github/scripts/updater-test.py
       - name: Keep the native updater test for this run
-        if: github.event_name != 'pull_request'
+        if: inputs.packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: updater-${{ inputs.target }}
@@ -90,7 +93,7 @@ jobs:
           compression-level: 1
 
   package:
-    if: github.event_name != 'pull_request'
+    if: inputs.packages
     runs-on: ${{ inputs.os }}
     steps:
       - *checkout
