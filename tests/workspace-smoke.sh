@@ -7,6 +7,20 @@ if [[ ${1:-} != --in-xvfb ]]; then
 fi
 
 source "$(dirname "$0")/workspace-fixture.sh"
+trap 'echo "Workspace check failed at line $LINENO: $BASH_COMMAND" >&2' ERR
+
+# The model persists settings and sites on a worker. Wait for the write,
+# without repeating the gesture or toggling the setting a second time.
+expect_saved() {
+    local file="$XDG_CONFIG_HOME/elsewhere/$1.json"
+    for _ in {1..100}; do
+        if [[ -s $file ]] && grep -Fq "$2" "$file"; then return; fi
+        sleep .05
+    done
+    echo "Expected $2 in $file" >&2
+    return 1
+}
+
 mkdir -p "$XDG_CONFIG_HOME/elsewhere"
 printf '{"dark":true}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
@@ -62,7 +76,7 @@ if cmp -s "$remote/README.md" "$working"; then echo "Save uploaded without confi
 key ctrl+shift+j
 # Turning the preference on must not send an edit already held for review.
 key End Return
-grep -q '"auto_upload_edits":true' "$XDG_CONFIG_HOME/elsewhere/ui.json"
+expect_saved ui '"auto_upload_edits":true'
 sleep .7
 grep -qx local "$remote/README.md"
 key Home Return
@@ -87,7 +101,7 @@ grep -qx concurrent "$remote/README.md"
 key ctrl+comma
 xdotool type 'upload'
 key Return Escape
-grep -q '"auto_upload_edits":false' "$XDG_CONFIG_HOME/elsewhere/ui.json"
+expect_saved ui '"auto_upload_edits":false'
 echo held > "$working"
 sleep 1.8
 grep -qx mine "$remote/README copy.md"
@@ -192,7 +206,9 @@ key Return
 key ctrl+a
 xdotool type 'Workspace'
 key Return
+expect_saved places '"name":"Workspace"'
 click 690 385
+expect_saved places '"production":true'
 "$app" sites --json | grep -q '"production":true'
 kill "$pid"
 wait "$pid" || true
@@ -225,5 +241,5 @@ key Return
 key ctrl+a
 xdotool type '3'
 key Return
-grep -q '"max_files":3' "$XDG_CONFIG_HOME/elsewhere/ui.json"
+expect_saved ui '"max_files":3'
 echo "Folder completion, host navigation and saved file limits verified"

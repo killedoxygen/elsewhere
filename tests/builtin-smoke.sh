@@ -18,9 +18,11 @@ cleanup() {
     rm -rf "$root"
 }
 trap cleanup EXIT
-args=()
+# CI has already built the whole workspace. Selecting only engine there
+# would change Cargo's enabled features and compile two crates again.
+args=(-p engine)
 if [[ -n ${TARGET:-} ]]; then args=(--target "$TARGET"); fi
-cargo test --locked -p engine "${args[@]}" --no-run --message-format=json >"$root/build"
+cargo test --locked "${args[@]}" --no-run --message-format=json >"$root/build"
 testbin=$(python3 - "$root/build" <<'PY'
 import json, sys
 with open(sys.argv[1]) as log:
