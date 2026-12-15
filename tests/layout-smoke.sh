@@ -103,7 +103,15 @@ for theme in dark light; do
     fi
     for width in 1240 680 390; do
         size "$width"
-        key ctrl+comma
+        if [[ $width == 390 ]]; then
+            # The compact window shows the long remote listing. Its very
+            # last file stays usable beside the tucked shortcut.
+            key ctrl+1 End
+            capture "$theme" "$width" last-row
+            xdotool mousemove --window "$win" "$(pixels 9)" "$(pixels 477)"
+            capture "$theme" "$width" corner-hover
+        fi
+        click "$(pixels 24)" "$(pixels 477)"
         capture "$theme" "$width" settings
         if [[ $width == 1240 && $scale == 1 ]]; then
             # Resize in place and use the sidebar toggle on the same page.

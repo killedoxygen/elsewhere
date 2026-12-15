@@ -17,6 +17,19 @@ const COLUMN: f32 = 190.;
 /// The column that says what a file is.
 const ABOUT: f32 = 210.;
 
+pub(super) fn parents(folder: &Folder, width: f32) -> Vec<Location> {
+    let room = ((width - COLUMN - ABOUT) / COLUMN).floor().max(0.) as usize;
+    folder.ancestors(room)
+}
+
+pub(super) fn branch_count(folder: &Folder, at: &Location) -> usize {
+    match folder.branch(at) {
+        Some(Branch::Ready(_)) => folder.branch_order(at).map_or(0, |order| order.len()),
+        Some(Branch::Failed(_)) => 1,
+        _ => 0,
+    }
+}
+
 pub(super) fn draw<H: Host>(
     host: &mut H,
     key: Key,
@@ -28,8 +41,7 @@ pub(super) fn draw<H: Host>(
     let folder = host.folder(key).expect("drawn folders exist");
     let state = host.state(key);
     // The folder itself and what it leads to always show; parents take what is left.
-    let room = ((look.width - COLUMN - ABOUT) / COLUMN).floor().max(0.) as usize;
-    let parents = folder.ancestors(room);
+    let parents = parents(folder, look.width);
     let mut strip = flex().size_full().items_stretch();
     let mut towards = parents.iter().skip(1).chain(Some(&folder.path));
     for (n, parent) in parents.iter().enumerate() {
@@ -139,11 +151,7 @@ fn branch<H: Host>(
     cx: &Context<H>,
 ) -> Div {
     let p = look.palette;
-    let count = match folder.branch(&at) {
-        Some(Branch::Ready(_)) => folder.branch_order(&at).map_or(0, |order| order.len()),
-        Some(Branch::Failed(_)) => 1,
-        _ => 0,
-    };
+    let count = branch_count(folder, &at);
     let rows = at.clone();
     let list = uniform_list(
         ("branch", key * 16 + n as u64),

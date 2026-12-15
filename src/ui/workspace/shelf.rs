@@ -6,6 +6,8 @@ use engine::address::Request;
 use explorer::Location;
 use kit::heading;
 
+pub(super) const FOOT: f32 = 9.;
+
 /// Something on the shelf: a place, a host, a pair. The one you are in is filled.
 fn entry(icon: Icon, name: impl Into<SharedString>, current: bool, p: Palette) -> kit::Line {
     kit::line(p)
@@ -53,7 +55,7 @@ impl Desktop {
             .h_full()
             .bg(p.back)
             .px(px(8.))
-            .pb(px(9.))
+            .pb(px(FOOT))
             .child(head);
         if transfers {
             return side.child(Reveal::Next.show("queue-in-shelf", self.transfers_list(cx)));

@@ -1,5 +1,6 @@
 //! Each pane owns a rail and a folder. Comparison temporarily shares a list.
 mod complete;
+mod corner;
 mod find;
 mod folder;
 mod landing;
@@ -21,6 +22,10 @@ impl Desktop {
             .retain(|pane, _| self.layout.panes.iter().any(|(id, _)| id == pane));
         let l = &self.layout;
         let p = self.palette;
+        let floating = !self.view.shelf && self.settings.is_none() && !cx.has_active_drag();
+        if !floating {
+            self.view.settings_hover = false;
+        }
         let mut layout = row().size_full().relative().items_stretch();
         if l.shelf > 0. {
             // The shelf keeps its full internal measure as it is exposed.
@@ -145,7 +150,7 @@ impl Desktop {
                 layout = layout.child(self.divider(divider, cx));
             }
         }
-        layout
+        layout.when(floating, |s| s.child(self.settings_corner(cx)))
     }
 
     /// What is being typed to jump to a name, shown at the folder's foot while it lasts.

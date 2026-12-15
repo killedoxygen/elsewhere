@@ -18,7 +18,7 @@ pub mod theme;
 mod tooltip;
 pub mod window;
 
-pub use chrome::{Layer, address, field, ring, surface};
+pub use chrome::{Layer, address, field, floating_button, ring, surface};
 pub use controls::{
     Tap, button, cap, caps, control, control_face, folder_mark, primary, return_key, secondary,
     tick,

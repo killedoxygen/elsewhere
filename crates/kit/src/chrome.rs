@@ -15,6 +15,43 @@ fn shadow(y: f32, blur: f32, color: Rgba, a: f32) -> BoxShadow {
     BoxShadow::new(px(0.), px(y), Rgba { a, ..color }.into()).blur_radius(px(blur))
 }
 
+/// A raised button seated in a shallow surround tinted with the primary ink.
+pub fn floating_button(p: Palette, face: impl IntoElement) -> Div {
+    let rim = |weight| mix(p.raised, p.ink, weight);
+    let (top, bottom) = if p.dark {
+        (rim(0.33), rim(0.16))
+    } else {
+        (rim(0.10), rim(0.23))
+    };
+    row()
+        .rounded_full()
+        .justify_center()
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(top, 0.),
+            linear_color_stop(bottom, 1.),
+        ))
+        .shadow(vec![
+            shadow(1., 0., p.ink, 0.14).inset(),
+            shadow(1., 2., rgb(0), if p.dark { 0.24 } else { 0.10 }),
+            shadow(3., 8., rgb(0), if p.dark { 0.18 } else { 0.07 }),
+        ])
+        .child(
+            row()
+                .size_full()
+                .rounded_full()
+                .justify_center()
+                .bg(mix(p.raised, p.pill, 0.35))
+                .shadow(vec![
+                    shadow(1., 0., rgb(0xffffff), 0.11).inset(),
+                    shadow(-1., 0., rgb(0), 0.08).inset(),
+                    shadow(1., 2., rgb(0), if p.dark { 0.28 } else { 0.15 }),
+                ])
+                .hover(move |s| s.bg(p.raised_hover))
+                .child(face),
+        )
+}
+
 /// Raised elements share a faint top edge. Only larger surfaces need
 /// a second, wider shadow to separate them from the workspace.
 pub fn surface(p: Palette, layer: Layer) -> Div {

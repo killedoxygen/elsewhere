@@ -73,7 +73,7 @@ Use **Up** to the left of the tabs to go to the parent folder. Elsewhere highlig
 
 On the right, **View** switches between List, Icons, Tree and Columns. Choose **More → Both folders** to compare, pair or swap the two most recently focused panes. Right-click the folder background for local actions such as **Keep on the shelf**.
 
-Open **Settings** with Ctrl+, or the sliders at the foot of the sidebar. Press Ctrl+F to find a setting. **Back to files** returns to the same tabs and selection.
+Open **Settings** with the sliders at the bottom left, even with the shelf closed. Press Ctrl+F to find a setting. **Back to files** returns to the same tabs and selection.
 
 Double-click or press Enter to enter a folder, open a local file in its default app or preview a remote file. Opening a remote file never writes to the other pane. Use **Edit** to work on text, or choose **Download** to save a copy. Space opens a preview on either side. Scroll with the wheel, Up and Down, Page Up and Page Down, Home or End. Left and Right step between files.
 

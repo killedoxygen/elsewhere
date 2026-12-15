@@ -64,6 +64,17 @@ accessible "button" "Up one folder"
 accessible "button" "View, List"
 accessible "button" "More actions"
 accessible "button" "New tab"
+# Settings keeps its position with the shelf open or closed. A file shortcut
+# must not reach the selection behind the page.
+for _ in 1 2; do
+    accessible "button" "Settings"
+    click 24 745
+    accessible "button" "Back to files"
+    key Delete Escape
+    focus "list item" "Home.txt" SELECTED
+    key ctrl+b
+    sleep .3
+done
 # Settings replaces the panes. The page and its inline controls remain
 # keyboard accessible at the minimum width without contacting the feed.
 xdotool windowsize "$win" 390 435

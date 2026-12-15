@@ -51,6 +51,11 @@ impl Pending {
 }
 
 impl Desktop {
+    // Keep a centered notification clear of the Settings hit target.
+    fn notice_width(&self) -> f32 {
+        self.layout.width - 2. * (metric::CONTROL + 16.)
+    }
+
     pub(super) fn pending_edits(
         &self,
     ) -> impl Iterator<Item = (u64, engine::transfer::Fingerprint)> + '_ {
@@ -139,7 +144,7 @@ impl Desktop {
             .h(px(42.))
             .pl(px(10.))
             .pr(px(6.))
-            .max_w(px((self.layout.width - 32.).min(480.)))
+            .max_w(px(self.notice_width().min(480.)))
             .child(glyph(icon, p.accent).size(px(21.)).flex_none())
             .child(label(message).text_size(px(12.5)).mr(px(4.)))
             .child(action)
@@ -177,7 +182,7 @@ impl Desktop {
             .h(px(54.))
             .pl(px(14.))
             .pr(px(6.))
-            .max_w(px(self.layout.width - 32.))
+            .max_w(px(self.notice_width()))
             .child(
                 col()
                     .mr(px(6.))
@@ -251,7 +256,7 @@ impl Desktop {
                 return None;
             }
             let body = surface(self.palette, kit::Layer::Popover)
-                .max_w(px((self.layout.width - 32.).min(520.)))
+                .max_w(px(self.notice_width().min(520.)))
                 .px(px(14.))
                 .py(px(9.))
                 .text_size(px(12.))
@@ -296,6 +301,7 @@ impl Desktop {
         let mut toast = surface(p, kit::Layer::Popover)
             .flex_row()
             .items_center()
+            .max_w(px(self.notice_width()))
             .h(px(38.))
             .pl(px(10.))
             .pr(px(6.))

@@ -59,6 +59,29 @@ def inspect(frame):
         assert min(high for _, high in center.getextrema()) > 240, name
         return
     assert max(r, g, b) < 70 if dark else min(r, g, b) > 200, (name, r, g, b)
+    if state == "last-row":
+        # The selection reaches the bottom of the window, with room for
+        # both the file glyph and the tucked button in the left margin.
+        selected = frame.getpixel((round(120 * scale), h - round(4 * scale)))
+        assert selected[0] - selected[1] > 9, (name, selected)
+        icon = frame.getpixel((round(22 * scale), h - round(14 * scale)))
+        assert 90 < min(icon) and max(icon) < 218, (name, icon)
+        return
+    if state in ("idle", "corner-hover"):
+        # A muted surround and a raised center share a normal toolbar
+        # button's footprint. Check either side away from the glyph.
+        def tone(x):
+            return frame.getpixel((round(x * scale), round(477 * scale)))[0]
+
+        for edge, inside in ((11, 15), (36, 32)):
+            contrast = (tone(edge) - tone(inside)) * (1 if dark else -1)
+            assert 14 < contrast < 80, (name, edge, contrast)
+        face = frame.crop(tuple(round(v * scale) for v in (16, 470, 32, 484)))
+        colors = face.getcolors(face.width * face.height)
+        glyph = sum(n for n, rgb in colors if (min(rgb) > 120 if dark else max(rgb) < 150))
+        assert 10 * scale ** 2 < glyph < 85 * scale ** 2, (name, glyph)
+        if state == "corner-hover":
+            return
     if state in ("settings", "settings-no-sidebar", "settings-error"):
         def pixel(x, y):
             return frame.getpixel((round(x * scale), round(y * scale)))

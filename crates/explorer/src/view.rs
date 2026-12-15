@@ -322,6 +322,22 @@ pub fn apply(folder: &mut Folder, intent: &Intent) -> bool {
     }
 }
 
+/// Unclipped content height along the leading edge, for hosts with floating
+/// controls. This uses the same item counts as the virtual lists.
+pub fn leading_height(folder: &Folder, width: f32, ghosts: usize) -> f32 {
+    let mut count = folder.rows() + ghosts;
+    match folder.mode() {
+        Mode::Icons => return 8. + count.div_ceil(grid::across(width)) as f32 * grid::TILE_HEIGHT,
+        Mode::Columns => {
+            if let Some(first) = columns::parents(folder, width).first() {
+                count = columns::branch_count(folder, first);
+            }
+        }
+        Mode::List | Mode::Tree => {}
+    }
+    4. + count as f32 * kit::metric::ROW
+}
+
 /// The body of a folder in its own layout: the rows, tiles or columns, or the sentence
 /// that says why there are none.
 pub fn folder<H: Host>(host: &mut H, key: Key, cx: &Context<H>) -> AnyElement {
