@@ -1,5 +1,11 @@
 # Elsewhere changelog
 
+## 0.0.1-dev.11 (2026-12-15)
+
+### Clearer shortcuts and safer transfer controls
+
+Menus and hints now show the shortcut you chose for each command, even when two commands share a default shortcut. If you clear finished transfers while a details window is open, its buttons still act on the same file.
+
 ## 0.0.1-dev.10 (2026-12-15)
 
 ### Updates at a glance
