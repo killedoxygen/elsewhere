@@ -23,9 +23,6 @@ impl Desktop {
         let l = &self.layout;
         let p = self.palette;
         let floating = !self.view.shelf && self.settings.is_none() && !cx.has_active_drag();
-        if !floating {
-            self.view.settings_hover = false;
-        }
         let mut layout = row().size_full().relative().items_stretch();
         if l.shelf > 0. {
             // The shelf keeps its full internal measure as it is exposed.

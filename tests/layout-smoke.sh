@@ -104,11 +104,10 @@ for theme in dark light; do
     for width in 1240 680 390; do
         size "$width"
         if [[ $width == 390 ]]; then
-            # The compact window shows the long remote listing. Its very
-            # last file stays usable beside the tucked shortcut.
+            # The button stays full size over a long listing, even before hover.
             key ctrl+1 End
             capture "$theme" "$width" last-row
-            xdotool mousemove --window "$win" "$(pixels 9)" "$(pixels 477)"
+            xdotool mousemove --window "$win" "$(pixels 24)" "$(pixels 477)"
             capture "$theme" "$width" corner-hover
         fi
         click "$(pixels 24)" "$(pixels 477)"

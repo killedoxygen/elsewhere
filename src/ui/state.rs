@@ -166,8 +166,6 @@ pub struct View {
     pub places: Vec<places::Place>,
     /// The shelf is on show this frame.
     pub shelf: bool,
-    /// Keep the corner shortcut open while the pointer moves onto it.
-    pub settings_hover: bool,
 }
 
 impl View {
