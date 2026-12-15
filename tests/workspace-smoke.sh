@@ -143,6 +143,7 @@ done
 # Disable software Vulkan for this capture as in the layout suite.
 # On Ubuntu 22.04 it returns a black X11 drawable.
 VK_ICD_FILENAMES=/dev/null start_workspace "$root/Batch" 'studio:~/Batch'
+/usr/bin/python3 "$(dirname "$0")/layout.py" "$win" 1 dark 1240 batch-ready
 click 270 88
 key ctrl+a
 key ctrl+Return

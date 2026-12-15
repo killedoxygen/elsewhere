@@ -20,11 +20,11 @@ pub enum Difference {
 pub struct Change {
     pub relative: String,
     pub difference: Difference,
-    pub left: Option<Entry>,
-    pub right: Option<Entry>,
-    left_path: Node,
-    right_path: Node,
-    hashes: Option<(Fingerprint, Fingerprint)>,
+    /// Index into the current plan's roots, rebuilt after a partial send.
+    pub root: usize,
+    entries: [Option<Entry>; 2],
+    paths: [Node; 2],
+    hashes: Option<[Fingerprint; 2]>,
     /// A single origin makes sending the same path both ways impossible.
     pub source: Option<Side>,
 }
@@ -44,32 +44,24 @@ impl Change {
     }
 
     pub fn newer(&self) -> Option<Side> {
-        let a = self.left.as_ref()?.modified?;
-        let b = self.right.as_ref()?.modified?;
+        let a = self.entry(Side::Left)?.modified?;
+        let b = self.entry(Side::Right)?.modified?;
         (a != b).then_some(if a > b { Side::Left } else { Side::Right })
     }
     pub fn entry(&self, side: Side) -> Option<&Entry> {
-        match side {
-            Side::Left => self.left.as_ref(),
-            Side::Right => self.right.as_ref(),
-        }
+        self.entries[side as usize].as_ref()
     }
 
     fn transfer(&self, source: Side) -> Option<Transfer> {
-        let rightward = source == Side::Left;
-        let (from, to) = if rightward {
-            (&self.left_path, &self.right_path)
-        } else {
-            (&self.right_path, &self.left_path)
-        };
         let meta = self.entry(source)?;
-        let mut task = Transfer::new(from.clone(), to.clone(), meta.kind);
-        if let Some((a, b)) = self.hashes {
+        let from = source as usize;
+        let to = source.opposite() as usize;
+        let mut task = Transfer::new(self.paths[from].clone(), self.paths[to].clone(), meta.kind);
+        if let Some(hashes) = self.hashes {
             task.policy = Policy::Replace;
-            let (src, dst) = if rightward { (a, b) } else { (b, a) };
             task.guard = Some(Guard {
-                source: Some(src),
-                destination: Some(dst),
+                source: Some(hashes[from]),
+                destination: Some(hashes[to]),
                 ..Default::default()
             });
         } else if meta.kind == Kind::File {
@@ -85,21 +77,12 @@ impl Change {
 /// Top-level entries from the scan, including matches. Their children refer to
 /// the exact files we compared, even if a pane refreshes during review.
 pub struct Root {
-    pub left: Option<Entry>,
-    pub right: Option<Entry>,
+    entries: [Option<Entry>; 2],
     pub changes: Vec<usize>,
 }
 impl Root {
     pub fn entry(&self, side: Side) -> Option<&Entry> {
-        match side {
-            Side::Left => self.left.as_ref(),
-            Side::Right => self.right.as_ref(),
-        }
-    }
-    pub fn nested(&self, plan: &Plan) -> bool {
-        self.changes
-            .first()
-            .is_some_and(|&i| plan.rows[i].relative.contains('/'))
+        self.entries[side as usize].as_ref()
     }
 }
 
@@ -126,35 +109,32 @@ pub struct Plan {
 
 impl Plan {
     fn index(&mut self) {
-        let mut roots: std::collections::HashMap<_, _> = self
-            .roots
-            .iter_mut()
-            .map(|root| {
-                root.changes.clear();
-                let entry = root.left.as_ref().or(root.right.as_ref()).unwrap();
-                (entry.name.as_str(), &mut root.changes)
-            })
-            .collect();
-        for (i, change) in self.rows.iter().enumerate() {
-            let name = change.relative.split('/').next().unwrap();
-            roots
-                .get_mut(name)
-                .expect("a scanned path has a root")
-                .push(i);
+        let mut roots = std::collections::HashMap::with_capacity(self.roots.len());
+        for (i, root) in self.roots.iter_mut().enumerate() {
+            root.changes.clear();
+            let entry = root.entries.iter().flatten().next().unwrap();
+            roots.insert(entry.name.as_str(), (i, &mut root.changes));
         }
-        self.matching_roots = roots.values().filter(|entries| entries.is_empty()).count();
+        for (i, change) in self.rows.iter_mut().enumerate() {
+            let name = change.relative.split('/').next().unwrap();
+            let (root, changes) = roots.get_mut(name).expect("a scanned path has a root");
+            change.root = *root;
+            changes.push(i);
+        }
+        self.matching_roots = self
+            .roots
+            .iter()
+            .filter(|root| root.changes.is_empty())
+            .count();
     }
 
     pub fn tick(&mut self, rows: &[usize], source: Side, on: bool) {
         for &index in rows {
             if let Some(row) = self.rows.get_mut(index)
                 && row.can_send(source)
+                && (on || row.source == Some(source))
             {
-                if on {
-                    row.source = Some(source);
-                } else if row.source == Some(source) {
-                    row.source = None;
-                }
+                row.source = on.then_some(source);
             }
         }
     }
@@ -181,15 +161,11 @@ impl Plan {
     }
 
     pub fn sent(&mut self, scope: Scope) {
+        let keep = |row: &Change| !row.source.is_some_and(|s| scope.contains(s));
         self.roots.retain(|root| {
-            root.changes.is_empty()
-                || root
-                    .changes
-                    .iter()
-                    .any(|&i| !self.rows[i].source.is_some_and(|s| scope.contains(s)))
+            root.changes.is_empty() || root.changes.iter().any(|&i| keep(&self.rows[i]))
         });
-        self.rows
-            .retain(|row| !row.source.is_some_and(|s| scope.contains(s)));
+        self.rows.retain(keep);
         self.index();
     }
 }

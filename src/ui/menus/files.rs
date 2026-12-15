@@ -4,7 +4,7 @@ use super::*;
 
 impl MenuList<'_, '_> {
     fn hidden_files(&mut self, side: PaneId, shown: bool) {
-        self.toggle("Hidden files", "Ctrl H", shown, move |d| {
+        self.toggle("Hidden files", Some(Cmd::Hidden), shown, move |d| {
             d.apply(Action::ToggleHidden(side))
         });
     }
@@ -21,13 +21,15 @@ impl Desktop {
         }
         m.pane_layout(side);
         let jobs = self.transfer_badge();
-        let mut transfers = m.item(Icon::Transfers, "Transfers", "");
+        let mut transfers = m.item(Icon::Transfers, "Transfers");
         if jobs > 0 {
             transfers = transfers
                 .glyph(Icon::Transfers, self.palette.accent)
                 .trail(word(jobs.to_string()).text_color(self.palette.accent));
         }
-        m.add(m.shortcut(transfers, "Ctrl J"), |d| d.view.transfers = true);
+        m.add(m.shortcut(transfers, Cmd::Transfers), |d| {
+            d.view.transfers = true
+        });
         if !self.view.shelf {
             self.settings_command(m);
         }
@@ -40,15 +42,12 @@ impl Desktop {
         }
         let pane = self.app.pane(side);
         m.gap();
-        m.run(Icon::GoTo, "Go to folder…", "Ctrl L", move |d| {
-            d.open_path(side)
-        });
-        m.copy("Copy this folder’s path", "", pane.path.label());
+        m.named_pane(side, Cmd::GoTo, Icon::GoTo, "Go to folder…");
+        m.copy("Copy this folder’s path", None, pane.path.label());
         if let Location::Local(path) = &pane.path {
             m.action(
                 Icon::Open,
                 "Show in the file manager",
-                "",
                 Action::ShowInSystem(path.clone()),
             );
             self.bookmark_command(m, path);
@@ -63,9 +62,7 @@ impl Desktop {
             "Keep on the shelf"
         };
         let path = path.to_owned();
-        m.run(Icon::Bookmark, title, "", move |d| {
-            d.keep(path.clone(), !kept)
-        });
+        m.run(Icon::Bookmark, title, move |d| d.keep(path.clone(), !kept));
     }
 
     fn folder_commands(&self, m: &mut MenuList, side: PaneId) {
@@ -74,19 +71,15 @@ impl Desktop {
         let id = tab.id;
         let pane = &tab.folder;
         if self.comparing() {
-            m.action(Icon::Close, "Stop comparing", "Esc", Action::CloseCompare);
+            m.stop_comparing();
             m.gap();
             m.hidden_files(side, pane.show_hidden);
             return;
         }
         let writable = app.stage(id) == Stage::Open;
         if writable {
-            m.run(Icon::NewFolder, "New folder…", "Ctrl ⇧ N", move |d| {
-                d.name_new(side, Named::Folder)
-            });
-            m.run(Icon::Plus, "New file…", "Ctrl N", move |d| {
-                d.name_new(side, Named::File)
-            });
+            m.named_pane(side, Cmd::NewFolder, Icon::NewFolder, "New folder…");
+            m.named_pane(side, Cmd::NewFile, Icon::Plus, "New file…");
             let waiting = app.pasteable();
             let destination = pane
                 .insertion_parent()
@@ -97,24 +90,18 @@ impl Desktop {
             } else {
                 format!("Paste {destination}")
             };
-            m.action(Icon::Clipboard, paste, "Ctrl V", Action::Paste(side));
+            m.named_pane(side, Cmd::Paste, Icon::Clipboard, paste);
             m.gap();
         }
-        m.action(Icon::Refresh, "Refresh", "Ctrl R", Action::Refresh(side));
-        m.run(Icon::Search, "Filter…", "Ctrl F", move |d| d.filter(side));
-        m.ask(
-            Icon::Search,
-            "Look below…",
-            "Ctrl ⇧ F",
-            Dialog::Find(side),
-            String::new(),
-        );
+        m.pane(side, Cmd::Refresh, Icon::Refresh);
+        m.named_pane(side, Cmd::Filter, Icon::Search, "Filter…");
+        m.named_pane(side, Cmd::Find, Icon::Search, "Look below…");
         if app.listing(side) && app.folders.other(side).is_some_and(|p| app.listing(p)) {
             let at = point(
                 px(self.layout.left_of(side) + 32.),
                 px(self.layout.top(side) + metric::TOOLBAR),
             );
-            m.run(Icon::Swap, "Both folders…", "", move |d| {
+            m.run(Icon::Swap, "Both folders…", move |d| {
                 d.app.folders.focus(side);
                 d.open_menu(Menu::Pair, at)
             });
@@ -125,9 +112,8 @@ impl Desktop {
         let app = &self.app;
         let pane = app.pane(side);
         m.heading("View");
-        for (index, mode) in Mode::ALL.into_iter().enumerate() {
-            let keys = format!("Ctrl {}", index + 1);
-            m.toggle(mode.label(), &keys, pane.mode() == mode, move |d| {
+        for (cmd, mode) in keyboard::VIEW_MODES {
+            m.toggle(mode.label(), Some(cmd), pane.mode() == mode, move |d| {
                 d.menu = None;
                 d.apply(Action::Layout(side, mode))
             });
@@ -136,18 +122,18 @@ impl Desktop {
         m.heading("Show");
         m.hidden_files(side, pane.show_hidden);
         let first = pane.folders_first;
-        m.toggle("Folders first", "", first, move |d| {
+        m.toggle("Folders first", None, first, move |d| {
             d.apply(Action::FoldersFirst(side, !first))
         });
         if !matches!(pane.mode(), Mode::List | Mode::Tree) {
             return;
         }
-        m.toggle("Kind column", "", app.preferences.kind_column, |d| {
+        m.toggle("Kind column", None, app.preferences.kind_column, |d| {
             d.app.preferences.flip(|p| &mut p.kind_column);
         });
         m.toggle(
             "Permissions column",
-            "",
+            None,
             app.preferences.permissions_column,
             |d| {
                 d.app.preferences.flip(|p| &mut p.permissions_column);
@@ -182,7 +168,9 @@ impl Desktop {
         }
         // Open is the same safe default as Return and double-click.
         if !several {
-            m.action(Icon::Open, "Open", "↵", Action::Open(side, row));
+            m.add(m.bound(Icon::Open, "Open", Cmd::Open), move |d| {
+                d.apply(Action::Open(side, row))
+            });
         }
         if app.folders.pane_count() > 2 {
             m.send(Icon::Transfers, "Send to…", Action::Send(side));
@@ -202,25 +190,24 @@ impl Desktop {
         }
         if !several {
             if entry.kind == Kind::Folder {
-                let open = |pane| match &node {
-                    Node::Local(path) => Action::OpenHere(pane, path.clone()),
-                    Node::Remote(host, path) => Action::OpenIn(
-                        pane,
-                        engine::address::Request::new(host, Some(path.clone())),
-                    ),
-                };
-                let behind = open(side);
-                m.run(Icon::Plus, "Open behind", "", move |d| {
+                let behind = Action::open_folder(side, node.clone());
+                m.run(Icon::Plus, "Open behind", move |d| {
                     // The new tab stands behind: this folder stays in front.
                     d.apply(behind.clone());
                     d.apply(Action::Bring(id));
                 });
                 if across != side {
-                    m.action(Icon::GoTo, "Open in other pane", "", open(across));
+                    m.action(
+                        Icon::GoTo,
+                        "Open in other pane",
+                        Action::open_folder(across, node.clone()),
+                    );
                 }
             } else if entry.kind == Kind::File {
                 if here {
-                    m.action(Icon::Eye, "Preview", "Space", Action::Preview(side, row));
+                    m.add(m.bound(Icon::Eye, "Preview", Cmd::Preview), move |d| {
+                        d.apply(Action::Preview(side, row))
+                    });
                 }
                 let editor = app
                     .book
@@ -229,39 +216,35 @@ impl Desktop {
                     .and_then(|command| command.split_whitespace().next())
                     .and_then(|path| path.rsplit(['/', '\\']).next())
                     .map_or("your editor".to_owned(), str::to_owned);
-                m.action(
-                    Icon::Rename,
-                    format!("Edit in {editor}"),
-                    "Ctrl E",
-                    Action::EditFile(node.clone()),
-                );
+                let edit = m.bound(Icon::Rename, format!("Edit in {editor}"), Cmd::Edit);
+                let action = Action::EditFile(node.clone());
+                m.add(edit, move |d| d.apply(action.clone()));
             }
         }
         m.gap();
         let selection = self.chosen(side);
         if several {
             if let Some(items) = selection.clone() {
-                let rename = m.item(Icon::Rename, format!("Rename {count}…"), "F2");
+                let rename = m.bound(Icon::Rename, format!("Rename {count}…"), Cmd::Rename);
                 m.add(rename, move |d| d.ask(Dialog::Rename(items.clone()), ""));
             }
         } else {
-            m.run(Icon::Rename, "Rename…", "F2", move |d| {
+            m.add(m.bound(Icon::Rename, "Rename…", Cmd::Rename), move |d| {
                 d.rename(side, row)
             });
-            m.action(Icon::Copy, "Duplicate", "Ctrl D", Action::Duplicate(side));
+            m.pane(side, Cmd::Duplicate, Icon::Copy);
         }
-        m.action(Icon::Clipboard, "Copy", "Ctrl C", Action::Copy(side, false));
-        m.action(Icon::Clipboard, "Cut", "Ctrl X", Action::Cut(side));
+        m.pane(side, Cmd::Copy, Icon::Clipboard);
+        m.pane(side, Cmd::Cut, Icon::Clipboard);
         if !here {
             m.action(
                 Icon::Copy,
                 "Copy for the file manager",
-                "",
                 Action::Copy(side, true),
             );
         }
         if !several {
-            m.copy("Copy path", "Ctrl ⇧ C", pane.location(row).label());
+            m.copy("Copy path", Some(Cmd::CopyPath), pane.location(row).label());
             if entry.kind == Kind::Folder
                 && let Node::Local(path) = &node
             {
@@ -270,7 +253,7 @@ impl Desktop {
         }
         m.gap();
         if let Some(items) = selection {
-            let info = m.item(Icon::Sliders, "Info and permissions", "Ctrl I");
+            let info = m.bound(Icon::Sliders, Cmd::Info.title(), Cmd::Info);
             let shown = items.clone();
             m.add(info, move |d| d.open_info(shown.clone()));
             let to_trash = here && app.preferences.trash;
@@ -281,14 +264,14 @@ impl Desktop {
                 (false, false) => "Delete…".to_owned(),
             };
             let remove = if to_trash {
-                m.item(Icon::Trash, name, "Del")
+                m.bound(Icon::Trash, name, Cmd::Delete)
             } else {
                 let p = self.palette;
                 let line = kit::line(p)
                     .glyph(Icon::Trash, p.danger)
                     .name(name)
                     .ink(p.danger);
-                m.shortcut(line, "Del")
+                m.shortcut(line, Cmd::Delete)
             };
             m.add(remove, move |d| d.remove(items.clone()));
         }
@@ -307,11 +290,13 @@ impl Desktop {
 
     /// Turn a side's tab into its filter field.
     pub(in crate::ui) fn filter(&mut self, side: PaneId) {
-        if let Some(other) = self.view.filter.filter(|&other| other != side) {
+        if let Some((other, RailField::Filter)) = self.view.rail
+            && other != side
+        {
             self.clear_filter(other);
         }
         self.app.folders.focus(side);
-        self.view.open_filter(side);
+        self.view.edit_rail(side, RailField::Filter, String::new());
     }
 
     /// Remove the selection: to the trash when it can go there, otherwise after asking.

@@ -18,7 +18,7 @@ mod wake;
 mod words;
 mod workspace;
 
-use crate::model::{Axis, PaneId, Tile};
+use crate::model::{Axis, PaneId, Tile, shortcuts::Command as Cmd};
 use crate::model::{Model, Stage, Status, TabId};
 use action::{Act, Action};
 use engine::Side;
@@ -32,8 +32,9 @@ use kit::{
 };
 use menus::ContextMenu;
 use path_picker::PathPicker;
-use state::{Dialog, Field, Focus, Menu, Named, Naming, View};
+use state::{Dialog, Field, Focus, Menu, Named, Naming, RailField, View};
 use std::{collections::HashMap, time::Duration};
+use transfers::JobAction;
 
 mod layout;
 use layout::{Divider, Layout};
@@ -116,15 +117,14 @@ impl Desktop {
                         .or_default()
                         .set_offset(Point::default());
                 }
-                Some(Field::Filter(side)) => {
-                    this.view.filter_text = text.clone();
-                    this.apply(Action::Filter(side, text));
+                Some(Field::Rail(side, field)) => {
+                    match field {
+                        RailField::Filter => this.apply(Action::Filter(side, text.clone())),
+                        RailField::Path => this.suggestions = this.app.suggest(side, &text),
+                    }
+                    this.view.rail_input.text = text;
                 }
-                Some(Field::Path(side)) => {
-                    this.suggestions = this.app.suggest(side, &text);
-                    this.view.path_text = text;
-                }
-                Some(Field::Name(_)) => this.view.name_text = text,
+                Some(Field::Name(_)) => this.view.name_input.text = text,
                 Some(Field::SettingsSearch) => {
                     if let Some(page) = &mut this.settings {
                         page.filter(text);
@@ -135,7 +135,7 @@ impl Desktop {
                         page.change(text);
                     }
                 }
-                Some(Field::Prompt) => this.view.prompt = text,
+                Some(Field::Prompt) => this.view.prompt.text = text,
                 Some(Field::Second) => this.view.second = text,
                 None => return,
             }
@@ -375,58 +375,70 @@ impl Desktop {
         self.settings.is_none() && self.layout.panes.iter().any(|(id, _)| *id == side)
     }
 
-    /// The side with the keyboard, when its folder is still asking where to go.
-    fn asking(&self) -> Option<TabId> {
-        let tab = self.app.folders.front(self.app.folders.active);
-        (self.app.stage(tab.id) == Stage::Asking).then_some(tab.id)
-    }
-
-    /// The field that should have the keyboard this frame.
-    fn field(&self) -> Option<Field> {
+    /// Pick the topmost field together with its text, focus request and hint.
+    fn active_input(&mut self) -> Option<state::ActiveInput<'_>> {
         if self.menu.is_some() {
             return None;
         }
-        match &self.view.dialog {
-            Some(Dialog::Transfer(id))
-                if self
-                    .app
-                    .jobs
-                    .find(*id)
-                    .is_some_and(|(_, j)| matches!(j.status, Status::Conflict(_))) =>
-            {
-                Some(Field::Prompt)
-            }
-            Some(Dialog::Rename(_)) => Some(if self.view.on_second {
-                Field::Second
-            } else {
-                Field::Prompt
-            }),
-            Some(Dialog::SiteAddress(_) | Dialog::SiteName(..) | Dialog::Find(_) | Dialog::Pin) => {
-                Some(Field::Prompt)
-            }
-            Some(_) => None,
-            None if self.view.transfers && !self.view.shelf => None,
-            None if self.settings.is_some() => self.settings.as_ref()?.field(),
-            None if self.placement.as_ref().is_some_and(|p| !p.dragging()) => {
-                Some(Field::Placement)
-            }
-            None if self.comparing() => None,
-            None => {
-                let active = self.app.folders.active;
-                let front = self.app.folders.front(active).id;
-                if let Some(naming) = &self.view.naming
-                    && self.app.folders.is_front(naming.tab)
+        let comparing = self.comparing();
+        let rail = self.view.rail.filter(|&(side, _)| self.visible(side));
+        let v = &mut self.view;
+        if let Some(dialog) = &v.dialog {
+            let hint = match dialog {
+                Dialog::Transfer(id)
+                    if matches!(self.app.jobs.find(*id)?.1.status, Status::Conflict(_)) =>
                 {
-                    Some(Field::Name(naming.tab))
-                } else if let Some(side) = self.view.path.filter(|&s| self.visible(s)) {
-                    Some(Field::Path(side))
-                } else if let Some(side) = self.view.filter.filter(|&s| self.visible(s)) {
-                    Some(Field::Filter(side))
-                } else {
-                    self.asking().map(|_| Field::Address(front))
+                    "Name"
                 }
-            }
+                Dialog::Rename(_) if v.on_second => {
+                    return Some((
+                        Field::Second,
+                        &v.second,
+                        &mut v.prompt.focus,
+                        "Replace with",
+                    ));
+                }
+                Dialog::Rename(_) => "Part of each name",
+                Dialog::SiteAddress(_) => "Server address",
+                Dialog::SiteName(..) => "Site name",
+                Dialog::Find(_) => "*.txt",
+                Dialog::Pin => "Pair name",
+                _ => return None,
+            };
+            return Some(v.prompt.input(Field::Prompt, hint));
         }
+        if v.transfers && !v.shelf {
+            return None;
+        }
+        if let Some(page) = &mut self.settings {
+            return page.input();
+        }
+        if self.placement.as_ref().is_some_and(|p| !p.dragging()) {
+            return Some((
+                Field::Placement,
+                "",
+                &mut v.focus_address,
+                connect::ADDRESS_HINT,
+            ));
+        }
+        if comparing {
+            return None;
+        }
+        if let Some(naming) = &v.naming
+            && self.app.folders.is_front(naming.tab)
+        {
+            return Some(v.name_input.input(Field::Name(naming.tab), "Name"));
+        }
+        if let Some((side, field)) = rail {
+            return Some(v.rail_input.input(Field::Rail(side, field), field.hint()));
+        }
+        let tab = self.app.folders.front(self.app.folders.active);
+        (self.app.stage(tab.id) == Stage::Asking).then_some((
+            Field::Address(tab.id),
+            &tab.ask.address,
+            &mut v.focus_address,
+            connect::ADDRESS_HINT,
+        ))
     }
 
     fn sync_input(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -434,64 +446,38 @@ impl Desktop {
             self.editing = None;
             return;
         }
-        let field = self.field();
-        let changed = field != self.editing;
+        let previous = self.editing.take();
+        let editor = self.input.read(cx);
+        let recolor = editor.palette.ink != self.palette.ink;
+        let Some((field, value, request, hint)) = self.active_input() else {
+            if previous.is_some() {
+                self.suggestions = None;
+            }
+            if previous.is_some() || !self.focus.is_focused(w) {
+                self.focus.focus(w, cx);
+            }
+            return;
+        };
+        let request = std::mem::take(request);
+        let changed = previous != Some(field);
+        let reset = changed || request != Focus::Leave || value != editor.value;
+        let update = (reset || recolor).then(|| value.to_owned());
         if changed {
             self.suggestions = None;
         }
-        self.editing = field;
-        let v = &mut self.view;
-        let empty = String::new();
-        let (value, request, hint): (&String, &mut Focus, &'static str) = match field {
-            Some(Field::Placement) => (&empty, &mut v.focus_address, connect::ADDRESS_HINT),
-            Some(Field::Address(tab)) => (
-                self.app
-                    .folders
-                    .tab(tab)
-                    .map_or(&empty, |tab| &tab.ask.address),
-                &mut v.focus_address,
-                connect::ADDRESS_HINT,
-            ),
-            Some(Field::Filter(_)) => (&v.filter_text, &mut v.focus_field, "Filter this folder"),
-            Some(Field::Path(_)) => (&v.path_text, &mut v.focus_field, "Path or ~/folder"),
-            Some(Field::Name(_)) => (&v.name_text, &mut v.focus_field, "Name"),
-            Some(Field::SettingsSearch | Field::Preference) => {
-                self.settings.as_mut().unwrap().input()
-            }
-            Some(Field::Second) => (&v.second, &mut v.focus_prompt, "Replace with"),
-            Some(Field::Prompt) => (
-                &v.prompt,
-                &mut v.focus_prompt,
-                match v.dialog {
-                    Some(Dialog::SiteAddress(_)) => "Server address",
-                    Some(Dialog::SiteName(..)) => "Site name",
-                    Some(Dialog::Find(_)) => "*.txt",
-                    Some(Dialog::Rename(_)) => "Part of each name",
-                    Some(Dialog::Pin) => "Pair name",
-                    _ => "Name",
-                },
-            ),
-            None => {
-                if changed || !self.focus.is_focused(w) {
-                    self.focus.focus(w, cx)
-                }
-                return;
-            }
-        };
-        let request = std::mem::take(request);
-        let reset = changed || request != Focus::Leave || *value != self.input.read(cx).value;
-        if reset || self.input.read(cx).palette.ink != self.palette.ink {
-            let value = value.clone();
-            // A name is selected up to its extension, which is usually meant to stay.
-            let stem = matches!(field, Some(Field::Name(_)))
-                .then(|| value.rfind('.').filter(|&at| at > 0))
-                .flatten();
+        self.editing = Some(field);
+        if let Some(value) = update {
             self.input.update(cx, |editor, cx| {
                 editor.hint = hint;
                 editor.palette = self.palette;
                 if reset {
-                    editor.reset(&value, request == Focus::TakeAndSelect, w, cx);
-                    if let Some(stem) = stem.filter(|_| request == Focus::TakeAndSelect) {
+                    let select = request == Focus::TakeAndSelect;
+                    editor.reset(&value, select, w, cx);
+                    // Leave the file extension out of the initial selection.
+                    if select
+                        && matches!(field, Field::Name(_))
+                        && let Some(stem) = value.rfind('.').filter(|&at| at > 0)
+                    {
                         editor.select(0..stem, cx);
                     }
                 } else {
@@ -525,7 +511,11 @@ impl Render for Desktop {
         self.chrome.read(w);
         self.arrange(w, cx);
         if self.app.search.as_ref().is_some_and(|s| {
-            self.app.folders.tab(s.tab).and_then(|t| t.node()).as_ref() != Some(&s.root)
+            !self
+                .app
+                .folders
+                .tab(s.tab)
+                .is_some_and(|t| t.shows(&s.root))
                 || self.comparing()
         }) {
             self.app.search = None;
@@ -561,9 +551,8 @@ impl Render for Desktop {
         let icons = self
             .app
             .folders
-            .panes()
-            .iter()
-            .any(|&side| self.app.pane(side).mode() == explorer::folder::Mode::Icons);
+            .fronts()
+            .any(|(_, tab)| tab.folder.mode() == explorer::folder::Mode::Icons);
         if icons {
             let entity = cx.entity();
             w.on_next_frame(move |_, cx| {

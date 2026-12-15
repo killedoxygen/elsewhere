@@ -69,7 +69,7 @@ impl Tools {
                     .action(("dismiss-tab", id), cx, Action::CloseTab(id))
                     .button_label("Close tab")
                     .when(d.menu.is_none(), |button| {
-                        button.hint(d.keys("Close tab", "W"), p)
+                        button.hint(d.keys("Close tab", Cmd::Close), p)
                     }),
             );
         } else if self.browsing {
@@ -189,7 +189,7 @@ impl Desktop {
             })
             .when(self.menu.is_none() && self.placement.is_none(), |button| {
                 button.hint(
-                    self.keys("New tab", "⇧ T")
+                    self.keys("New tab", Cmd::NewTab)
                         + "\nDrag to a pane edge to split\nRight-click for pane layout",
                     p,
                 )
@@ -218,7 +218,7 @@ impl Desktop {
         .tap("queue", cx, |d: &mut Self| d.view.transfers = true)
         .button_label(format!("Transfers, {label} pending"))
         .when(self.menu.is_none() && !self.view.transfers, |button| {
-            button.hint(self.keys("Transfers", "J"), p)
+            button.hint(self.keys("Transfers", Cmd::Transfers), p)
         })
     }
 }

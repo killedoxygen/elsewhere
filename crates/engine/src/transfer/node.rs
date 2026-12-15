@@ -2,10 +2,7 @@
 use crate::{files, remote::Remote};
 use anyhow::{Context, Result, bail};
 use explorer::{Entry, Kind, Location};
-use russh_sftp::{
-    client::{SftpSession, error::Error},
-    protocol::{FileType, StatusCode},
-};
+use russh_sftp::{client::SftpSession, protocol::FileType};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::SystemTime};
 
@@ -144,11 +141,14 @@ impl Node {
             _ => false,
         }
     }
-    pub fn fs<'a>(&self, pool: &'a Pool) -> Result<&'a SftpSession> {
+    pub(super) fn remote<'a>(&self, pool: &'a Pool) -> Result<&'a Remote> {
         let host = self.host().context("Expected remote path")?;
         pool.get(host)
-            .with_context(|| format!("Connect to {host} to continue"))?
-            .sftp()
+            .map(Arc::as_ref)
+            .with_context(|| format!("Connect to {host} to continue"))
+    }
+    pub fn fs<'a>(&self, pool: &'a Pool) -> Result<&'a SftpSession> {
+        self.remote(pool)?.sftp()
     }
     pub fn storage<'a>(&self, pool: &'a Pool) -> Option<&'a crate::remote::storage::Storage> {
         pool.get(self.host()?)?.storage()
@@ -163,56 +163,26 @@ impl Node {
         }
     }
     pub async fn stamp(&self, pool: &Pool) -> Result<Option<Stamp>> {
-        let meta = match self {
-            Self::Local(p) => {
-                let m = match tokio::fs::symlink_metadata(p).await {
-                    Ok(m) => m,
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-                    Err(e) => return Err(e.into()),
-                };
-                Stamp::from_local(&m)
-            }
-            Self::Remote(_, p) => {
-                if let Some(s) = self.storage(pool) {
-                    return s.stat(p).await;
-                }
-                let m = match self.fs(pool)?.symlink_metadata(p.as_str()).await {
-                    Ok(m) => m,
-                    Err(Error::Status(s)) if s.status_code == StatusCode::NoSuchFile => {
-                        return Ok(None);
-                    }
-                    Err(e) => return Err(e.into()),
-                };
-                Stamp::from_sftp(&m)
-            }
-        };
-        Ok(Some(meta))
+        match self {
+            Self::Remote(_, path) => self.remote(pool)?.stat(path).await,
+            Self::Local(path) => match tokio::fs::symlink_metadata(path).await {
+                Ok(meta) => Ok(Some(Stamp::from_local(&meta))),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e.into()),
+            },
+        }
     }
     pub async fn create_dir(&self, pool: &Pool) -> Result<()> {
         match self {
-            Self::Local(p) => tokio::fs::create_dir(p).await?,
-            Self::Remote(_, p) => {
-                if let Some(s) = self.storage(pool) {
-                    s.mkdir(p).await?
-                } else {
-                    self.fs(pool)?.create_dir(p.as_str()).await?
-                }
-            }
+            Self::Local(path) => Ok(tokio::fs::create_dir(path).await?),
+            Self::Remote(_, path) => self.remote(pool)?.mkdir(path).await,
         }
-        Ok(())
     }
     pub async fn remove_file(&self, pool: &Pool) -> Result<()> {
         match self {
-            Self::Local(p) => tokio::fs::remove_file(p).await?,
-            Self::Remote(_, p) => {
-                if let Some(s) = self.storage(pool) {
-                    s.remove(p, false).await?
-                } else {
-                    self.fs(pool)?.remove_file(p.as_str()).await?
-                }
-            }
+            Self::Local(path) => Ok(tokio::fs::remove_file(path).await?),
+            Self::Remote(_, path) => self.remote(pool)?.remove(path, false).await,
         }
-        Ok(())
     }
     pub async fn file(&self, pool: &Pool) -> Result<Stamp> {
         let stamp = self.stamp(pool).await?.context("File no longer exists")?;

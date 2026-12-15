@@ -82,13 +82,7 @@ impl Desktop {
                             d.dismiss();
                             match engine::address::Request::parse(&open) {
                                 Ok(request) => {
-                                    let side = d
-                                        .app
-                                        .folders
-                                        .panes()
-                                        .into_iter()
-                                        .find(|&s| !d.app.folders.front(s).is_here())
-                                        .unwrap_or(d.shown());
+                                    let side = d.app.folders.connection_pane();
                                     d.apply(Action::OpenIn(side, request))
                                 }
                                 Err(e) => d.app.notice(e.to_string()),

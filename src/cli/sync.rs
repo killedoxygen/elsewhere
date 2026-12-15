@@ -108,7 +108,7 @@ impl Rule {
         let mut conflicts = 0;
         for row in &mut plan.rows {
             row.source = None;
-            if row.left.is_none() || !accept(&row.relative) {
+            if row.entry(Side::Left).is_none() || !accept(&row.relative) {
                 continue;
             }
             match row.difference {

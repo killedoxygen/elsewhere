@@ -34,7 +34,10 @@ async fn individual_directions_survive_group_selection_and_partial_submission() 
     let mut table = Table::default();
     table.load(&plan);
     table.expand(&plan, 0);
-    assert_eq!(table.lines, [Line::Root(0), Line::Child(0), Line::Child(1)]);
+    assert_eq!(
+        table.lines,
+        [Line::Group(0), Line::Child(0), Line::Child(1)]
+    );
     table.tick(&mut plan, &[0], Side::Left, true);
     table.tick(&mut plan, &[1], Side::Right, true);
     for (i, side) in [Side::Left, Side::Right].into_iter().enumerate() {
@@ -58,7 +61,7 @@ async fn individual_directions_survive_group_selection_and_partial_submission() 
     plan.sent(Scope::From(Side::Left));
     table.load(&plan);
     table.expand(&plan, 0);
-    assert_eq!(table.lines, [Line::Root(0), Line::Child(0)]);
+    assert_eq!(table.lines, [Line::Group(0), Line::Child(0)]);
     assert_eq!(plan.rows[0].relative, "top/deeper/b");
     assert_eq!(
         table

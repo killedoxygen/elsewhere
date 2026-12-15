@@ -230,40 +230,32 @@ impl Desktop {
         &self,
         tab: Div,
         side: PaneId,
+        field: RailField,
         width: f32,
         tone: Tone,
         cx: &Context<Self>,
     ) -> Div {
-        let (icon, field, value, hint) = if self.view.filter == Some(side) {
-            (
-                Icon::Search,
-                Field::Filter(side),
-                &self.view.filter_text,
-                "Filter this folder",
-            )
-        } else {
-            (
-                Icon::GoTo,
-                Field::Path(side),
-                &self.view.path_text,
-                "Path or ~/folder",
-            )
+        let icon = match field {
+            RailField::Filter => Icon::Search,
+            RailField::Path => Icon::GoTo,
         };
+        let editor = self.editor(
+            Field::Rail(side, field),
+            &self.view.rail_input.text,
+            field.hint(),
+        );
         tab.pl(px(10.))
             .gap(px(4.))
             .overflow_hidden()
             .when(width >= 120., |t| t.child(glyph(icon, tone.ink)))
-            .child(Reveal::Hint.show(
-                ("tab-editor", side.0),
-                self.editor(field, value, hint).text_color(tone.ink),
-            ))
+            .child(Reveal::Hint.show(("tab-editor", side.0), editor.text_color(tone.ink)))
             .child(
                 end_button(Icon::Close, tone)
                     .tap(("close-field", side.0), cx, move |d: &mut Self| {
-                        if d.view.filter == Some(side) {
+                        if d.view.rail == Some((side, RailField::Filter)) {
                             d.clear_filter(side)
                         }
-                        d.view.path = None
+                        d.view.rail = None
                     })
                     .button_label("Close field"),
             )

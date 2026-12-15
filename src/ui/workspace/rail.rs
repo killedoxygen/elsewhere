@@ -169,9 +169,11 @@ impl Desktop {
         let front = app.folders.front(side);
         let id = front.id;
         let listing = !matches!(front.place, Place::Asking);
-        let editing = listing
-            && !self.comparing()
-            && (self.view.filter == Some(side) || self.view.path == Some(side));
+        let rail = self
+            .view
+            .rail
+            .filter(|&(pane, _)| pane == side && listing && !self.comparing());
+        let editing = rail.is_some();
         let width = l.pane(side);
         let tone = Tone::of(app.folders.active == side, p);
         let mut start = self.rail_start(l.top(side) == 0. && l.left_of(side) == l.shelf, cx);
@@ -289,8 +291,8 @@ impl Desktop {
                     cx.notify();
                 }),
             );
-        let tab = if editing {
-            self.tab_field(tab, side, plan.front_width, tone, cx)
+        let tab = if let Some((_, field)) = rail {
+            self.tab_field(tab, side, field, plan.front_width, tone, cx)
         } else {
             self.tab_path(tab, side, face, plan.front_width, tone, cx)
         };
@@ -397,7 +399,7 @@ impl Desktop {
         let pane = self.app.pane(side);
         let path = words::paths::shorten(&pane.path.label(), &pane.home.label());
         self.app.folders.focus(side);
-        self.view.open_path(side, path);
+        self.view.edit_rail(side, RailField::Path, path);
     }
 
     /// Show or put away the shelf, and remember the choice.
@@ -416,14 +418,8 @@ impl Desktop {
     }
 
     /// A tooltip's words followed by the keys that do the same thing.
-    pub(in crate::ui) fn keys(&self, what: &str, key: &str) -> String {
-        let bindings = &self.app.preferences.shortcuts;
-        let default = format!("Ctrl {key}");
-        let keys = if key == "I" {
-            bindings.keys(crate::model::shortcuts::Command::Addresses)
-        } else {
-            bindings.label(&default)
-        };
+    pub(in crate::ui) fn keys(&self, what: &str, cmd: Cmd) -> String {
+        let keys = self.app.preferences.shortcuts.keys(cmd);
         format!("{what}    {}", shortcuts::display(keys))
     }
 }

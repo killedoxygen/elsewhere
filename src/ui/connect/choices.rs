@@ -276,9 +276,7 @@ impl Desktop {
         if !typed {
             list = list.child(group("On this computer", last.is_none() && !ssh_header));
             for (i, place) in self.view.places.iter().enumerate() {
-                let Location::Local(path) = &place.location else {
-                    continue;
-                };
+                let path = &place.path;
                 let address = words::paths::local(&path.display().to_string());
                 list = list.child(
                     self.picker_option(place.icon, place.name.clone(), address)

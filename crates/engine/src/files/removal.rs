@@ -1,22 +1,8 @@
 use super::{Kind, Remote, join, read_remote};
 use crate::address::service::Protocol;
 use anyhow::{Context, Result, ensure};
-use russh_sftp::protocol::FileType;
 
 const DEPTH: usize = 128;
-
-async fn is_folder(remote: &Remote, path: &str) -> Result<bool> {
-    Ok(match remote.storage() {
-        Some(s) => {
-            s.stat(path)
-                .await?
-                .context("This item no longer exists.")?
-                .kind
-                == Kind::Folder
-        }
-        None => remote.sftp()?.symlink_metadata(path).await?.file_type() == FileType::Dir,
-    })
-}
 
 /// Inspect the entire tree before deleting anything. Never open a former
 /// directory through a link, or start emptying a collection we can't remove.
@@ -35,7 +21,12 @@ pub(super) async fn remove_tree(remote: &Remote, path: &str, kind: Kind) -> Resu
         if folder {
             ensure!(depth < DEPTH, "Folder tree exceeds {DEPTH} levels");
             ensure!(
-                is_folder(remote, &path).await?,
+                remote
+                    .stat(&path)
+                    .await?
+                    .context("This item no longer exists.")?
+                    .kind
+                    == Kind::Folder,
                 "The folder changed. Refresh and try again."
             );
             for child in read_remote(remote, &path).await? {
@@ -50,13 +41,7 @@ pub(super) async fn remove_tree(remote: &Remote, path: &str, kind: Kind) -> Resu
         entries.push((path, folder));
     }
     for (path, folder) in entries.into_iter().rev() {
-        if let Some(provider) = remote.storage() {
-            provider.remove(&path, folder).await?;
-        } else if folder {
-            remote.sftp()?.remove_dir(path).await?;
-        } else {
-            remote.sftp()?.remove_file(path).await?;
-        }
+        remote.remove(&path, folder).await?;
     }
     Ok(())
 }

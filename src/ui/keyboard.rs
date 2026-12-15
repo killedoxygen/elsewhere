@@ -1,11 +1,18 @@
 //! The keyboard. Whatever is on top owns its keys: a question from a host, a menu, a
 //! sheet, a field. Only when none of them is open do keys reach the folder in use.
 use super::*;
-use crate::model::{Batch, shortcuts::Command as Cmd};
+use crate::model::Batch;
 use explorer::{
     Kind,
     folder::{Mode, Nav},
 };
+
+pub(super) const VIEW_MODES: [(Cmd, Mode); 4] = [
+    (Cmd::List, Mode::List),
+    (Cmd::Icons, Mode::Icons),
+    (Cmd::Tree, Mode::Tree),
+    (Cmd::Columns, Mode::Columns),
+];
 
 impl Desktop {
     pub(super) fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
@@ -95,18 +102,11 @@ impl Desktop {
             if !self.settings_key(e, command) {
                 return;
             }
-        } else if matches!(cmd, Some(Cmd::SplitRight | Cmd::SplitDown)) && !e.is_held {
-            self.split_pane(
-                active,
-                if cmd == Some(Cmd::SplitDown) {
-                    Axis::Rows
-                } else {
-                    Axis::Columns
-                },
-            );
-        } else if cmd == Some(Cmd::Zoom) && !e.is_held && self.app.folders.multiple() {
-            self.app.close_comparison();
-            self.view.zoom = !self.view.zoom;
+        } else if let Some(cmd @ (Cmd::SplitRight | Cmd::SplitDown | Cmd::Zoom)) = cmd
+            && !e.is_held
+            && (cmd != Cmd::Zoom || self.app.folders.multiple())
+        {
+            self.pane_command(active, cmd);
         } else if cmd == Some(Cmd::Menus) && stage != Stage::Open {
             self.open_menu(Menu::Panes(active), self.pane_anchor(active));
         } else if matches!(cmd, Some(Cmd::Place | Cmd::NewTab)) && !e.is_held {
@@ -136,7 +136,7 @@ impl Desktop {
                 "escape" => self.finish_naming(false),
                 _ => return,
             }
-        } else if let Some(Field::Path(side)) = self.editing {
+        } else if let Some(Field::Rail(side, RailField::Path)) = self.editing {
             match key {
                 "tab" => self.complete(side),
                 "up" | "down" => {
@@ -145,7 +145,7 @@ impl Desktop {
                     }
                 }
                 "enter" if !e.is_held => self.go_to_typed(side),
-                "escape" => self.view.path = None,
+                "escape" => self.view.rail = None,
                 _ => return,
             }
         } else if stage == Stage::Opening {
@@ -178,7 +178,7 @@ impl Desktop {
                 _ if cmd == Some(Cmd::Refresh) => self.apply(Action::ReloadHosts),
                 _ => return,
             }
-        } else if let Some(Field::Filter(side)) = self.editing
+        } else if let Some(Field::Rail(side, RailField::Filter)) = self.editing
             && self.input.read(cx).focus.is_focused(w)
         {
             match key {
@@ -186,7 +186,7 @@ impl Desktop {
                 "enter" | "down" => self.focus.focus(w, cx),
                 "tab" => {
                     // The same words, looked for in everything below.
-                    let pattern = format!("*{}*", self.view.filter_text);
+                    let pattern = format!("*{}*", self.view.rail_input.text);
                     self.clear_filter(side);
                     self.look_below(side, &pattern);
                 }
@@ -223,8 +223,8 @@ impl Desktop {
 
     /// Go where the path field says: a path here, `~`, or something under this folder.
     fn go_to_typed(&mut self, side: PaneId) {
-        let typed = self.view.path_text.trim().to_owned();
-        self.view.path = None;
+        let typed = self.view.rail_input.text.trim().to_owned();
+        self.view.rail = None;
         if typed.is_empty() {
             return;
         }
@@ -243,6 +243,38 @@ impl Desktop {
             .app
             .typed_path(side, selected.as_deref().unwrap_or(&typed));
         self.apply(Action::Navigate(side, to));
+    }
+
+    /// Commands shared with menus always target the pane they were invoked in.
+    pub(super) fn pane_command(&mut self, side: PaneId, cmd: Cmd) -> bool {
+        match cmd {
+            Cmd::SplitRight => self.split_pane(side, Axis::Columns),
+            Cmd::SplitDown => self.split_pane(side, Axis::Rows),
+            Cmd::Zoom => {
+                self.app.close_comparison();
+                self.app.folders.focus(side);
+                self.view.zoom = !self.view.zoom;
+            }
+            Cmd::GoTo => self.open_path(side),
+            Cmd::Find => self.ask(Dialog::Find(side), ""),
+            Cmd::Filter => self.filter(side),
+            Cmd::NewFolder => self.name_new(side, Named::Folder),
+            Cmd::NewFile => self.name_new(side, Named::File),
+            Cmd::Copy => self.apply(Action::Copy(side, false)),
+            Cmd::Cut => self.apply(Action::Cut(side)),
+            Cmd::Paste => self.apply(Action::Paste(side)),
+            Cmd::Duplicate => self.apply(Action::Duplicate(side)),
+            Cmd::Refresh => self.apply(Action::Refresh(side)),
+            Cmd::Back => self.apply(Action::History(side, Nav::Back)),
+            Cmd::Forward => self.apply(Action::History(side, Nav::Forward)),
+            _ => {
+                let Some((_, mode)) = VIEW_MODES.into_iter().find(|&(key, _)| key == cmd) else {
+                    return false;
+                };
+                self.apply(Action::Layout(side, mode));
+            }
+        }
+        true
     }
 
     /// Keys for the folder in use. True when the key was one of them.
@@ -286,24 +318,20 @@ impl Desktop {
                     point(px(x), px(self.layout.top(s) + workspace::RAIL + 4.)),
                 );
             }
-            Some(Cmd::Paste) => self.apply(Action::Paste(s)),
             _ if key == "insert" && cfg!(windows) && m.shift => self.apply(Action::Paste(s)),
             Some(Cmd::CopyPath) => {
                 if let Some(row) = one {
                     cx.write_to_clipboard(ClipboardItem::new_string(pane.location(row).label()));
                 }
             }
-            Some(Cmd::Copy) => self.apply(Action::Copy(s, false)),
             _ if key == "insert" && cfg!(windows) && m.control => {
                 self.apply(Action::Copy(s, false))
             }
-            Some(Cmd::Cut) => self.apply(Action::Cut(s)),
             Some(Cmd::SavePair) => {
                 if let Some(pair) = self.app.pair() {
                     self.ask(Dialog::Pin, pair.name)
                 }
             }
-            Some(Cmd::Duplicate) if chosen > 0 => self.apply(Action::Duplicate(s)),
             Some(Cmd::Info) => {
                 if let Some(items) = self.chosen(s) {
                     self.open_info(items);
@@ -322,26 +350,15 @@ impl Desktop {
             }
             Some(Cmd::Compare) => self.apply(Action::Compare),
             Some(Cmd::Twin) if chosen == 1 => self.find_twin(s),
-            Some(Cmd::GoTo) => self.open_path(s),
-            Some(Cmd::Find) => self.ask(Dialog::Find(s), ""),
-            Some(Cmd::Filter) => self.filter(s),
             Some(Cmd::Hidden) => self.apply(Action::ToggleHidden(s)),
             _ if key == "f5" && !m.modified() => self.apply(Action::Refresh(s)),
             Some(Cmd::Refresh) => {
                 self.apply(Action::ReloadHosts);
                 self.apply(Action::Refresh(s))
             }
-            Some(Cmd::NewFolder) => self.name_new(s, Named::Folder),
-            Some(Cmd::NewFile) => self.name_new(s, Named::File),
             Some(Cmd::SelectAll) => self.apply(Action::SelectAll(s)),
-            Some(Cmd::List) => self.apply(Action::Layout(s, Mode::List)),
-            Some(Cmd::Icons) => self.apply(Action::Layout(s, Mode::Icons)),
-            Some(Cmd::Tree) => self.apply(Action::Layout(s, Mode::Tree)),
-            Some(Cmd::Columns) => self.apply(Action::Layout(s, Mode::Columns)),
             _ if key == "[" && m.platform => self.apply(Action::History(s, Nav::Back)),
             _ if key == "]" && m.platform => self.apply(Action::History(s, Nav::Forward)),
-            Some(Cmd::Back) => self.apply(Action::History(s, Nav::Back)),
-            Some(Cmd::Forward) => self.apply(Action::History(s, Nav::Forward)),
             _ if cmd == Some(Cmd::Parent) || key == "up" && m.secondary(cx) => {
                 self.apply(Action::History(s, Nav::Go))
             }
@@ -358,7 +375,9 @@ impl Desktop {
             _ if key == "backspace" && self.typing_in(id).is_none() => {
                 self.apply(Action::History(s, Nav::Go))
             }
-            _ if key == "escape" && self.view.filter == Some(s) => self.clear_filter(s),
+            _ if key == "escape" && self.view.rail == Some((s, RailField::Filter)) => {
+                self.clear_filter(s)
+            }
             _ if key == "escape" && !self.app.cut_files().is_empty() => self.app.cancel_cut(),
             _ if key == "escape" => self.apply(Action::Deselect(s)),
             Some(Cmd::Send) => self.apply(Action::Send(s)),
@@ -377,8 +396,15 @@ impl Desktop {
                     self.remove(items);
                 }
             }
-            // Everything else moves through the folder, in whichever layout it is in.
-            _ => return explorer::view::key(self, id, e, w, cx),
+            // Pane management already handled key repeat above.
+            Some(Cmd::SplitRight | Cmd::SplitDown | Cmd::Zoom) => {
+                return explorer::view::key(self, id, e, w, cx);
+            }
+            Some(Cmd::Duplicate) if chosen == 0 => return explorer::view::key(self, id, e, w, cx),
+            _ => {
+                return cmd.is_some_and(|cmd| self.pane_command(s, cmd))
+                    || explorer::view::key(self, id, e, w, cx);
+            }
         }
         true
     }

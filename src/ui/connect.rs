@@ -122,11 +122,8 @@ impl Desktop {
             let here = self
                 .app
                 .folders
-                .panes()
-                .into_iter()
-                .map(|side| self.app.folders.front(side))
-                .find(|tab| tab.is_here())
-                .map(|tab| tab.folder.path.label());
+                .fronts()
+                .find_map(|(_, tab)| tab.is_here().then(|| tab.folder.path.label()));
             let (local, remote) = match pair {
                 Some(pair) => (Some(pair.local.display().to_string()), pair.label()),
                 None => (here, address),

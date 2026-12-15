@@ -20,7 +20,7 @@ pub(super) fn parents(folder: &Folder, width: f32) -> Vec<Location> {
 
 pub(super) fn branch_count(folder: &Folder, at: &Location) -> usize {
     match folder.branch(at) {
-        Some(Branch::Ready(_)) => folder.branch_order(at).map_or(0, |order| order.len()),
+        Some(Branch::Ready(list)) => list.order.len(),
         Some(Branch::Failed(_)) => 1,
         _ => 0,
     }
@@ -129,18 +129,15 @@ fn branch_rows<H: Host>(
     };
     let look = host.look(key);
     let p = look.palette;
-    let entries = match folder.branch(at) {
-        Some(Branch::Ready(entries)) => entries,
+    let list = match folder.branch(at) {
+        Some(Branch::Ready(list)) => list,
         Some(Branch::Failed(why)) if range.start == 0 => {
             return vec![kit::slot(detail(why.clone(), p.ink_3).px(px(6.))).into_any_element()];
         }
         _ => return Vec::new(),
     };
-    let Some(order) = folder.branch_order(at) else {
-        return Vec::new();
-    };
     range
-        .filter_map(|index| Some((index, &entries[*order.get(index)?])))
+        .filter_map(|index| Some((index, &list.entries[*list.order.get(index)?])))
         .map(|(index, entry)| {
             let here = on_path == Some(entry.name.as_str());
             let (to, reveal) = if entry.kind == Kind::Folder {

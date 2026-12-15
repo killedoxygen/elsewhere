@@ -163,13 +163,9 @@ impl Transfer {
 impl Node {
     async fn remove_empty(&self, pool: &Pool) -> Result<()> {
         match self {
-            Self::Local(path) => tokio::fs::remove_dir(path).await?,
-            Self::Remote(_, path) => match self.storage(pool) {
-                Some(provider) => provider.remove(path, true).await?,
-                None => self.fs(pool)?.remove_dir(path.as_str()).await?,
-            },
+            Self::Local(path) => Ok(tokio::fs::remove_dir(path).await?),
+            Self::Remote(_, path) => self.remote(pool)?.remove(path, true).await,
         }
-        Ok(())
     }
 }
 

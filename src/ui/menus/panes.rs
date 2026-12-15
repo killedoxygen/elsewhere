@@ -4,7 +4,7 @@ use super::*;
 
 impl MenuList<'_, '_> {
     pub(super) fn pane_layout(&mut self, side: PaneId) {
-        self.run(Icon::Sidebar, "Pane layout…", "", move |d| {
+        self.run(Icon::Sidebar, "Pane layout…", move |d| {
             d.leave_settings();
             d.open_menu(Menu::Panes(side), d.pane_anchor(side))
         });
@@ -46,46 +46,36 @@ impl Desktop {
         if f.multiple() {
             m.heading(self.tab_name(f.front(pane)));
         }
-        m.run(Icon::Sidebar, "Place new pane…", "Ctrl T", move |d| {
-            d.start_placement(pane)
-        });
-        m.action(Icon::Plus, "New tab", "Ctrl ⇧ T", Action::NewTab(pane));
-        m.run(Icon::ArrowRight, "Split right", "Ctrl \\", move |d| {
-            d.split_pane(pane, Axis::Columns)
-        });
-        m.run(Icon::Downloads, "Split down", "Ctrl ⇧ \\", move |d| {
-            d.split_pane(pane, Axis::Rows)
-        });
+        let place = m.bound(Icon::Sidebar, "Place new pane…", Cmd::Place);
+        m.add(place, move |d| d.start_placement(pane));
+        m.add(
+            m.bound(Icon::Plus, Cmd::NewTab.title(), Cmd::NewTab),
+            move |d| d.apply(Action::NewTab(pane)),
+        );
+        m.pane(pane, Cmd::SplitRight, Icon::ArrowRight);
+        m.pane(pane, Cmd::SplitDown, Icon::Downloads);
         if !f.multiple() {
             return;
         }
         m.gap();
         if self.view.zoom || !self.layout.compact {
-            m.run(
-                Icon::Eye,
-                if self.view.zoom {
-                    "Show all panes"
-                } else {
-                    "Maximize pane"
-                },
-                "Ctrl ⇧ M",
-                move |d| {
-                    d.app.close_comparison();
-                    d.app.folders.focus(pane);
-                    d.view.zoom = !d.view.zoom;
-                },
-            );
+            let name = if self.view.zoom {
+                "Show all panes"
+            } else {
+                "Maximize pane"
+            };
+            m.named_pane(pane, Cmd::Zoom, Icon::Eye, name);
         }
-        m.run(Icon::Swap, "Rotate split", "", move |d| {
+        m.run(Icon::Swap, "Rotate split", move |d| {
             d.app.close_comparison();
             d.view.zoom = false;
             d.app.folders.tree.rotate(pane);
         });
-        m.run(Icon::Sidebar, "Balance panes", "", |d| {
+        m.run(Icon::Sidebar, "Balance panes", |d| {
             d.app.close_comparison();
             d.app.folders.tree.balance();
         });
-        m.run(Icon::Folder, "Merge panes into tabs", "", move |d| {
+        m.run(Icon::Folder, "Merge panes into tabs", move |d| {
             d.app.close_comparison();
             d.close_fields();
             d.app.linked = None;
@@ -94,8 +84,7 @@ impl Desktop {
         });
         m.gap();
         m.heading("Go to pane");
-        for (i, p) in f.panes().into_iter().enumerate() {
-            let tab = f.front(p);
+        for (i, (p, tab)) in f.fronts().enumerate() {
             let name = format!("{}   {}", i + 1, self.tab_name(tab));
             let icon = if p == pane {
                 Icon::Check
@@ -104,7 +93,7 @@ impl Desktop {
             } else {
                 Icon::Host
             };
-            m.action(icon, name, "", Action::Bring(tab.id));
+            m.action(icon, name, Action::Bring(tab.id));
         }
     }
 
@@ -116,27 +105,25 @@ impl Desktop {
         };
         m.heading("Send to");
         let mut available = false;
-        for pane in folders.panes() {
-            if pane == from {
-                continue;
-            }
-            let tab = folders.front(pane);
-            if self.app.stage(tab.id) != Stage::Open
+        for (pane, tab) in folders.fronts() {
+            let Some(to) = tab.node() else { continue };
+            if pane == from
+                || self.app.stage(tab.id) != Stage::Open
                 || tab.folder.loading
                 || self.searching(tab.id)
-                || tab.node() == folders.front(from).node()
+                || folders.front(from).shows(&to)
             {
                 continue;
             }
             available = true;
-            let name = words::paths::sentence(&self.app, &tab.node().unwrap());
+            let name = words::paths::sentence(&self.app, &to);
             let target = tab.id;
             let icon = if tab.is_here() {
                 Icon::Laptop
             } else {
                 Icon::Host
             };
-            m.run(icon, name, "", move |d| {
+            m.run(icon, name, move |d| {
                 if d.app.folders.is_front(source)
                     && d.app.folders.is_front(target)
                     && d.app.stage(target) == Stage::Open

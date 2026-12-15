@@ -1,6 +1,7 @@
 //! Answering transfers that found something already there.
 use super::*;
 use std::collections::HashSet;
+
 /// A name for keeping an incoming file beside the one already there.
 pub fn copy_name(name: &str) -> String {
     match name.rsplit_once('.') {
@@ -34,27 +35,41 @@ impl Answer {
     }
 }
 
+impl Jobs {
+    /// Resolve a review snapshot by ID. Every answer must land in the same folder.
+    pub fn conflicts(&self, ids: &[u64]) -> Option<Vec<usize>> {
+        let (_, first) = self.find(*ids.first()?)?;
+        let folder = first.task.to.parent();
+        ids.iter()
+            .map(|&id| {
+                let (i, job) = self.find(id)?;
+                (job.task.to.parent() == folder).then_some(i)
+            })
+            .collect()
+    }
+}
+
+impl Job {
+    pub fn can_keep_both(&self, name: &str) -> bool {
+        matches!(self.status, Status::Conflict(_))
+            && name != self.task.to.name()
+            && self.task.to.parent().child(name).is_ok()
+    }
+}
+
 impl Model {
     /// Resolve exactly the displayed set. Schedule and persist once for the whole answer.
-    pub fn answer_conflicts(&mut self, ids: Vec<u64>, choice: Answer) {
-        let ids: HashSet<_> = ids.into_iter().collect();
-        let indices: Vec<_> = ids
-            .iter()
-            .filter_map(|&id| self.jobs.find(id).map(|(i, _)| i))
-            .collect();
-        let Some(&first) = indices.first() else {
-            return;
-        };
-        let folder = self.jobs[first].task.to.parent();
-        if indices.len() != ids.len()
-            || indices.iter().any(|&i| {
-                let job = &self.jobs[i];
-                !choice.applies(job, ids.len() > 1) || job.task.to.parent() != folder
-            })
-        {
+    pub fn answer_conflicts(&mut self, mut ids: Vec<u64>, choice: Answer) {
+        let mut seen = HashSet::new();
+        ids.retain(|id| seen.insert(*id));
+        let Some(indices) = self.jobs.conflicts(&ids).filter(|indices| {
+            indices
+                .iter()
+                .all(|&i| choice.applies(&self.jobs[i], ids.len() > 1))
+        }) else {
             self.notice("Transfers changed. Review the remaining conflicts.");
             return;
-        }
+        };
         for index in indices {
             match choice {
                 Answer::Skip => self.cancel_job(index),
@@ -94,6 +109,19 @@ mod tests {
             incoming: stamp(incoming),
         });
         job
+    }
+
+    #[test]
+    fn review_follows_jobs_when_history_is_cleared() {
+        let mut jobs = Jobs::from(vec![
+            waiting(Kind::File, Kind::File),
+            waiting(Kind::File, Kind::File),
+        ]);
+        let ids = [jobs[0].task.id, jobs[1].task.id];
+        assert_eq!(jobs.conflicts(&ids), Some(vec![0, 1]));
+        jobs.retain(|job| job.task.id == ids[1]);
+        assert!(jobs.conflicts(&ids).is_none());
+        assert_eq!(jobs.conflicts(&ids[1..]), Some(vec![0]));
     }
 
     #[test]

@@ -186,7 +186,7 @@ impl Desktop {
                     .mr(px(4.))
                     .tap("show-shelf", cx, Self::toggle_shelf)
                     .button_label("Show sidebar")
-                    .hint(self.keys("Show sidebar", "B"), p),
+                    .hint(self.keys("Show sidebar", Cmd::Shelf), p),
             );
         } else if self.view.shelf {
             let before = (column.inset - lead - 12.).max(0.);

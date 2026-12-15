@@ -104,23 +104,36 @@ impl<'a, 'b> MenuList<'a, 'b> {
         );
     }
 
-    fn shortcut(&self, line: kit::Line, keys: &str) -> kit::Line {
-        if keys.is_empty() {
-            line
-        } else {
-            line.trail(caps(self.bindings.label(keys), self.p))
+    fn shortcut(&self, line: kit::Line, cmd: impl Into<Option<Cmd>>) -> kit::Line {
+        match cmd.into() {
+            Some(cmd) => line.trail(caps(self.bindings.keys(cmd), self.p)),
+            None => line,
         }
     }
 
-    /// One thing a menu can do. Finish it with [`MenuList::add`].
-    pub fn item(&self, icon: Icon, name: impl Into<SharedString>, keys: &str) -> kit::Line {
-        let line = kit::line(self.p).glyph(icon, self.p.ink_2).name(name);
-        self.shortcut(line, keys)
+    /// One thing a menu can do. Finish it with [MenuList::add].
+    fn item(&self, icon: Icon, name: impl Into<SharedString>) -> kit::Line {
+        kit::line(self.p).glyph(icon, self.p.ink_2).name(name)
+    }
+
+    fn bound(&self, icon: Icon, name: impl Into<SharedString>, cmd: Cmd) -> kit::Line {
+        self.shortcut(self.item(icon, name), cmd)
+    }
+
+    fn pane(&mut self, side: PaneId, cmd: Cmd, icon: Icon) {
+        self.named_pane(side, cmd, icon, cmd.title())
+    }
+
+    fn named_pane(&mut self, side: PaneId, cmd: Cmd, icon: Icon, name: impl Into<SharedString>) {
+        self.add(self.bound(icon, name, cmd), move |d| {
+            let handled = d.pane_command(side, cmd);
+            debug_assert!(handled, "Unhandled menu command {cmd:?}");
+        });
     }
 
     /// An explicit transfer always names its destination.
     pub fn send(&mut self, icon: Icon, name: impl Into<SharedString>, action: Action) {
-        let item = self.item(icon, name, "Ctrl ↵").strong(true);
+        let item = self.bound(icon, name, Cmd::Send).strong(true);
         self.add(item, move |d| d.apply(action.clone()))
     }
 
@@ -178,36 +191,28 @@ impl<'a, 'b> MenuList<'a, 'b> {
         self.push(row)
     }
 
-    pub fn action(&mut self, icon: Icon, name: impl Into<SharedString>, keys: &str, a: Action) {
-        let item = self.item(icon, name, keys);
-        self.add(item, move |d| d.apply(a.clone()))
+    fn action(&mut self, icon: Icon, name: impl Into<SharedString>, action: Action) {
+        self.run(icon, name, move |d| d.apply(action.clone()))
     }
 
-    pub fn run(
+    fn run(
         &mut self,
         icon: Icon,
         name: impl Into<SharedString>,
-        keys: &str,
         f: impl Fn(&mut Desktop) + 'static,
     ) {
-        let item = self.item(icon, name, keys);
-        self.add(item, f)
+        self.add(self.item(icon, name), f)
     }
 
-    pub fn ask(
-        &mut self,
-        icon: Icon,
-        name: &'static str,
-        keys: &str,
-        dialog: Dialog,
-        prompt: String,
-    ) {
-        let item = self.item(icon, name, keys);
-        self.add(item, move |d| d.ask(dialog.clone(), prompt.clone()))
+    fn stop_comparing(&mut self) {
+        let item = self
+            .item(Icon::Close, "Stop comparing")
+            .trail(caps("Esc", self.p));
+        self.add(item, |d| d.apply(Action::CloseCompare))
     }
 
-    pub fn copy(&mut self, name: &'static str, keys: &str, value: String) {
-        let item = self.item(Icon::Copy, name, keys);
+    fn copy(&mut self, name: &'static str, cmd: Option<Cmd>, value: String) {
+        let item = self.shortcut(self.item(Icon::Copy, name), cmd);
         self.command(item, None, move |d, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
             d.menu = None
@@ -215,7 +220,7 @@ impl<'a, 'b> MenuList<'a, 'b> {
     }
 
     pub fn auto_upload(&mut self, on: bool) {
-        self.toggle("Upload remote files on save", "", on, |d| {
+        self.toggle("Upload remote files on save", None, on, |d| {
             d.app.toggle_auto_upload()
         });
     }
@@ -224,13 +229,13 @@ impl<'a, 'b> MenuList<'a, 'b> {
     pub fn toggle(
         &mut self,
         name: impl Into<SharedString>,
-        keys: &str,
+        cmd: Option<Cmd>,
         on: bool,
         f: impl Fn(&mut Desktop) + 'static,
     ) {
         let p = self.p;
         let line = kit::line(p).icon(tick(on, false, p)).name(name);
-        self.command(self.shortcut(line, keys), Some(on), move |d, _, _| f(d));
+        self.command(self.shortcut(line, cmd), Some(on), move |d, _, _| f(d));
     }
 }
 
@@ -259,7 +264,6 @@ impl Desktop {
                 m.action(
                     Icon::Close,
                     "Stop everything that is crossing",
-                    "",
                     Action::Batch(Batch::Cancel),
                 );
             }
@@ -288,7 +292,6 @@ impl Desktop {
                     m.action(
                         Icon::Clock,
                         words::paths::shorten(&at.label(), &home),
-                        "",
                         Action::Navigate(side, at.clone()),
                     );
                 }
@@ -304,7 +307,7 @@ impl Desktop {
                     (Column::Modified, "Modified"),
                     (Column::Kind, "Kind"),
                 ] {
-                    m.toggle(name, "", pane.column == column, move |d| {
+                    m.toggle(name, None, pane.column == column, move |d| {
                         if d.app.pane(side).column != column {
                             d.apply(Action::Sort(side, column))
                         }
@@ -316,10 +319,10 @@ impl Desktop {
                     Column::Modified => ("Oldest first", "Newest first"),
                     _ => ("A to Z", "Z to A"),
                 };
-                m.toggle(up, "", !pane.descending, move |d| {
+                m.toggle(up, None, !pane.descending, move |d| {
                     d.apply(Action::Descending(side, false))
                 });
-                m.toggle(down, "", pane.descending, move |d| {
+                m.toggle(down, None, pane.descending, move |d| {
                     d.apply(Action::Descending(side, true))
                 });
             }
@@ -329,7 +332,6 @@ impl Desktop {
                     m.action(
                         Icon::Bookmark,
                         "Forget this pair",
-                        "",
                         Action::Forget(pair.clone()),
                     )
                 }

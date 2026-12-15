@@ -26,14 +26,20 @@ def inspect(frame):
                 sample = frame.getpixel((round(x * scale), round(y * scale)))
                 assert sample == (39, 36, 37), (name, x, y, sample)
         return
-    if state in ("columns", "delayed", "canceled"):
-        # Two minimum-width panes on the right, one with an overflow menu.
+    if state in ("columns", "delayed", "canceled", "batch-ready"):
         def ink(offset, x1, y1, x2, y2):
             box = (offset + x1, y1, offset + x2, y2)
             area = frame.crop(tuple(round(v * scale) for v in box))
             return sum(n for n, rgb in area.getcolors(area.width * area.height)
                        if min(rgb) > 102) / scale ** 2
 
+        if state == "batch-ready":
+            # Wait for both filenames in each pane before selecting the batch.
+            for offset in (0, int(width) // 2):
+                for y in (80, 108):
+                    assert ink(offset, 40, y - 8, 100, y + 8) > 40, (name, offset, y)
+            return
+        # Two minimum-width panes on the right, one with an overflow menu.
         for offset, add in ((600, 209), (920, 179)):
             # The entire title fits, even with a background tab. Both
             # rails have an add button and a close button.

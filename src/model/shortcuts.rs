@@ -138,15 +138,6 @@ impl Bindings {
             .map_or(cmd.default_keys(), String::as_str)
     }
 
-    pub fn label<'a>(&'a self, default: &'a str) -> &'a str {
-        if self.0.is_empty() {
-            return default;
-        }
-        commands()
-            .find(|c| c.default_keys() == default)
-            .map_or(default, |c| self.keys(c))
-    }
-
     pub fn resolve(&self, keys: &str, picker: bool) -> Option<Command> {
         // A folder and the connection picker have independent uses for Ctrl I.
         commands().find(|&c| {
@@ -226,7 +217,8 @@ mod tests {
         let mut saved: Bindings = serde_json::from_str(&s).unwrap();
         assert_eq!(saved.resolve("Ctrl I", true), Some(Addresses));
         assert_eq!(saved.resolve("Ctrl I", false), None);
-        assert_eq!(saved.label("Ctrl I"), "Ctrl U");
+        assert_eq!(saved.keys(Info), "Ctrl U");
+        assert_eq!(saved.keys(Addresses), "Ctrl I");
         for bad in ["Ctrl I", "Ctrl U", "Ctrl Q", "Q", "Esc", "Ctrl C", "F5"] {
             assert!(saved.set(Delete, bad).is_err());
         }

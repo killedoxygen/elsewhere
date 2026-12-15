@@ -286,31 +286,19 @@ pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<(
                         "A folder cannot be moved into itself."
                     );
                     let to = free(path(name)).await?;
-                    return match remote.storage() {
-                        Some(provider) => provider.rename(&from, &to).await,
-                        None => Ok(remote.sftp()?.rename(from, to).await?),
-                    };
+                    remote.rename(&from, &to).await?;
                 }
                 Edit::Take(_) => bail!("That is in another place. Copy it instead."),
-                _ => (),
-            }
-            if let Some(provider) = remote.storage() {
-                return match op {
-                    Edit::NewFolder(name) => provider.mkdir(&path(&name)).await,
-                    Edit::Rename(old, new) => provider.rename(&path(&old), &path(&new)).await,
-                    Edit::NewFile(name) => provider.create(&free(path(&name)).await?).await,
-                    _ => unreachable!("handled above"),
-                };
-            }
-            let fs = remote.sftp()?;
-            match op {
-                Edit::NewFolder(name) => fs.create_dir(path(&name)).await?,
+                Edit::NewFolder(name) => remote.mkdir(&path(&name)).await?,
+                Edit::Rename(old, new) => remote.rename(&path(&old), &path(&new)).await?,
                 Edit::NewFile(name) => {
                     let to = free(path(&name)).await?;
-                    fs.create(to).await?;
+                    if let Some(provider) = remote.storage() {
+                        provider.create(&to).await?;
+                    } else {
+                        remote.sftp()?.create(to).await?;
+                    }
                 }
-                Edit::Rename(old, new) => fs.rename(path(&old), path(&new)).await?,
-                _ => unreachable!("handled above"),
             }
         }
     }

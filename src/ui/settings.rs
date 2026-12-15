@@ -81,7 +81,7 @@ impl Page {
         self.focus = Focus::TakeAndSelect;
     }
 
-    pub fn field(&self) -> Option<Field> {
+    fn field(&self) -> Option<Field> {
         if self.shortcuts.is_some() {
             return None;
         }
@@ -92,12 +92,13 @@ impl Page {
         }
     }
 
-    pub fn input(&mut self) -> (&String, &mut Focus, &'static str) {
-        let hint = self.hint();
-        match &self.draft {
-            Some(edit) => (&edit.text, &mut self.focus, edit.value.description().hint),
-            None => (&self.list.query, &mut self.focus, hint),
-        }
+    pub fn input(&mut self) -> Option<state::ActiveInput<'_>> {
+        let field = self.field()?;
+        let (text, hint) = match &self.draft {
+            Some(edit) => (&edit.text, edit.value.description().hint),
+            None => (&self.list.query, self.hint()),
+        };
+        Some((field, text, &mut self.focus, hint))
     }
 
     pub fn change(&mut self, text: String) {

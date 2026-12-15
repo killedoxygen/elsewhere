@@ -26,7 +26,7 @@ impl Desktop {
         let hide = control(Icon::Sidebar, p)
             .mb(px(super::rail::LIFT))
             .tap("hide-shelf", cx, Desktop::toggle_shelf)
-            .hint(self.keys("Put the shelf away", "B"), p);
+            .hint(self.keys("Put the shelf away", Cmd::Shelf), p);
         let mut head = row()
             .h(px(RAIL))
             .flex_none()
@@ -81,86 +81,44 @@ impl Desktop {
         )
     }
 
-    /// Go somewhere on this computer from the shelf: in the tab already showing it, or in
-    /// the folder in front if that one is here, or in a new tab on the side in use.
-    fn go_here(&mut self, to: Location) {
-        let showing = self
-            .app
-            .folders
-            .iter()
-            .find(|tab| tab.is_here() && tab.folder.path == to)
-            .map(|tab| tab.id);
-        if let Some(id) = showing {
-            return self.apply(Action::Bring(id));
-        }
-        let side = self
-            .app
-            .folders
-            .preferred()
-            .find(|&side| self.app.folders.front(side).is_here());
-        match (side, to) {
-            (Some(side), to) => {
-                self.app.folders.focus(side);
-                self.apply(Action::Navigate(side, to))
-            }
-            (None, Location::Local(path)) => {
-                self.apply(Action::OpenHere(self.app.folders.active, path))
-            }
-            _ => (),
-        }
-    }
-
     /// Go to a host from the shelf: to the tab already showing it, or in a new one.
     fn go_there(&mut self, host: String) {
         let showing = self.app.folders.on_host(&host).next().map(|tab| tab.id);
         if let Some(id) = showing {
             return self.apply(Action::Bring(id));
         }
-        let side = self
-            .app
-            .folders
-            .panes()
-            .into_iter()
-            .find(|&side| !self.app.folders.front(side).is_here())
-            .unwrap_or(self.shown());
+        let side = self.app.folders.connection_pane();
         self.apply(Action::OpenIn(side, Request::new(host, None)));
     }
 
     fn places(&self, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.palette;
         let app = &self.app;
-        let fronts = app
-            .folders
-            .panes()
-            .into_iter()
-            .map(|side| app.folders.front(side))
-            .collect::<Vec<_>>();
+        let fronts: Vec<_> = app.folders.fronts().map(|(_, tab)| tab).collect();
         let browsing = self.settings.is_none();
-        let in_front = |at: &Location| {
-            browsing
-                && fronts
-                    .iter()
-                    .any(|tab| tab.is_here() && &tab.folder.path == at)
-        };
         let mut list = col()
             .id("places")
             .overflow_y_scroll()
             .flex_1()
             .child(heading("Here", p));
         for (i, place) in self.view.places.iter().enumerate() {
-            let dest = place.location.clone();
+            let dest = engine::transfer::Node::Local(place.path.clone());
+            let current = browsing && fronts.iter().any(|tab| tab.shows(&dest));
             list = list.child(
-                entry(place.icon, place.name.clone(), in_front(&dest), p)
+                entry(place.icon, place.name.clone(), current, p)
                     .into_row()
                     .tap(("place", i), cx, move |d: &mut Self| {
-                        d.go_here(dest.clone())
+                        d.go_to_folder(dest.clone(), None)
                     }),
             );
         }
         // A folder in front that is none of the usual places is listed as itself.
         for (i, tab) in fronts.iter().enumerate() {
             let at = &tab.folder.path;
-            if tab.is_here() && !self.view.places.iter().any(|place| &place.location == at) {
+            if tab.is_here()
+                && let Location::Local(path) = at
+                && !self.view.places.iter().any(|place| &place.path == path)
+            {
                 list = list.child(
                     entry(Icon::Laptop, at.leaf().to_owned(), browsing, p)
                         .into_row()

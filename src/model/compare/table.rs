@@ -10,7 +10,11 @@ use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Line {
-    Root(usize),
+    /// Unchanged entries and expandable groups index the scan's roots.
+    Same(usize),
+    Group(usize),
+    /// Both kinds of selectable lines index the exact change.
+    Direct(usize),
     Child(usize),
 }
 
@@ -41,7 +45,6 @@ pub struct Table {
     pub cursor: Option<usize>,
     sides: [Totals; 2],
     groups: Vec<[Coverage; 2]>,
-    parent: Vec<usize>,
 }
 
 fn total_after(count: usize, add: bool) -> usize {
@@ -56,13 +59,9 @@ impl Table {
     pub fn load(&mut self, plan: &Plan) {
         *self = Self::default();
         self.layout(plan);
-        self.parent.resize(plan.rows.len(), 0);
         self.groups.resize(plan.roots.len(), Default::default());
-        for (root, group) in plan.roots.iter().enumerate() {
-            for &i in &group.changes {
-                self.parent[i] = root;
-                self.account(plan, i, true);
-            }
+        for i in 0..plan.rows.len() {
+            self.account(plan, i, true);
         }
     }
 
@@ -84,7 +83,7 @@ impl Table {
 
     fn account(&mut self, plan: &Plan, i: usize, add: bool) {
         let row = &plan.rows[i];
-        let group = &mut self.groups[self.parent[i]];
+        let group = &mut self.groups[row.root];
         for side in [Side::Left, Side::Right] {
             let total = &mut self.sides[side as usize];
             let coverage = &mut group[side as usize];
@@ -115,13 +114,11 @@ impl Table {
     /// Reading the state of a closed folder takes constant time, even while
     /// a transfer animates above a folder with thousands of children.
     pub fn coverage(&self, plan: &Plan, line: Line, side: Side) -> Coverage {
-        if let Some(root) = line.group(plan) {
-            return self.groups[root][side as usize];
-        }
-        let Some(index) = line.direct(plan) else {
-            return Coverage::default();
+        let row = match line {
+            Line::Same(_) => return Coverage::default(),
+            Line::Group(root) => return self.groups[root][side as usize],
+            Line::Child(i) | Line::Direct(i) => &plan.rows[i],
         };
-        let row = &plan.rows[index];
         Coverage {
             selected: usize::from(row.source == Some(side)),
             total: usize::from(row.can_send(side)),
@@ -133,13 +130,21 @@ impl Table {
             self.expanded.insert(root);
         }
         self.layout(plan);
-        self.cursor = self.lines.iter().position(|&line| line == Line::Root(root));
+        self.cursor = self
+            .lines
+            .iter()
+            .position(|&line| line == Line::Group(root));
     }
 
     fn layout(&mut self, plan: &Plan) {
         self.lines.clear();
         for (i, root) in plan.roots.iter().enumerate() {
-            self.lines.push(Line::Root(i));
+            let line = match root.changes.first() {
+                None => Line::Same(i),
+                Some(&row) if !plan.rows[row].relative.contains('/') => Line::Direct(row),
+                Some(_) => Line::Group(i),
+            };
+            self.lines.push(line);
             if self.expanded.contains(&i) {
                 self.lines
                     .extend(root.changes.iter().copied().map(Line::Child));
@@ -149,37 +154,17 @@ impl Table {
 }
 
 impl Line {
-    pub fn group(self, plan: &Plan) -> Option<usize> {
-        match self {
-            Self::Root(i) if plan.roots[i].nested(plan) => Some(i),
-            _ => None,
-        }
-    }
-
-    pub fn direct(self, plan: &Plan) -> Option<usize> {
-        match self {
-            Self::Child(i) => Some(i),
-            Self::Root(i) if !plan.roots[i].nested(plan) => plan.roots[i].changes.first().copied(),
-            _ => None,
-        }
-    }
-
     pub fn choices(self, plan: &Plan, side: Side) -> Vec<usize> {
-        if let Some(group) = self.group(plan) {
-            return plan.roots[group]
+        match self {
+            Self::Group(group) => plan.roots[group]
                 .changes
                 .iter()
                 .copied()
-                .filter(|&i| {
-                    let row = &plan.rows[i];
-                    row.offered(side)
-                })
-                .collect();
+                .filter(|&i| plan.rows[i].offered(side))
+                .collect(),
+            Self::Direct(i) | Self::Child(i) if plan.rows[i].can_send(side) => vec![i],
+            _ => Vec::new(),
         }
-        self.direct(plan)
-            .filter(|&i| plan.rows[i].can_send(side))
-            .into_iter()
-            .collect()
     }
 }
 

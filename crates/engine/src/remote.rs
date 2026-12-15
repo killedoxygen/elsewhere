@@ -5,15 +5,19 @@ mod openssh;
 pub mod storage;
 pub mod vault;
 use crate::address::service::{Address, Protocol};
+use crate::{hosts::Destination, transfer::Stamp};
+use anyhow::Result;
+use russh_sftp::{
+    client::{Config, SftpSession, error::Error},
+    protocol::StatusCode,
+};
+use std::time::Duration;
+use tokio::sync::{oneshot, watch};
+
 enum Backend {
     Sftp(SftpSession),
     Storage(Box<storage::Storage>),
 }
-use crate::hosts::Destination;
-use anyhow::Result;
-use russh_sftp::client::{Config, SftpSession};
-use std::time::Duration;
-use tokio::sync::{oneshot, watch};
 
 pub struct Remote {
     pub channels: Option<channels::Channels>,
@@ -29,6 +33,42 @@ pub struct Remote {
     pub folder_files: tokio::sync::Semaphore,
     // Dropping the last reference wakes the transport owner.
     shutdown: watch::Sender<bool>,
+}
+
+/// Filesystem operations shared by browsing, editing and transfers.
+impl Remote {
+    pub(crate) async fn stat(&self, path: &str) -> Result<Option<Stamp>> {
+        match &self.backend {
+            Backend::Storage(s) => s.stat(path).await,
+            Backend::Sftp(s) => match s.symlink_metadata(path).await {
+                Ok(meta) => Ok(Some(Stamp::from_sftp(&meta))),
+                Err(Error::Status(s)) if s.status_code == StatusCode::NoSuchFile => Ok(None),
+                Err(e) => Err(e.into()),
+            },
+        }
+    }
+
+    pub(crate) async fn mkdir(&self, path: &str) -> Result<()> {
+        match &self.backend {
+            Backend::Storage(s) => s.mkdir(path).await,
+            Backend::Sftp(s) => Ok(s.create_dir(path).await?),
+        }
+    }
+
+    pub(crate) async fn rename(&self, from: &str, to: &str) -> Result<()> {
+        match &self.backend {
+            Backend::Storage(s) => s.rename(from, to).await,
+            Backend::Sftp(s) => Ok(s.rename(from, to).await?),
+        }
+    }
+
+    pub(crate) async fn remove(&self, path: &str, folder: bool) -> Result<()> {
+        match &self.backend {
+            Backend::Storage(s) => s.remove(path, folder).await,
+            Backend::Sftp(s) if folder => Ok(s.remove_dir(path).await?),
+            Backend::Sftp(s) => Ok(s.remove_file(path).await?),
+        }
+    }
 }
 
 impl Remote {

@@ -2,12 +2,50 @@
 //! in flight shows on its own row in the folder it is headed for. This list is one key
 //! away for the rest.
 use super::*;
-use crate::model::Group;
-use crate::model::{Batch, Job};
+use crate::model::{Answer, Batch, Group, Job};
 use engine::transfer::Node;
 use kit::{answer, caps, format, heading};
 use std::{ops::Range, sync::atomic::Ordering::Relaxed};
 use words::jobs;
+
+/// Controls keep the job ID because clearing history can change every row number.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum JobAction {
+    Pause,
+    Retry,
+    Restart,
+    Visit,
+    Cancel,
+    Merge,
+    Replace,
+    KeepBoth(String),
+}
+
+impl JobAction {
+    pub fn primary(job: &Job) -> Option<Self> {
+        match job.status {
+            Status::Running | Status::Waiting => Some(Self::Pause),
+            Status::Failed(_) if job.restart_required => Some(Self::Restart),
+            Status::Failed(_) | Status::Paused => Some(Self::Retry),
+            Status::Done => Some(Self::Visit),
+            _ => None,
+        }
+    }
+
+    pub fn available(&self, job: &Job) -> bool {
+        match self {
+            Self::Cancel => job.retained() || matches!(job.status, Status::Failed(_)),
+            Self::KeepBoth(name) => job.can_keep_both(name),
+            Self::Merge => Answer::Merge.applies(job, false),
+            // Only the full dialog explains and offers folder replacement.
+            Self::Replace => Answer::Replace.applies(job, false) || Self::Merge.available(job),
+            Self::Restart if job.task.resume => {
+                matches!(job.status, Status::Paused | Status::Failed(_))
+            }
+            _ => Self::primary(job).as_ref() == Some(self),
+        }
+    }
+}
 
 /// One line of the list. Every line is one row high, so a long queue scrolls for free.
 #[derive(Clone)]
@@ -65,48 +103,37 @@ impl Desktop {
             lines.push(Line::Edits);
         }
         for (to, indices) in groups {
-            let running: Vec<&Job> = indices
-                .iter()
-                .map(|&i| &list[i])
-                .filter(|job| matches!(job.status, Status::Running))
-                .collect();
-            let note = if running.is_empty() {
-                if indices
-                    .iter()
-                    .all(|&i| matches!(list[i].status, Status::Paused))
-                {
-                    "Paused".to_owned()
-                } else {
-                    String::new()
-                }
-            } else {
-                let rate: u64 = running.iter().map(|job| jobs::rate(job)).sum();
-                let left: u64 = running
-                    .iter()
-                    .map(|job| {
+            let mut asking = Vec::new();
+            let (mut rate, mut left, mut paused, mut running) = (0, 0, 0, 0);
+            for &i in &indices {
+                let job = &list[i];
+                match job.status {
+                    Status::Running => {
+                        running += 1;
+                        rate += jobs::rate(job);
                         let size = job.progress.source.get().map_or(0, |meta| meta.size);
-                        size.saturating_sub(job.progress.bytes.load(Relaxed))
-                    })
-                    .sum();
-                // Only what is moving has a known size: say how long when nothing waits.
-                let all_moving = indices.len() == running.len();
-                match (rate, all_moving && left > 0) {
-                    (0, _) => String::new(),
-                    (rate, true) => format!(
-                        "{}/s, {}",
-                        format::bytes(rate),
-                        about(left as f64 / rate as f64)
-                    ),
-                    (rate, false) => format!("{}/s", format::bytes(rate)),
+                        left += size.saturating_sub(job.progress.bytes.load(Relaxed));
+                    }
+                    Status::Paused => paused += 1,
+                    Status::Conflict(_) => asking.push(job.task.id),
+                    _ => (),
                 }
+            }
+            // Only quote a time when every transfer has started.
+            let note = if paused == indices.len() {
+                "Paused".into()
+            } else if rate == 0 {
+                String::new()
+            } else if running == indices.len() && left > 0 {
+                format!(
+                    "{}/s, {}",
+                    format::bytes(rate),
+                    about(left as f64 / rate as f64)
+                )
+            } else {
+                format!("{}/s", format::bytes(rate))
             };
             lines.push(Line::Going(to, note));
-            let asking: Vec<u64> = indices
-                .iter()
-                .map(|&i| &list[i])
-                .filter(|job| matches!(job.status, Status::Conflict(_)))
-                .map(|job| job.task.id)
-                .collect();
             // The shelf is too narrow for three answers on one line: there each is
             // answered where it is asked.
             if asking.len() > 1 && !self.view.shelf {
@@ -199,13 +226,13 @@ impl Desktop {
             let line = if self.view.shelf {
                 line
             } else {
-                line.trail(caps(self.app.preferences.shortcuts.label("Ctrl ."), p))
+                line.trail(caps(self.app.preferences.shortcuts.keys(Cmd::Pause), p))
             };
             body = body.child(
                 line.into_row()
                     .mt(px(4.))
                     .action("pause-or-carry-on", cx, Action::Batch(batch))
-                    .hint(self.keys(words, "."), p)
+                    .hint(self.keys(words, Cmd::Pause), p)
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(|d, e: &MouseDownEvent, _, cx| {
@@ -250,16 +277,8 @@ impl Desktop {
                 ))
                 .into_any_element(),
             Line::Asking(ids) => {
-                use crate::model::Answer;
-                let jobs: Vec<&Job> = ids
-                    .iter()
-                    .filter_map(|&id| self.app.jobs.find(id).map(|(_, job)| job))
-                    .collect();
-                // One answer for all of them has to land them in one folder.
-                let together = jobs.first().is_some_and(|first| {
-                    let folder = first.task.to.parent();
-                    jobs.iter().all(|job| job.task.to.parent() == folder)
-                });
+                let list = &self.app.jobs;
+                let group = list.conflicts(&ids);
                 let mut line = self
                     .transfer_face()
                     .still()
@@ -270,7 +289,10 @@ impl Desktop {
                     (Answer::Replace, "Replace"),
                     (Answer::KeepBoth, "Keep both"),
                 ] {
-                    if together && jobs.iter().all(|job| reply.applies(job, true)) {
+                    if group
+                        .as_ref()
+                        .is_some_and(|rows| rows.iter().all(|&i| reply.applies(&list[i], true)))
+                    {
                         line = line.trail(
                             answer(title, reply == Answer::KeepBoth, reply == Answer::Skip, p)
                                 .action(title, cx, Action::Answer(ids.clone(), reply)),
@@ -334,24 +356,16 @@ impl Desktop {
                         detail(pace.phase.map_or(pace.amount, String::from), p.accent).flex_none(),
                     )
             }
-            Status::Conflict(_) => {
-                line.trail(
-                    press("Review").tap(("answer", id), cx, move |d: &mut Self| d.details(id)),
-                )
-            }
-            Status::Failed(_) => {
-                let start_over = job.restart_required;
-                line.trail(press(if start_over { "Look" } else { "Try again" }).tap(
-                    ("again", id),
-                    cx,
-                    move |d: &mut Self| {
-                        if start_over {
-                            d.details(id)
-                        } else if let Some((index, _)) = d.app.jobs.find(id) {
-                            d.apply(Action::Retry(index, false))
-                        }
-                    },
-                ))
+            Status::Failed(_) if JobAction::primary(job) == Some(JobAction::Retry) => line.trail(
+                press("Try again").action(("again", id), cx, Action::Job(id, JobAction::Retry)),
+            ),
+            Status::Conflict(_) | Status::Failed(_) => {
+                let (key, title) = if matches!(job.status, Status::Conflict(_)) {
+                    ("answer", "Review")
+                } else {
+                    ("again", "Look")
+                };
+                line.trail(press(title).tap((key, id), cx, move |d: &mut Self| d.details(id)))
             }
             status => {
                 let done = matches!(status, Status::Done);
@@ -375,14 +389,15 @@ impl Desktop {
             }
         };
         line.into_row().tap(("job", id), cx, move |d: &mut Self| {
-            // Resolve the stable ID again because clearing history can move rows.
-            if let Some((index, job)) = d.app.jobs.find(id)
-                && matches!(job.status, Status::Done)
+            if d.app
+                .jobs
+                .find(id)
+                .is_some_and(|(_, job)| JobAction::Visit.available(job))
             {
                 if !d.view.shelf {
                     d.view.transfers = false;
                 }
-                d.apply(Action::Visit(index))
+                d.apply(Action::Job(id, JobAction::Visit))
             } else {
                 d.details(id)
             }

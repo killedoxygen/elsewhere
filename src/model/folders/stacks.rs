@@ -72,6 +72,23 @@ impl Folders {
         std::iter::once(active).chain(self.panes().into_iter().filter(move |p| *p != active))
     }
 
+    pub fn fronts(&self) -> impl Iterator<Item = (PaneId, &Tab)> {
+        self.panes()
+            .into_iter()
+            .map(|side| (side, self.front(side)))
+    }
+
+    /// Prefer a connection or an empty picker over replacing a local listing.
+    pub fn connection_pane(&self) -> PaneId {
+        self.fronts()
+            .find_map(|(side, tab)| (!tab.is_here()).then_some(side))
+            .unwrap_or(self.active)
+    }
+
+    pub fn showing(&self, at: &super::Node) -> Option<&Tab> {
+        self.iter().find(|tab| tab.shows(at))
+    }
+
     pub fn pane_count(&self) -> usize {
         self.stacks.len()
     }

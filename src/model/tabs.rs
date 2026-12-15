@@ -73,12 +73,11 @@ impl Tabs {
 
     fn capture(folders: &Folders) -> Self {
         let stacks = folders
-            .panes()
-            .into_iter()
-            .map(|pane| {
+            .fronts()
+            .map(|(pane, tab)| {
                 let front = folders
                     .stack(pane)
-                    .position(|t| folders.is_front(t.id))
+                    .position(|t| t.id == tab.id)
                     .unwrap_or_default();
                 let locations = folders.stack(pane).map(|t| t.node()).collect();
                 (pane.0, SavedStack { locations, front })

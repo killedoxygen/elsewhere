@@ -56,7 +56,7 @@ impl Desktop {
         let from = self.app.folders.active;
         if side == from
             || !self.app.pane(side).selected.is_empty()
-            || self.view.path.is_some()
+            || matches!(self.view.rail, Some((_, RailField::Path)))
             || self.view.naming.is_some()
         {
             return None;
@@ -70,8 +70,8 @@ impl Desktop {
     }
 
     pub(in crate::ui) fn clear_filter(&mut self, side: PaneId) {
-        self.view.filter = None;
-        self.view.filter_text.clear();
+        self.view.rail = None;
+        self.view.rail_input.text.clear();
         self.apply(Action::Filter(side, String::new()));
     }
 
@@ -116,7 +116,7 @@ impl Desktop {
         let Some(naming) = self.view.naming.take() else {
             return;
         };
-        let name = self.view.name_text.trim().to_owned();
+        let name = self.view.name_input.text.trim().to_owned();
         if !keep || name.is_empty() {
             return;
         }
@@ -327,7 +327,7 @@ impl Host for Desktop {
                 entry: Entry {
                     // Keep the editor visible even while typing a dotfile name.
                     hidden: false,
-                    ..Entry::new(&self.view.name_text, kind)
+                    ..Entry::new(&self.view.name_input.text, kind)
                 },
                 mark: Mark {
                     field: Some(self.input.clone().into()),

@@ -1,5 +1,5 @@
 //! Sort indices instead of moving file records. Fold each filename once per listing.
-use super::{Column, Entry, Kind};
+use super::{Column, Entry};
 
 const CACHE_BYTES: usize = 4 * 1024 * 1024;
 
@@ -41,14 +41,12 @@ impl Index {
             Vec::new()
         };
         self.order.sort_unstable_by_key(|&i| {
-            let e = &entries[i];
-            (
-                folders_first && e.kind != Kind::Folder,
-                (column == Column::Size).then_some(e.size),
-                (column == Column::Modified).then_some(e.modified),
-                extensions.get(i),
+            super::order::key(
+                &entries[i],
+                column,
+                folders_first,
                 &self.folded[i],
-                &e.name,
+                extensions.get(i),
             )
         });
         self.sorted = Some((column, folders_first));
@@ -101,30 +99,24 @@ impl Index {
                 && (query.is_empty() || self.folded[i].contains(query))
         };
         let narrower = previous.as_deref().is_some_and(|p| query.starts_with(p));
-        if previous.is_none() || visible.storage() > CACHE_BYTES {
-            // Reuse both allocations when this result is too large to keep.
-            if narrower {
-                visible.positions.retain(|&p| matches(p));
-            } else {
+        // Keep small results for backspacing. Reuse larger allocations in place.
+        let cache = previous.is_some() && visible.storage() <= CACHE_BYTES;
+        let old = cache.then(|| std::mem::take(visible));
+        match &old {
+            Some(rows) if narrower => visible
+                .positions
+                .extend(rows.iter().copied().filter(|&p| matches(p))),
+            None if narrower => visible.positions.retain(|&p| matches(p)),
+            _ => {
                 visible.positions.clear();
                 visible
                     .positions
                     .extend((0..entries.len()).filter(|&p| matches(p)));
             }
-            visible.measure(self, entries);
-            return;
         }
-        let old = std::mem::take(visible);
-        if narrower {
-            visible
-                .positions
-                .extend(old.iter().copied().filter(|&p| matches(p)));
-        } else {
-            visible
-                .positions
-                .extend((0..entries.len()).filter(|&p| matches(p)));
+        if let Some(rows) = old {
+            self.remember(previous, rows);
         }
-        self.remember(previous, old);
         visible.measure(self, entries);
     }
 
@@ -162,23 +154,8 @@ impl Matches {
     }
 
     fn measure(&mut self, index: &Index, entries: &[Entry]) {
-        // Without folders first there is one partition, and it holds everything.
-        self.folders = if index.folders_first() {
-            self.positions
-                .partition_point(|&pos| index.entry(entries, pos).kind == Kind::Folder)
-        } else {
-            0
-        };
-        self.bytes.clear();
-        self.bytes.reserve(self.positions.len() + 1);
-        self.bytes.push(0);
-        let mut size = 0;
-        for &pos in &self.positions {
-            let entry = index.entry(entries, pos);
-            if entry.kind == Kind::File {
-                size += u128::from(entry.size);
-            }
-            self.bytes.push(size);
-        }
+        let entry = |pos| index.entry(entries, pos);
+        self.folders = super::partition(&self.positions, index.folders_first(), entry);
+        super::measure(&mut self.bytes, self.positions.iter().copied().map(entry));
     }
 }

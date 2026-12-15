@@ -81,10 +81,30 @@ pub struct Folder {
     branches: HashMap<Location, Branch>,
     /// Built only while transfers need to locate names in the displayed order.
     paths: std::sync::OnceLock<HashMap<String, usize>>,
-    /// Each read branch in this folder's order, worked out when either changes.
-    orders: order::Branches,
     /// The branches on show were read before the folder was last read.
     stale: bool,
+}
+
+/// Without folders first, the entire listing is a single partition.
+fn partition<'a>(rows: &[usize], first: bool, entry: impl Fn(usize) -> &'a Entry) -> usize {
+    if first {
+        rows.partition_point(|&i| entry(i).kind == Kind::Folder)
+    } else {
+        0
+    }
+}
+
+fn measure<'a>(bytes: &mut Vec<u128>, entries: impl ExactSizeIterator<Item = &'a Entry>) {
+    bytes.clear();
+    bytes.reserve(entries.len() + 1);
+    let mut total = 0;
+    bytes.push(total);
+    for entry in entries {
+        if entry.kind == Kind::File {
+            total += u128::from(entry.size);
+        }
+        bytes.push(total);
+    }
 }
 
 /// Map between the displayed and ascending orders. Reversing the folder
@@ -125,7 +145,6 @@ impl Folder {
             scroll_to: None,
             tree: Tree::default(),
             branches: HashMap::new(),
-            orders: Default::default(),
             paths: Default::default(),
             stale: false,
         }
@@ -177,7 +196,6 @@ impl Folder {
             // A parent read for one folder is still the parent of its neighbour.
             let near = self.ancestors(ANCESTORS);
             self.branches.retain(|at, _| near.contains(at));
-            self.orders.keep(&near);
         }
         self.index = listing.index;
         self.entries = listing.entries;
@@ -607,7 +625,10 @@ impl Folder {
     /// A read branch's entries as positions in this folder's order. Kept between frames:
     /// a parent listing can be long, and a column scrolls through it.
     pub fn branch_order(&self, at: &Location) -> Option<Arc<Vec<usize>>> {
-        self.orders.get(at)
+        match self.branch(at)? {
+            Branch::Ready(list) => Some(list.order.clone()),
+            _ => None,
+        }
     }
 
     /// Whether one entry is shown before another among the entries of one folder.
@@ -652,13 +673,14 @@ impl Folder {
     /// Lay the tree's rows out again after anything that changes them.
     fn reflow(&mut self) {
         self.paths.take();
-        self.orders.sync(
-            &self.branches,
-            self.column,
-            self.folders_first,
-            self.show_hidden,
-            self.descending,
-        );
+        for branch in self.branches.values_mut() {
+            branch.sort(
+                self.column,
+                self.folders_first,
+                self.show_hidden,
+                self.descending,
+            );
+        }
         self.tree.rows.clear();
         self.tree.bytes.clear();
         self.tree.lists.clear();
@@ -682,26 +704,12 @@ impl Folder {
                 self.hang(self.path.child(&entry.name), row, 1, &mut rows, &mut lists);
             }
         }
-        let mut bytes = Vec::with_capacity(rows.len() + 1);
-        let mut total = 0u128;
-        bytes.push(total);
-        for twig in &rows {
-            let entry = match twig.spot {
-                Spot::Root(r) => self.listed(r as usize),
-                Spot::Branch { list, index } => {
-                    let (_, entries): &(Location, Arc<Vec<Entry>>) = &lists[list as usize];
-                    &entries[index as usize]
-                }
-            };
-            if entry.kind == Kind::File {
-                total += u128::from(entry.size);
-            }
-            bytes.push(total);
-        }
         self.tree.rows = rows;
-        self.tree.bytes = bytes;
         self.tree.lists = lists;
         self.tree.roots = roots;
+        let mut bytes = std::mem::take(&mut self.tree.bytes);
+        measure(&mut bytes, (0..self.rows()).map(|row| self.at(row)));
+        self.tree.bytes = bytes;
     }
 
     /// Add an open folder's entries under its row, and under them whatever is open inside.
@@ -716,13 +724,13 @@ impl Folder {
         if !self.tree.open.contains(&at) {
             return;
         }
-        let Some(Branch::Ready(entries)) = self.branches.get(&at) else {
+        let Some(Branch::Ready(branch)) = self.branches.get(&at) else {
             return;
         };
         let list = lists.len() as u32;
+        let entries = &branch.entries;
         lists.push((at.clone(), entries.clone()));
-        let order = self.orders.get(&at).unwrap_or_default();
-        for &index in order.iter() {
+        for &index in branch.order.iter() {
             let row = rows.len() as u32;
             rows.push(Twig {
                 depth,
@@ -799,10 +807,9 @@ impl Folder {
 
     pub fn supply(&mut self, at: Location, listing: Result<Vec<Entry>, String>) {
         let branch = match listing {
-            Ok(entries) => Branch::Ready(Arc::new(entries)),
+            Ok(entries) => Branch::Ready(order::BranchListing::new(entries)),
             Err(why) => Branch::Failed(why),
         };
-        self.orders.forget(&at);
         self.branches.insert(at, branch);
         if !self.nested() {
             // Only the order of the new branch is needed: no rows move.

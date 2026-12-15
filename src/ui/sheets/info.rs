@@ -35,11 +35,7 @@ impl Desktop {
     /// Open the sheet about a selection, reading what the folder already lists of it.
     pub(in crate::ui) fn open_info(&mut self, items: Arc<Selection>) {
         let app = &self.app;
-        let Some(tab) = app
-            .folders
-            .iter()
-            .find(|tab| tab.node().as_ref() == Some(&items.root))
-        else {
+        let Some(tab) = app.folders.showing(&items.root) else {
             return;
         };
         // The names are paths under the folder: in a tree an item can be rows deep.

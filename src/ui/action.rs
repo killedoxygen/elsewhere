@@ -1,8 +1,8 @@
 //! Everything a view can ask for. Views read the model and emit actions; nothing but
 //! [`Desktop::apply`] changes the model on their behalf.
 use super::{
-    Desktop,
-    state::{Dialog, Focus, Menu},
+    Desktop, JobAction,
+    state::{Dialog, Focus, Menu, RailField},
 };
 use crate::model::PaneId;
 use crate::model::{Answer, Batch, Place, Stage, Status, TabId};
@@ -22,7 +22,7 @@ use kit::Tap;
 use std::path::PathBuf;
 
 #[derive(Clone)]
-pub enum Action {
+pub(super) enum Action {
     /// Give this pane keyboard focus.
     Focus(PaneId),
     Navigate(PaneId, Location),
@@ -50,14 +50,9 @@ pub enum Action {
     Copy(PaneId, bool),
     Cut(PaneId),
     Paste(PaneId),
-    Cancel(usize),
-    Pause(usize),
-    Retry(usize, bool),
+    Job(u64, JobAction),
     Answer(Vec<u64>, Answer),
-    Resolve(usize, Policy, Option<String>),
     Batch(Batch),
-    /// Open the folder a finished transfer landed in.
-    Visit(usize),
     ClearFinished,
     /// A new tab on this side, asking where to.
     NewTab(PaneId),
@@ -114,8 +109,17 @@ pub enum Action {
     },
 }
 
+impl Action {
+    pub(super) fn open_folder(side: PaneId, folder: Node) -> Self {
+        match folder {
+            Node::Local(path) => Self::OpenHere(side, path),
+            Node::Remote(host, path) => Self::OpenIn(side, Request::new(host, Some(path))),
+        }
+    }
+}
+
 /// Make an element answer a click with an action.
-pub trait Act {
+pub(super) trait Act {
     fn action(
         self,
         id: impl Into<ElementId>,
@@ -147,7 +151,7 @@ impl Desktop {
                     | Action::OpenHere(..)
                     | Action::OpenIn(..)
                     | Action::OpenPair(..)
-                    | Action::Visit(_)
+                    | Action::Job(_, JobAction::Visit)
                     | Action::NewTab(_)
                     | Action::Cross(_)
                     | Action::SwapSides
@@ -230,17 +234,30 @@ impl Desktop {
             Action::Copy(side, desktop) => app.copy(side, desktop),
             Action::Cut(side) => app.cut(side),
             Action::Paste(side) => app.paste(side),
-            Action::Pause(i) => app.pause(i),
-            Action::Retry(i, restart) => app.retry(i, restart),
-            Action::Answer(ids, choice) => app.answer_conflicts(ids, choice),
-            Action::Resolve(i, policy, name) => app.resolve(i, policy, name),
-            Action::Cancel(index) => {
-                if index < app.jobs.len() {
-                    app.cancel(index);
+            Action::Job(id, action) => {
+                let Some((i, job)) = app.jobs.find(id) else {
+                    return;
+                };
+                if !action.available(job) {
+                    return;
+                }
+                match action {
+                    JobAction::Pause => app.pause(i),
+                    JobAction::Retry => app.retry(i, false),
+                    JobAction::Restart => app.retry(i, true),
+                    JobAction::Cancel => app.cancel(i),
+                    JobAction::Merge => app.resolve(i, Policy::SkipExisting, None),
+                    JobAction::Replace => app.resolve(i, Policy::Replace, None),
+                    JobAction::KeepBoth(name) => app.resolve(i, Policy::Ask, Some(name)),
+                    JobAction::Visit => {
+                        let folder = job.task.to.parent();
+                        let name = job.task.to.name().to_owned();
+                        self.go_to_folder(folder, Some(name));
+                    }
                 }
             }
+            Action::Answer(ids, choice) => app.answer_conflicts(ids, choice),
             Action::Batch(action) => app.batch(action),
-            Action::Visit(index) => self.visit(index),
             Action::ClearFinished => {
                 app.jobs
                     .retain(|j| !matches!(j.status, Status::Done | Status::Canceled));
@@ -450,59 +467,50 @@ impl Desktop {
     /// A tab's filter, path field or row being named belongs to the folder it was opened
     /// on. When another folder comes forward they close.
     pub(super) fn close_fields(&mut self) {
-        for side in self.app.folders.panes() {
-            if self.view.filter == Some(side) {
-                self.clear_filter(side);
-            }
+        if let Some((side, RailField::Filter)) = self.view.rail.take()
+            && self.app.folders.panes().contains(&side)
+        {
+            self.clear_filter(side);
         }
-        self.view.path = None;
         self.view.naming = None;
     }
 
-    /// Open the folder a transfer landed in, in a tab that shows it or a new one.
-    fn visit(&mut self, index: usize) {
-        let Some(job) = self.app.jobs.get(index) else {
-            return;
-        };
-        let folder = job.task.to.parent();
-        let name = job.task.to.name().to_owned();
-        let showing = self
-            .app
-            .folders
-            .iter()
-            .find(|tab| tab.node().as_ref() == Some(&folder))
-            .map(|tab| tab.id);
-        if let Some(id) = showing {
+    /// The shelf prefers the active local pane. A transfer uses the first
+    /// compatible pane in layout order and reveals its file when possible.
+    pub(super) fn go_to_folder(&mut self, folder: Node, reveal: Option<String>) {
+        let folders = &self.app.folders;
+        if let Some(id) = folders.showing(&folder).map(|tab| tab.id) {
             self.apply(Action::Bring(id));
-            if let Some(side) = self.app.folders.side_of(id) {
-                self.apply(Action::Reveal(side, folder.location(), name));
+            if let Some(name) = reveal {
+                self.apply(Action::Reveal(
+                    self.app.folders.active,
+                    folder.location(),
+                    name,
+                ));
             }
             return;
         }
-        match folder {
-            Node::Local(path) => {
-                let side = self
-                    .app
-                    .folders
-                    .panes()
-                    .into_iter()
-                    .find(|&side| self.app.folders.front(side).is_here());
-                let Some(side) = side else {
-                    return self.apply(Action::OpenHere(self.shown(), path));
-                };
+        let side = if reveal.is_none() {
+            folders
+                .preferred()
+                .find(|&side| folders.front(side).is_here())
+        } else {
+            folders.fronts().find_map(|(side, tab)| match folder {
+                Node::Local(_) if tab.is_here() => Some(side),
+                Node::Remote(..) if tab.host().is_some() => Some(side),
+                _ => None,
+            })
+        };
+        match (side, folder) {
+            (Some(side), Node::Local(path)) => {
+                let at = Location::Local(path);
                 self.app.folders.focus(side);
-                self.apply(Action::Reveal(side, Location::Local(path), name));
+                self.apply(match reveal {
+                    Some(name) => Action::Reveal(side, at, name),
+                    None => Action::Navigate(side, at),
+                });
             }
-            Node::Remote(host, path) => {
-                let side = self
-                    .app
-                    .folders
-                    .panes()
-                    .into_iter()
-                    .find(|&side| self.app.folders.front(side).host().is_some())
-                    .unwrap_or(self.shown());
-                self.apply(Action::OpenIn(side, Request::new(host, Some(path))));
-            }
+            (_, folder) => self.apply(Action::open_folder(side.unwrap_or(folders.active), folder)),
         }
     }
 }

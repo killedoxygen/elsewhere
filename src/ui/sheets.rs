@@ -11,7 +11,7 @@ pub(super) use info::Info;
 
 use super::*;
 use crate::model::{BatchEdit, Selection};
-use engine::{compare::Scope, transfer::Policy};
+use engine::compare::Scope;
 use explorer::Kind;
 use kit::field;
 use std::sync::Arc;
@@ -121,7 +121,7 @@ impl Desktop {
                     .child(self.editor(which, value, if second { "" } else { "launch-" }))
                     .tap(title, cx, move |d: &mut Self| {
                         d.view.on_second = second;
-                        d.view.focus_prompt = Focus::Take;
+                        d.view.prompt.focus = Focus::Take;
                     }),
             )
     }
@@ -151,9 +151,9 @@ impl Desktop {
                     .child(
                         self.sentence(format!("Rename {count} items"), "Change part of each name."),
                     )
-                    .child(self.labelled("Find", Field::Prompt, &self.view.prompt, cx))
+                    .child(self.labelled("Find", Field::Prompt, &self.view.prompt.text, cx))
                     .child(self.labelled("Replace", Field::Second, &self.view.second, cx));
-                let renamed = items.renamed(&self.view.prompt, &self.view.second);
+                let renamed = items.renamed(&self.view.prompt.text, &self.view.second);
                 if !renamed.is_empty() {
                     let mut names = col().gap(px(1.));
                     for (old, new) in renamed.iter().take(6) {
@@ -309,7 +309,7 @@ impl Desktop {
         let Some(dialog) = self.view.dialog.clone() else {
             return;
         };
-        let value = self.view.prompt.clone();
+        let value = self.view.prompt.text.clone();
         let action = match dialog {
             Dialog::Install => return self.submit_install(),
             Dialog::Find(side) => {
@@ -361,18 +361,15 @@ impl Desktop {
                 Scope::From(source)
             }),
             Dialog::Transfer(id) => {
-                let Some((index, job)) = self
+                if !self
                     .app
                     .jobs
                     .find(id)
-                    .filter(|(_, j)| matches!(j.status, Status::Conflict(_)))
-                else {
-                    return;
-                };
-                if value == job.task.to.name() || job.task.to.parent().child(&value).is_err() {
+                    .is_some_and(|(_, job)| job.can_keep_both(&value))
+                {
                     return;
                 }
-                Action::Resolve(index, Policy::Ask, Some(value))
+                Action::Job(id, JobAction::KeepBoth(value))
             }
             _ => return,
         };
@@ -401,7 +398,7 @@ impl Desktop {
             ) => self.permission_key(&items, key, m.shift, held),
             ("tab", Dialog::Rename(_)) if !held => {
                 self.view.on_second = !self.view.on_second;
-                self.view.focus_prompt = Focus::TakeAndSelect;
+                self.view.prompt.focus = Focus::TakeAndSelect;
             }
             ("tab" | "left" | "right", Dialog::Versions(files, side)) => {
                 let next = match key {

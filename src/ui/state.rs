@@ -80,15 +80,51 @@ impl Naming {
     }
 }
 
+/// A tab has room for either a path or a filter. Naming a row can
+/// temporarily take the keyboard without losing the tab's draft.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RailField {
+    Filter,
+    Path,
+}
+
+impl RailField {
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::Filter => "Filter this folder",
+            Self::Path => "Path or ~/folder",
+        }
+    }
+}
+
+pub type ActiveInput<'a> = (Field, &'a str, &'a mut Focus, &'static str);
+
+#[derive(Default)]
+pub struct Draft {
+    pub text: String,
+    pub focus: Focus,
+}
+
+impl Draft {
+    fn selected(text: String) -> Self {
+        Self {
+            text,
+            focus: Focus::TakeAndSelect,
+        }
+    }
+
+    pub fn input(&mut self, field: Field, hint: &'static str) -> ActiveInput<'_> {
+        (field, &self.text, &mut self.focus, hint)
+    }
+}
+
 /// The one text field that has the keyboard.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Placement,
     /// The "Where to?" field of a tab that is asking.
     Address(TabId),
-    Filter(PaneId),
-    /// The tab of one side turned into a path to type.
-    Path(PaneId),
+    Rail(PaneId, RailField),
     /// A name being typed in a row.
     Name(TabId),
     /// Search and inline edits belong to the Settings page.
@@ -142,22 +178,13 @@ pub struct View {
     pub transfers: bool,
     pub dialog: Option<Dialog>,
     /// Text in the open sheet's field, and in its second field.
-    pub prompt: String,
+    pub prompt: Draft,
     pub second: String,
-    /// Which of a sheet's two fields is being typed into.
     pub on_second: bool,
-    pub focus_prompt: Focus,
-    /// The side whose tab has turned into a filter field.
-    pub filter: Option<PaneId>,
-    pub filter_text: String,
-    /// The side whose tab has turned into a path to type.
-    pub path: Option<PaneId>,
-    pub path_text: String,
-    /// A row whose name is being typed, in the folder in front of this tab.
+    pub rail: Option<(PaneId, RailField)>,
+    pub rail_input: Draft,
     pub naming: Option<Naming>,
-    pub name_text: String,
-    /// Hand the field in a tab or a row the keyboard on the next frame.
-    pub focus_field: Focus,
+    pub name_input: Draft,
     /// Hand the "Where to?" field the keyboard on the next frame.
     pub focus_address: Focus,
     /// The user asked to see tailnet devices. Nothing is read from Tailscale before that.
@@ -182,33 +209,22 @@ impl View {
 
     pub fn ask(&mut self, dialog: Dialog, prompt: String) {
         self.dialog = Some(dialog);
-        self.prompt = prompt;
+        self.prompt = Draft::selected(prompt);
         self.second.clear();
         self.on_second = false;
-        self.focus_prompt = Focus::TakeAndSelect;
     }
 
-    pub fn open_filter(&mut self, side: PaneId) {
-        self.path = None;
-        self.filter = Some(side);
-        self.filter_text.clear();
-        self.focus_field = Focus::TakeAndSelect;
-    }
-
-    pub fn open_path(&mut self, side: PaneId, text: String) {
-        self.filter = None;
-        self.path = Some(side);
-        self.path_text = text;
-        self.focus_field = Focus::TakeAndSelect;
+    pub fn edit_rail(&mut self, side: PaneId, field: RailField, text: String) {
+        self.rail = Some((side, field));
+        self.rail_input = Draft::selected(text);
     }
 
     pub fn name(&mut self, naming: Naming) {
-        self.name_text = match naming.what {
+        self.name_input = Draft::selected(match naming.what {
             Named::Existing => naming.was.clone(),
             Named::Folder => "untitled folder".into(),
             Named::File => "untitled".into(),
-        };
+        });
         self.naming = Some(naming);
-        self.focus_field = Focus::TakeAndSelect;
     }
 }

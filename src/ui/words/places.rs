@@ -1,27 +1,24 @@
 //! The folders on this computer worth one click.
-use explorer::Location;
 use kit::Icon;
+use std::path::PathBuf;
 
 pub struct Place {
     pub name: gpui::SharedString,
     pub icon: Icon,
-    pub location: Location,
+    pub path: PathBuf,
     /// The whole disk, listed apart from the personal folders.
     pub root: bool,
 }
 
 /// The usual places, then the folders the user asked to keep.
-pub fn all(kept: &[std::path::PathBuf]) -> Vec<Place> {
+pub fn all(kept: &[PathBuf]) -> Vec<Place> {
     let mut places = standard();
     let at = places
         .iter()
         .position(|place| place.root)
         .unwrap_or(places.len());
     for (i, path) in kept.iter().enumerate() {
-        if places
-            .iter()
-            .any(|place| place.location == Location::Local(path.clone()))
-        {
+        if places.iter().any(|place| &place.path == path) {
             continue;
         }
         let name = path
@@ -33,7 +30,7 @@ pub fn all(kept: &[std::path::PathBuf]) -> Vec<Place> {
             Place {
                 name: name.into(),
                 icon: Icon::Folder,
-                location: Location::Local(path.clone()),
+                path: path.clone(),
                 root: false,
             },
         );
@@ -56,7 +53,7 @@ fn standard() -> Vec<Place> {
             places.push(Place {
                 name: name.into(),
                 icon,
-                location: Location::Local(path),
+                path,
                 root: false,
             });
         }
@@ -65,7 +62,7 @@ fn standard() -> Vec<Place> {
     places.push(Place {
         name: "Filesystem".into(),
         icon: Icon::Drive,
-        location: Location::Local("/".into()),
+        path: "/".into(),
         root: true,
     });
     #[cfg(windows)]
@@ -75,7 +72,7 @@ fn standard() -> Vec<Place> {
         places.push(Place {
             name: "System drive".into(),
             icon: Icon::Drive,
-            location: Location::Local(path),
+            path,
             root: true,
         });
     }

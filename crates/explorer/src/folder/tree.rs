@@ -6,7 +6,7 @@ use std::{collections::HashSet, sync::Arc};
 /// shown as a column, or the folder a column peeks into.
 pub enum Branch {
     Reading,
-    Ready(Arc<Vec<Entry>>),
+    Ready(super::order::BranchListing),
     Failed(String),
 }
 

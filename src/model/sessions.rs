@@ -263,17 +263,13 @@ impl Model {
             .find(|tab| tab.is_here() && tab.folder.path == at)
             .map(|tab| tab.id);
         let active = self.folders.active;
-        match showing {
-            Some(id) => self.folders.bring(id),
-            None => {
-                let front = self.folders.front(side);
-                if front.is_here() {
-                    let id = front.id;
-                    self.list(id, Nav::Go, at, false);
-                } else {
-                    self.open_here(side, path);
-                }
-            }
+        let front = self.folders.front(side);
+        if let Some(id) = showing {
+            self.folders.bring(id);
+        } else if front.is_here() {
+            self.list(front.id, Nav::Go, at, false);
+        } else {
+            self.open_here(side, path);
         }
         self.folders.focus(active);
     }

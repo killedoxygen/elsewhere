@@ -7,36 +7,26 @@ impl Desktop {
     pub(super) fn ancestors_menu(&self, m: &mut MenuList, side: PaneId) {
         let pane = self.app.pane(side);
         if !pane.back.is_empty() {
-            m.action(
-                Icon::Back,
-                "Back",
-                "Alt ←",
-                Action::History(side, explorer::folder::Nav::Back),
-            );
+            m.pane(side, Cmd::Back, Icon::Back);
         }
         if !pane.forward.is_empty() {
-            m.action(
-                Icon::Forward,
-                "Forward",
-                "Alt →",
-                Action::History(side, explorer::folder::Nav::Forward),
-            );
+            m.pane(side, Cmd::Forward, Icon::Forward);
         }
-        m.run(Icon::GoTo, "Edit path", "Ctrl L", move |d| {
-            d.open_path(side)
-        });
-        m.copy("Copy path", "", pane.path.label());
+        m.named_pane(side, Cmd::GoTo, Icon::GoTo, "Edit path");
+        m.copy("Copy path", None, pane.path.label());
         let parents = words::crumbs::trail(&pane.path, &pane.home);
         if parents.len() > 1 {
             m.gap();
             m.heading("Enclosing folders");
             for (i, parent) in parents.into_iter().rev().skip(1).enumerate() {
-                m.action(
-                    if i == 0 { Icon::Up } else { Icon::Folder },
-                    parent.name,
-                    if i == 0 { "Alt ↑" } else { "" },
-                    Action::Navigate(side, parent.location),
-                );
+                let item = if i == 0 {
+                    m.bound(Icon::Up, parent.name, Cmd::Parent)
+                } else {
+                    m.item(Icon::Folder, parent.name)
+                };
+                m.add(item, move |d| {
+                    d.apply(Action::Navigate(side, parent.location.clone()))
+                });
             }
         }
     }
@@ -65,7 +55,6 @@ impl Desktop {
                         Icon::Host
                     },
                     name,
-                    "",
                     Action::Bring(tab.id),
                 );
             }
@@ -95,16 +84,15 @@ impl Desktop {
             words::paths::shorten(&parent.label(), &pane.home.label())
         ));
         match pane.branch(&parent) {
-            Some(explorer::folder::Branch::Ready(entries)) => {
+            Some(explorer::folder::Branch::Ready(list)) => {
                 let current = crumb.location.leaf();
-                let order = pane.branch_order(&parent).unwrap_or_default();
-                for &index in order.iter() {
-                    let entry = &entries[index];
+                for &index in list.order.iter() {
+                    let entry = &list.entries[index];
                     if entry.kind != Kind::Folder {
                         continue;
                     }
                     let to = parent.child(&entry.name);
-                    m.toggle(entry.name.clone(), "", entry.name == current, move |d| {
+                    m.toggle(entry.name.clone(), None, entry.name == current, move |d| {
                         d.menu = None;
                         d.apply(Action::Navigate(side, to.clone()))
                     });
@@ -148,7 +136,7 @@ impl Desktop {
             Place::Asking => m.title("Nowhere yet", ""),
         }
         if !app.folders.is_front(id) && (tab.ticked || app.stage(id) == Stage::Open) {
-            m.toggle("Add as extra destination", "", tab.ticked, move |d| {
+            m.toggle("Add as extra destination", None, tab.ticked, move |d| {
                 d.apply(Action::Tick(id))
             });
         }
@@ -157,7 +145,7 @@ impl Desktop {
                 ("Move to new pane on right", Axis::Columns),
                 ("Move to new pane below", Axis::Rows),
             ] {
-                m.run(Icon::GoTo, label, "", move |d| {
+                m.run(Icon::GoTo, label, move |d| {
                     d.prepare_split();
                     d.app.folders.split_off(id, axis);
                 });
@@ -173,13 +161,12 @@ impl Desktop {
                         } else {
                             "Move to other pane"
                         },
-                        "",
                         Action::Cross(id),
                     );
                 } else {
-                    for other in app.folders.panes().into_iter().filter(|&p| p != side) {
-                        let name = self.tab_name(app.folders.front(other));
-                        m.run(Icon::GoTo, format!("Move to {name}"), "", move |d| {
+                    for (other, target) in app.folders.fronts().filter(|&(p, _)| p != side) {
+                        let name = self.tab_name(target);
+                        m.run(Icon::GoTo, format!("Move to {name}"), move |d| {
                             d.close_fields();
                             d.app.close_comparison();
                             d.app.folders.move_to(id, other);
@@ -187,30 +174,20 @@ impl Desktop {
                     }
                 }
             }
-            m.action(Icon::Copy, "Open again behind", "", Action::Again(id));
+            m.action(Icon::Copy, "Open again behind", Action::Again(id));
         }
         match &tab.place {
             Place::Host(host) => {
-                m.action(
-                    Icon::Refresh,
-                    "Reconnect",
-                    "",
-                    Action::Reconnect(host.clone()),
-                );
-                m.action(
-                    Icon::Eject,
-                    "Disconnect",
-                    "",
-                    Action::Disconnect(host.clone()),
-                );
+                m.action(Icon::Refresh, "Reconnect", Action::Reconnect(host.clone()));
+                m.action(Icon::Eject, "Disconnect", Action::Disconnect(host.clone()));
                 m.gap();
-                m.copy("Copy its address", "", host.clone());
+                m.copy("Copy its address", None, host.clone());
                 if let Some(session) = app.pool.get(host) {
                     if let Some(fingerprint) = &session.fingerprint {
-                        m.copy("Copy its key", "", fingerprint.clone());
+                        m.copy("Copy its key", None, fingerprint.clone());
                     }
                     if let Some(account) = session.account.clone() {
-                        m.run(Icon::Trash, "Forget the kept password", "", move |d| {
+                        m.run(Icon::Trash, "Forget the kept password", move |d| {
                             d.app.forget_password(account.clone())
                         });
                     }
@@ -218,24 +195,21 @@ impl Desktop {
                 if !app.book.sites.iter().any(|site| {
                     engine::address::Request::parse(&site.address).is_ok_and(|r| &r.host == host)
                 }) {
-                    m.ask(
-                        Icon::Bookmark,
-                        "Keep as a site…",
-                        "",
-                        Dialog::SiteName(None, host.clone()),
-                        host.clone(),
-                    );
+                    let host = host.clone();
+                    m.run(Icon::Bookmark, "Keep as a site…", move |d| {
+                        d.ask(Dialog::SiteName(None, host.clone()), host.clone())
+                    });
                 }
             }
             Place::Here => {
                 m.gap();
-                m.run(Icon::Folder, "Choose a folder…", "", move |d| {
+                m.run(Icon::Folder, "Choose a folder…", move |d| {
                     d.pending_browse = Some(side)
                 });
                 for place in &self.view.places {
-                    let location = place.location.clone();
+                    let location = Location::Local(place.path.clone());
                     let here = location == tab.folder.path;
-                    let mut item = m.item(place.icon, place.name.clone(), "");
+                    let mut item = m.item(place.icon, place.name.clone());
                     if here {
                         item = item.trail(glyph(Icon::Check, self.palette.ink_2).size(px(17.)))
                     }
@@ -249,9 +223,11 @@ impl Desktop {
         }
         m.gap();
         m.pane_layout(side);
-        m.action(Icon::Close, "Close", "Ctrl W", Action::CloseTab(id));
+        m.add(m.bound(Icon::Close, "Close", Cmd::Close), move |d| {
+            d.apply(Action::CloseTab(id))
+        });
         if app.folders.count(side) > 1 {
-            m.action(Icon::Close, "Close the others", "", Action::CloseOthers(id));
+            m.action(Icon::Close, "Close the others", Action::CloseOthers(id));
         }
     }
 
@@ -279,32 +255,28 @@ impl Desktop {
             name(app.folders.pair()[1])
         ));
         if self.comparing() {
-            m.action(Icon::Close, "Stop comparing", "Esc", Action::CloseCompare)
+            m.stop_comparing()
         } else {
-            m.action(Icon::Swap, "Compare", "Ctrl ⇧ S", Action::Compare)
+            m.add(m.bound(Icon::Swap, "Compare", Cmd::Compare), |d| {
+                d.apply(Action::Compare)
+            })
         }
         if let Some(pair) = app.pair() {
             if let Some(saved) = app.book.pairs.iter().find(|p| p.same(&pair)) {
                 m.action(
                     Icon::Bookmark,
                     "Forget this pair",
-                    "",
                     Action::Forget(saved.clone()),
                 )
             } else {
-                m.ask(
-                    Icon::Bookmark,
-                    "Save as a pair…",
-                    "Ctrl ⇧ D",
-                    Dialog::Pin,
-                    pair.name,
-                )
+                let save = m.bound(Icon::Bookmark, "Save as a pair…", Cmd::SavePair);
+                m.add(save, move |d| d.ask(Dialog::Pin, pair.name.clone()))
             }
         }
-        m.action(Icon::Stepper, "Swap sides", "", Action::SwapSides);
+        m.action(Icon::Stepper, "Swap sides", Action::SwapSides);
         if app.pair().is_some() || app.linked.is_some() {
             m.gap();
-            m.toggle("Browse together", "", app.linked.is_some(), |d| {
+            m.toggle("Browse together", None, app.linked.is_some(), |d| {
                 d.apply(Action::ToggleLink);
             });
         }

@@ -127,7 +127,7 @@ impl Desktop {
             })
             .button_label("Review pending changes")
             .aria_description(message.clone())
-            .hint(self.keys("Review next", "⇧ J"), p);
+            .hint(self.keys("Review next", Cmd::Review), p);
         let close = control(Icon::Close, p)
             .tap("hide-pending", cx, move |d: &mut Self| {
                 d.dismissed_review = Some(pending);

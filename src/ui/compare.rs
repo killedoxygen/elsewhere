@@ -206,7 +206,7 @@ impl Desktop {
         };
         table.cursor = Some(index);
         self.app.folders.focus(self.app.folders.member(side));
-        if expand && let Some(group) = line.group(plan) {
+        if expand && let Line::Group(group) = line {
             table.expand(plan, group);
         } else {
             let rows = line.choices(plan, side);
@@ -241,8 +241,8 @@ impl Desktop {
             )
         };
         let entry = |side| match line {
-            Line::Root(i) => plan.roots[i].entry(side),
-            Line::Child(i) => plan.rows[i].entry(side),
+            Line::Same(i) | Line::Group(i) => plan.roots[i].entry(side),
+            Line::Direct(i) | Line::Child(i) => plan.rows[i].entry(side),
         };
         let nested = usize::from(matches!(line, Line::Child(_)));
         let Some(e) = entry(s) else {
@@ -268,24 +268,24 @@ impl Desktop {
                     ),
             ));
         };
-        let direct = line.direct(plan).map(|id| &plan.rows[id]);
-        let group = line.group(plan);
         let coverage = table.coverage(plan, line, s);
         let selected = coverage.selected > 0;
-        let receiving = direct.is_some_and(|r| r.source == Some(s.opposite()));
-        let same = direct.is_none() && group.is_none();
         let focus = table.cursor == Some(i) && s == self.app.folders.side(self.shown());
-        let description = match (direct, group) {
-            (Some(change), _) => note(change, s),
-            (_, Some(root)) => {
-                format::count(plan.roots[root].changes.len(), "difference", "differences")
+        let (description, receiving) = match line {
+            Line::Same(_) => (String::new(), false),
+            Line::Group(root) => (
+                format::count(plan.roots[root].changes.len(), "difference", "differences"),
+                false,
+            ),
+            Line::Direct(i) | Line::Child(i) => {
+                let change = &plan.rows[i];
+                (note(change, s), change.source == Some(s.opposite()))
             }
-            _ => String::new(),
         };
         let key = i * 2 + s as usize;
         let mark = Mark {
             note: Some(description.into()),
-            dim: same,
+            dim: matches!(line, Line::Same(_)),
             ..Default::default()
         };
         let mut shown = explorer::view::listed(e, &mark, false, &look(s))
@@ -306,11 +306,11 @@ impl Desktop {
         } else {
             shown.check_kept()
         };
-        shown = match group {
-            Some(root) => shown.lead(kit::opener(table.expanded.contains(&root), p.ink_3)),
-            None => shown.lead_kept(),
+        shown = match line {
+            Line::Group(root) => shown.lead(kit::opener(table.expanded.contains(&root), p.ink_3)),
+            _ => shown.lead_kept(),
         };
-        if coverage.total == 0 && group.is_none() {
+        if coverage.total == 0 && !matches!(line, Line::Group(_)) {
             cell.child(kit::slot(shown.still().into_div()))
         } else {
             cell.child(kit::slot(shown.into_div().group("comparison-cell").tap(

@@ -41,9 +41,8 @@ impl Desktop {
     fn challenge(&self, ticket: u64) -> Option<&Challenge> {
         self.app
             .folders
-            .panes()
-            .into_iter()
-            .filter_map(|side| self.app.login(self.app.folders.front(side).id))
+            .fronts()
+            .filter_map(|(_, tab)| self.app.login(tab.id))
             .find(|challenge| challenge.id == ticket)
             .or_else(|| self.app.stray_login().filter(|c| c.id == ticket))
     }

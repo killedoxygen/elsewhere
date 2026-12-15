@@ -93,36 +93,33 @@ pub async fn scan_filtered(
             break;
         };
         let (folder, left, right) = result?;
-        let mut files = BTreeMap::<String, (Option<Entry>, Option<Entry>)>::new();
-        for entry in left {
-            let key = entry.name.clone();
-            files.entry(key).or_default().0 = Some(entry);
+        let mut files = BTreeMap::<String, [Option<Entry>; 2]>::new();
+        for (side, entries) in [left, right].into_iter().enumerate() {
+            for entry in entries {
+                let key = entry.name.clone();
+                files.entry(key).or_default()[side] = Some(entry);
+            }
         }
-        for entry in right {
-            let key = entry.name.clone();
-            files.entry(key).or_default().1 = Some(entry);
-        }
-        for (name, (a, b)) in files {
-            let sides = [a.as_ref(), b.as_ref()];
+        for (name, entries) in files {
+            let [a, b] = entries.each_ref().map(Option::as_ref);
             // Never turn a filtered counterpart into an apparent missing file.
-            if !visible.includes(a.as_ref(), b.as_ref()) {
+            if !visible.includes(a, b) {
                 continue;
             }
             let relative = format!("{}{name}", folder.prefix);
-            let dir = sides.iter().flatten().all(|e| e.kind == Kind::Folder);
+            let dir = entries.iter().flatten().all(|e| e.kind == Kind::Folder);
             if !accept(&relative, dir) {
                 continue;
             }
             if folder.prefix.is_empty() {
                 plan.roots.push(Root {
-                    left: a.clone(),
-                    right: b.clone(),
+                    entries: entries.clone(),
                     changes: Vec::new(),
                 });
             }
             let left = folder.left.child(&name)?;
             let right = folder.right.child(&name)?;
-            let file = sides.iter().flatten().all(|e| e.kind == Kind::File);
+            let file = entries.iter().flatten().all(|e| e.kind == Kind::File);
             if dir {
                 ensure!(
                     relative.matches('/').count() < 128,
@@ -149,10 +146,9 @@ pub async fn scan_filtered(
             };
             let mut row = Change {
                 relative,
-                left: a,
-                right: b,
-                left_path: left,
-                right_path: right,
+                root: 0, // Assigned by Plan::index after the scan is sorted.
+                entries,
+                paths: [left, right],
                 difference,
                 hashes: None,
                 source: None,
@@ -167,10 +163,7 @@ pub async fn scan_filtered(
                 if checks.len() >= small_limit {
                     plan.rows.extend(checks.join_next().await.unwrap()??);
                 }
-                let large = [&row.left, &row.right]
-                    .into_iter()
-                    .flatten()
-                    .any(|e| e.size > 128 * 1024);
+                let large = row.entries.iter().flatten().any(|e| e.size > 128 * 1024);
                 let streams = streams.clone();
                 let sessions = pool.clone();
                 checks.spawn(async move {
@@ -179,16 +172,14 @@ pub async fn scan_filtered(
                     } else {
                         None
                     };
-                    let (a, b) = tokio::try_join!(
-                        row.left_path
-                            .compare_digest(&sessions, row.left.as_ref().unwrap()),
-                        row.right_path
-                            .compare_digest(&sessions, row.right.as_ref().unwrap())
-                    )?;
+                    let digest = |side: Side| {
+                        row.paths[side as usize].compare_digest(&sessions, row.entry(side).unwrap())
+                    };
+                    let (a, b) = tokio::try_join!(digest(Side::Left), digest(Side::Right))?;
                     if a == b {
                         return Ok(None);
                     }
-                    row.hashes = Some((a, b));
+                    row.hashes = Some([a, b]);
                     Ok(Some(row))
                 });
             } else {
@@ -209,7 +200,7 @@ pub async fn scan_filtered(
     }
     plan.rows.retain(|row| !parents.contains(&row.relative));
     plan.roots.sort_by_cached_key(|root| {
-        let entry = root.left.as_ref().or(root.right.as_ref()).unwrap();
+        let entry = root.entries.iter().flatten().next().unwrap();
         (entry.kind != Kind::Folder, entry.name.to_lowercase())
     });
     plan.index();

@@ -120,6 +120,17 @@ impl Tab {
         self.node_at(self.folder.path.clone())
     }
 
+    /// Match a destination without cloning every open tab's path.
+    pub fn shows(&self, at: &Node) -> bool {
+        match (&self.folder.path, at) {
+            (Location::Local(path), Node::Local(to)) => self.is_here() && path == to,
+            (Location::Remote(path), Node::Remote(host, to)) => {
+                self.host() == Some(host) && path == to
+            }
+            _ => false,
+        }
+    }
+
     pub fn row_node(&self, row: usize) -> Option<Node> {
         if row >= self.folder.rows() {
             return None;

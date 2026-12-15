@@ -4,8 +4,8 @@ use crate::model::Answer;
 
 impl Desktop {
     pub(super) fn settings_command(&self, m: &mut MenuList) {
-        let item = self.settings_entry(m.item(Icon::Sliders, "Settings", ""));
-        m.add(m.shortcut(item, "Ctrl ,"), Desktop::open_settings);
+        let item = self.settings_entry(m.item(Icon::Sliders, "Settings"));
+        m.add(m.shortcut(item, Cmd::Settings), Desktop::open_settings);
     }
 
     pub(in crate::ui) fn review_next(&mut self) {
@@ -33,10 +33,10 @@ impl Desktop {
             edit.copy.original.name().to_owned(),
             edit.copy.original.parent().label(),
         );
-        m.run(Icon::Transfers, "Upload changes", "", move |d| {
+        m.run(Icon::Transfers, "Upload changes", move |d| {
             d.app.upload_edit(id)
         });
-        m.run(Icon::Close, "Discard", "", move |d| d.app.discard_edit(id));
+        m.run(Icon::Close, "Discard", move |d| d.app.discard_edit(id));
         m.gap();
         m.auto_upload(self.app.preferences.auto_upload_edits);
     }
@@ -47,22 +47,23 @@ impl Desktop {
             return;
         };
         m.title(job.task.to.name().to_owned(), job.task.to.parent().label());
-        m.run(Icon::Eye, "Details…", "", move |d| d.details(id));
-        if matches!(job.status, Status::Failed(_)) {
-            let restart = job.restart_required;
-            m.run(
-                Icon::Refresh,
-                if restart { "Start over" } else { "Try again" },
-                "",
-                move |d| {
-                    if let Some((i, job)) = d.app.jobs.find(id)
-                        && matches!(job.status, Status::Failed(_))
-                        && restart == job.restart_required
-                    {
-                        d.apply(Action::Retry(i, restart));
-                    }
-                },
-            );
+        m.run(Icon::Eye, "Details…", move |d| d.details(id));
+        if matches!(job.status, Status::Failed(_))
+            && let Some(action) = JobAction::primary(job)
+        {
+            let title = if action == JobAction::Restart {
+                "Start over"
+            } else {
+                "Try again"
+            };
+            m.run(Icon::Refresh, title, move |d| {
+                if let Some((_, job)) = d.app.jobs.find(id)
+                    && matches!(job.status, Status::Failed(_))
+                    && JobAction::primary(job).as_ref() == Some(&action)
+                {
+                    d.apply(Action::Job(id, action.clone()));
+                }
+            });
         }
         for (answer, title, icon) in [
             (Answer::KeepBoth, "Keep both", Icon::Copy),
@@ -71,7 +72,7 @@ impl Desktop {
             (Answer::Replace, "Replace", Icon::Refresh),
         ] {
             if answer.applies(job, false) {
-                m.action(icon, title, "", Action::Answer(vec![id], answer))
+                m.action(icon, title, Action::Answer(vec![id], answer))
             }
         }
     }
@@ -82,7 +83,7 @@ impl Desktop {
             px(self.layout.left_of(side) + 32.),
             px(self.layout.top(side) + metric::TOOLBAR),
         );
-        let mut open = |icon, name, menu| m.run(icon, name, "", move |d| d.open_menu(menu, at));
+        let mut open = |icon, name, menu| m.run(icon, name, move |d| d.open_menu(menu, at));
         open(Icon::Folder, "This folder", Menu::Folder(side));
         if self.app.listing(side) && !self.comparing() {
             open(Icon::Eye, "View", Menu::View(side));
@@ -102,15 +103,13 @@ impl Desktop {
         open(Icon::Clock, "History", Menu::Past(side));
         m.gap();
         if self.pending_menu().is_some() {
-            m.run(
-                Icon::Warning,
-                "Review transfer",
-                "Ctrl ⇧ J",
+            m.add(
+                m.bound(Icon::Warning, "Review transfer", Cmd::Review),
                 Self::review_next,
             );
         }
         if self.app.busy() {
-            m.run(Icon::Transfers, "Transfer actions", "", move |d| {
+            m.run(Icon::Transfers, "Transfer actions", move |d| {
                 d.open_menu(Menu::Transfers, at)
             });
         }

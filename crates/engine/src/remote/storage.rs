@@ -35,6 +35,18 @@ enum Provider {
     S3(s3::Bucket),
 }
 
+// Only forward operations with identical signatures. Publication and
+// resuming uploads have different requirements for each protocol.
+macro_rules! dispatch {
+    ($provider:expr, $method:ident($($arg:expr),+)) => {
+        match &$provider {
+            Provider::Ftp(p) => p.$method($($arg),+).await,
+            Provider::Dav(p) => p.$method($($arg),+).await,
+            Provider::S3(p) => p.$method($($arg),+).await,
+        }
+    };
+}
+
 pub fn canonical(path: &str) -> Result<String> {
     ensure!(
         !path.chars().any(char::is_control),
@@ -124,30 +136,18 @@ impl Storage {
     }
     pub async fn list(&self, path: &str) -> Result<Vec<Entry>> {
         let path = canonical(path)?;
-        match &self.provider {
-            Provider::Ftp(f) => f.list(&path).await,
-            Provider::Dav(d) => d.list(&path).await,
-            Provider::S3(s) => s.list(&path).await,
-        }
+        dispatch!(self.provider, list(&path))
     }
     pub async fn stat(&self, path: &str) -> Result<Option<Stamp>> {
         let path = canonical(path)?;
         if path == "/" {
             return Ok(Some(VIRTUAL_FOLDER));
         }
-        match &self.provider {
-            Provider::Ftp(f) => f.stat(&path).await,
-            Provider::Dav(d) => d.stat(&path).await,
-            Provider::S3(s) => s.stat(&path).await,
-        }
+        dispatch!(self.provider, stat(&path))
     }
     pub async fn reader(&self, path: &str) -> Result<Reader> {
         let path = canonical(path)?;
-        match &self.provider {
-            Provider::Ftp(f) => f.reader(&path).await,
-            Provider::Dav(d) => d.reader(&path).await,
-            Provider::S3(s) => s.reader(&path).await,
-        }
+        dispatch!(self.provider, reader(&path))
     }
     pub async fn mkdir(&self, path: &str) -> Result<()> {
         let path = canonical(path)?;
@@ -155,11 +155,7 @@ impl Storage {
             self.stat(&path).await?.is_none(),
             "Destination already exists"
         );
-        match &self.provider {
-            Provider::Ftp(f) => f.mkdir(&path).await,
-            Provider::Dav(d) => d.mkdir(&path).await,
-            Provider::S3(s) => s.mkdir(&path).await,
-        }
+        dispatch!(self.provider, mkdir(&path))
     }
     /// Make an empty file. It fails if something of that name is already there.
     pub async fn create(&self, path: &str) -> Result<()> {
@@ -191,11 +187,7 @@ impl Storage {
                 "This folder is not empty"
             )
         }
-        match &self.provider {
-            Provider::Ftp(f) => f.remove(&path, folder).await,
-            Provider::Dav(d) => d.remove(&path, folder).await,
-            Provider::S3(s) => s.remove(&path, folder).await,
-        }
+        dispatch!(self.provider, remove(&path, folder))
     }
     pub(crate) async fn revision(&self, path: &str) -> Result<Revision> {
         let path = canonical(path)?;

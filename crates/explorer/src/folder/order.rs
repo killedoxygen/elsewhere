@@ -1,95 +1,85 @@
-//! The one order a folder keeps, for listings too small or too rare to index.
-use super::{Branch, Column, Location};
+//! One sort key for indexed listings, open branches and incoming entries.
+use super::{Branch, Column};
 use crate::{Entry, Kind};
 use std::sync::Arc;
-use std::{cmp::Ordering, time::SystemTime};
 
-type Key = (
-    bool,
-    Option<u64>,
-    Option<Option<SystemTime>>,
-    Option<String>,
-    String,
-    String,
-);
-
-fn key(e: &Entry, column: Column, folders_first: bool) -> Key {
+/// The main index lends its cached names. A branch computes each name
+/// once while sorting and can then drop the keys.
+pub(super) fn key<S: Ord>(
+    e: &Entry,
+    column: Column,
+    folders_first: bool,
+    folded: S,
+    extension: Option<S>,
+) -> impl Ord {
     (
         folders_first && e.kind != Kind::Folder,
         (column == Column::Size).then_some(e.size),
         (column == Column::Modified).then_some(e.modified),
-        (column == Column::Kind).then(|| e.extension()),
-        e.name.to_lowercase(),
-        e.name.clone(),
+        extension,
+        folded,
+        &e.name,
     )
 }
 
-/// Agrees with the index: folders first when asked, then the column, then the folded name.
-pub(super) fn compare(a: &Entry, b: &Entry, column: Column, folders_first: bool) -> Ordering {
-    key(a, column, folders_first).cmp(&key(b, column, folders_first))
+fn fresh(e: &Entry, column: Column, folders_first: bool) -> impl Ord {
+    let extension = (column == Column::Kind).then(|| e.extension());
+    key(e, column, folders_first, e.name.to_lowercase(), extension)
 }
 
-/// A branch is independent of the current name filter and of its neighbours.
-/// Keep its order until the listing or one of its ordering options changes.
+pub(super) fn compare(
+    a: &Entry,
+    b: &Entry,
+    column: Column,
+    folders_first: bool,
+) -> std::cmp::Ordering {
+    fresh(a, column, folders_first).cmp(&fresh(b, column, folders_first))
+}
+
+/// The cached order lives exactly as long as its listing.
 #[derive(Default)]
-pub(super) struct Branches {
+pub struct BranchListing {
+    pub entries: Arc<Vec<Entry>>,
+    pub order: Arc<Vec<usize>>,
     by: Option<(Column, bool, bool)>,
     descending: bool,
-    rows: std::collections::HashMap<Location, Arc<Vec<usize>>>,
 }
 
-impl Branches {
-    pub fn get(&self, at: &Location) -> Option<Arc<Vec<usize>>> {
-        self.rows.get(at).cloned()
+impl BranchListing {
+    pub(super) fn new(entries: Vec<Entry>) -> Self {
+        Self {
+            entries: Arc::new(entries),
+            ..Self::default()
+        }
     }
-    pub fn keep(&mut self, near: &[Location]) {
-        self.rows.retain(|at, _| near.contains(at))
-    }
-    pub fn forget(&mut self, at: &Location) {
-        self.rows.remove(at);
-    }
+}
 
-    pub fn sync(
+impl Branch {
+    pub(super) fn sort(
         &mut self,
-        branches: &std::collections::HashMap<Location, Branch>,
         column: Column,
         folders_first: bool,
         show_hidden: bool,
         descending: bool,
     ) {
+        let Branch::Ready(list) = self else { return };
+        let entries = &list.entries;
         let by = (column, folders_first, show_hidden);
-        if self.by != Some(by) {
-            self.rows.clear();
-            self.by = Some(by);
+        if list.by != Some(by) {
+            let mut rows: Vec<_> = (0..entries.len())
+                .filter(|&i| show_hidden || !entries[i].hidden)
+                .collect();
+            rows.sort_by_cached_key(|&i| fresh(&entries[i], column, folders_first));
+            list.order = Arc::new(rows);
+            list.by = Some(by);
+            list.descending = false;
         }
-        for (at, branch) in branches {
-            let Branch::Ready(entries) = branch else {
-                continue;
-            };
-            let mut flip = descending != self.descending;
-            let order = if let Some(order) = self.rows.get_mut(at) {
-                order
-            } else {
-                let mut order: Vec<usize> = (0..entries.len())
-                    .filter(|&i| show_hidden || !entries[i].hidden)
-                    .collect();
-                order.sort_by_cached_key(|&i| key(&entries[i], column, folders_first));
-                flip = descending;
-                self.rows
-                    .entry(at.clone())
-                    .or_insert_with(|| Arc::new(order))
-            };
-            if flip {
-                let order = Arc::make_mut(order);
-                let folders = if folders_first {
-                    order.partition_point(|&i| entries[i].kind == Kind::Folder)
-                } else {
-                    0
-                };
-                order[..folders].reverse();
-                order[folders..].reverse();
-            }
+        if list.descending != descending {
+            let rows = Arc::make_mut(&mut list.order);
+            let folders = super::partition(rows, folders_first, |i| &entries[i]);
+            rows[..folders].reverse();
+            rows[folders..].reverse();
+            list.descending = descending;
         }
-        self.descending = descending;
     }
 }

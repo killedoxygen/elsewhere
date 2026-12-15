@@ -120,24 +120,23 @@ impl Desktop {
 
     pub(super) fn transfer_details(&self, id: u64, cx: &Context<Self>) -> Div {
         let p = self.palette;
-        let Some((i, job)) = self.app.jobs.find(id) else {
+        let Some((_, job)) = self.app.jobs.find(id) else {
             return col().child(self.sentence("That transfer is gone.", ""));
         };
         let name = job.task.to.name();
         let mut body = col().gap(px(10.));
         let mut actions = row().gap(px(6.)).flex_wrap().justify_end().flex_none();
-        let finish = |item: Div, key: &'static str, action: Action| {
+        let finish = |item: Div, key: &'static str, action: JobAction| {
             item.tap(key, cx, move |d: &mut Self| {
                 d.dismiss();
-                d.apply(action.clone())
+                d.apply(Action::Job(id, action.clone()))
             })
         };
         let quiet = |text: &'static str| kit::secondary(text, p);
         if let Status::Conflict(conflict) = &job.status {
             let incoming = &conflict.incoming;
             let existing = &conflict.existing;
-            let folders = incoming.kind == Kind::Folder && existing.kind == Kind::Folder;
-            let files = incoming.kind == Kind::File && existing.kind == Kind::File;
+            let folders = JobAction::Merge.available(job);
             let qualify = if folders {
                 "Merging adds what is missing. Replacing also overwrites every file of the same name inside."
             } else if job.edit.is_some() {
@@ -189,8 +188,8 @@ impl Desktop {
                 );
             }
             body = body.child(versions);
-            let value = &self.view.prompt;
-            let valid = value != name && job.task.to.parent().child(value).is_ok();
+            let value = &self.view.prompt.text;
+            let valid = job.can_keep_both(value);
             body = body
                 .child(
                     row()
@@ -205,21 +204,13 @@ impl Desktop {
                         .child(self.input.clone()),
                 );
             actions = actions
-                .child(finish(quiet("Skip"), "skip", Action::Cancel(i)))
+                .child(finish(quiet("Skip"), "skip", JobAction::Cancel))
                 .child(div().flex_1());
-            if folders || files {
-                actions = actions.child(finish(
-                    quiet("Replace"),
-                    "replace",
-                    Action::Resolve(i, engine::transfer::Policy::Replace, None),
-                ));
+            if JobAction::Replace.available(job) {
+                actions = actions.child(finish(quiet("Replace"), "replace", JobAction::Replace));
             }
             if folders {
-                actions = actions.child(finish(
-                    quiet("Merge"),
-                    "merge",
-                    Action::Resolve(i, engine::transfer::Policy::SkipExisting, None),
-                ));
+                actions = actions.child(finish(quiet("Merge"), "merge", JobAction::Merge));
             }
             actions = actions.child(
                 primary("Keep both", p)
@@ -309,49 +300,31 @@ impl Desktop {
                         ),
                 );
             }
-            if job.retained() || matches!(job.status, Status::Failed(_)) {
-                actions = actions.child(finish(quiet("Remove"), "cancel-job", Action::Cancel(i)));
+            if JobAction::Cancel.available(job) {
+                actions = actions.child(finish(quiet("Remove"), "cancel-job", JobAction::Cancel));
             }
-            match job.status {
-                Status::Running | Status::Waiting => {
-                    actions = actions.child(finish(primary("Pause", p), "pause", Action::Pause(i)))
+            let main = match JobAction::primary(job) {
+                Some(JobAction::Pause) => finish(primary("Pause", p), "pause", JobAction::Pause),
+                Some(JobAction::Restart) => {
+                    finish(primary("Start over", p), "restart", JobAction::Restart)
                 }
-                Status::Failed(_) if job.restart_required => {
-                    actions = actions.child(finish(
-                        primary("Start over", p),
-                        "restart",
-                        Action::Retry(i, true),
-                    ))
-                }
-                Status::Failed(_) | Status::Paused => {
-                    if job.task.resume {
+                Some(JobAction::Retry) => {
+                    let title = if job.task.resume {
                         actions = actions.child(finish(
                             quiet("Start over"),
                             "restart",
-                            Action::Retry(i, true),
-                        ))
-                    }
-                    actions = actions.child(finish(
-                        primary(
-                            if job.task.resume {
-                                "Carry on"
-                            } else {
-                                "Try again"
-                            },
-                            p,
-                        ),
-                        "resume",
-                        Action::Retry(i, false),
-                    ))
+                            JobAction::Restart,
+                        ));
+                        "Carry on"
+                    } else {
+                        "Try again"
+                    };
+                    finish(primary(title, p), "resume", JobAction::Retry)
                 }
-                Status::Done => {
-                    actions =
-                        actions.child(finish(primary("Show it", p), "visit", Action::Visit(i)))
-                }
-                _ => {
-                    actions = actions.child(primary("Done", p).tap("done", cx, Self::dismiss));
-                }
-            }
+                Some(JobAction::Visit) => finish(primary("Show it", p), "visit", JobAction::Visit),
+                _ => primary("Done", p).tap("done", cx, Self::dismiss),
+            };
+            actions = actions.child(main);
         }
         body.child(actions.pt(px(4.)))
     }

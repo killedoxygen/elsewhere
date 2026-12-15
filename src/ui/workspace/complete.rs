@@ -10,13 +10,13 @@ impl Desktop {
                 '/'
             });
             self.suggestions = self.app.suggest(side, &name);
-            self.view.path_text = name;
-            self.view.focus_field = Focus::Take;
+            self.view.rail_input.text = name;
+            self.view.rail_input.focus = Focus::Take;
         }
     }
 
     pub(in crate::ui) fn completions(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        let Some(Field::Path(side)) = self.editing else {
+        let Some(Field::Rail(side, RailField::Path)) = self.editing else {
             return None;
         };
         let choices = self.suggestions.as_ref()?;
