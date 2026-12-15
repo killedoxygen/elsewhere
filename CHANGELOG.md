@@ -1,0 +1,49 @@
+# Elsewhere changelog
+
+## 0.0.1-dev.7 (2026-12-15)
+
+### A clearer connection tab
+
+The address field now sits below New connection in every pane. It stays compact in a wide window and leaves more room for hosts when you stack panes.
+
+## 0.0.1-dev.6 (2026-12-15)
+
+### Settings remembers your sidebar
+
+Open Settings with the sidebar hidden and it stays hidden. The same button becomes a back arrow that takes you to your files and selection.
+
+## 0.0.1-dev.5 (2026-12-15)
+
+### Preview a split before you place it
+
+Use the arrow keys or drag to choose where a new pane opens. Settings now has its own searchable page. On Mac, you can install Elsewhere from a disk image.
+
+## 0.0.1-dev.4 (2026-12-15)
+
+### More room in the toolbar
+
+The address hint shortens as tabs fill the window. On Mac, the window controls line up with the sidebar and new tab buttons.
+
+## 0.0.1-dev.3 (2026-12-15)
+
+### Updates from Settings
+
+Check for a release and choose when to install it. The Mac app, Windows ZIP and Linux AppImage can download and verify updates in the background.
+
+## 0.0.1-dev.2 (2026-12-14)
+
+### Arrange folders your way
+
+Split, resize or merge panes and close the last tab without closing the window. The connection picker groups SSH aliases that share a destination and lets you reveal them.
+
+## 0.0.1-dev.1 (2026-12-14)
+
+### Drag files in either direction
+
+Drop files on a folder or tab while other transfers continue. Browse in list, icon, tree or column view. Connect with built-in SFTP, FTP, FTPS, WebDAV or S3.
+
+## 0.0.1-dev (2026-12-13)
+
+### Local and remote folders side by side
+
+The first development release brings your SSH aliases into the file manager and lets you copy files between your computer and a server.

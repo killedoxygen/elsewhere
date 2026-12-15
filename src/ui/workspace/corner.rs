@@ -22,11 +22,12 @@ impl Desktop {
             .p(px(3.))
             .block_mouse_except_scroll();
         if back {
+            let label = self.settings_back_label();
             return button
-                .tap("back-to-files", cx, Self::leave_settings)
+                .tap("settings-back", cx, Self::settings_back)
                 .role(Role::Button)
-                .aria_label("Back to files")
-                .when(show_hint, |s| s.tooltip(hint("Back to files   Esc", p)));
+                .aria_label(label)
+                .when(show_hint, |s| s.tooltip(hint(format!("{label}   Esc"), p)));
         }
         button
             .tap("settings", cx, Self::open_settings)

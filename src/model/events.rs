@@ -7,7 +7,11 @@ type Listed = Result<(Location, Option<Box<Listing>>)>;
 
 pub(super) enum Event {
     CheckUpdates,
-    Update(tokio::task::Id, updates::Update),
+    Update(
+        tokio::task::Id,
+        updates::Update,
+        Option<Vec<updates::Entry>>,
+    ),
     MacSetup(updates::Setup),
     Hosts(u64, Vec<hosts::Host>),
     Tailnet(Devices),
@@ -64,7 +68,7 @@ impl Model {
         while let Ok(event) = self.events.try_recv() {
             match event {
                 Event::CheckUpdates => self.auto_check(),
-                Event::Update(id, state) => self.update_result(id, state),
+                Event::Update(id, state, notes) => self.update_result(id, state, notes),
                 Event::MacSetup(result) => self.updates.finish_setup(result),
                 Event::SignIn(id, challenge) => {
                     if self.attempts.values().any(|attempt| attempt.id == id)

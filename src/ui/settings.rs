@@ -1,6 +1,7 @@
 //! Settings occupies the workspace beside the shelf. It owns its own focus and
 //! scroll position so opening a site manager or a menu never resets the page.
 mod appearance;
+mod changelog;
 mod column;
 mod edit;
 mod history;
@@ -23,21 +24,53 @@ const THEMES: [(&str, Option<bool>); 3] = [
 ];
 
 #[derive(Default)]
+struct List {
+    query: String,
+    nav: Navigation,
+}
+
+#[derive(Default)]
 pub(super) struct Page {
     pub shelf: bool,
-    query: String,
+    list: List,
+    // Keep the settings search, keyboard selection and scroll offset intact.
+    parent: Option<List>,
     searching: bool,
     draft: Option<Draft>,
     confirm: Option<history::Clear>,
     focus: Focus,
-    nav: Navigation,
 }
 
 impl Page {
+    fn title(&self) -> &'static str {
+        if self.parent.is_some() {
+            "Changelog"
+        } else {
+            "Settings"
+        }
+    }
+
+    fn hint(&self) -> &'static str {
+        if self.parent.is_some() {
+            "Search changes"
+        } else {
+            "Search settings"
+        }
+    }
+
+    fn back(&mut self) -> bool {
+        let Some(list) = self.parent.take() else {
+            return false;
+        };
+        self.list = list;
+        self.searching = false;
+        true
+    }
+
     pub fn filter(&mut self, text: String) {
-        self.query = text;
+        self.list.query = text;
         self.confirm = None;
-        self.nav = Navigation::default();
+        self.list.nav = Navigation::default();
     }
 
     fn search(&mut self) {
@@ -56,9 +89,10 @@ impl Page {
     }
 
     pub fn input(&mut self) -> (&String, &mut Focus, &'static str) {
+        let hint = self.hint();
         match &self.draft {
             Some(edit) => (&edit.text, &mut self.focus, edit.value.hint()),
-            None => (&self.query, &mut self.focus, "Search settings"),
+            None => (&self.list.query, &mut self.focus, hint),
         }
     }
 
@@ -70,7 +104,7 @@ impl Page {
     }
 
     fn selected(&self, name: &str) -> bool {
-        self.field().is_none() && self.confirm.is_none() && self.nav.selected_name(name)
+        self.field().is_none() && self.confirm.is_none() && self.list.nav.selected_name(name)
     }
 }
 
@@ -105,14 +139,39 @@ impl Item {
 }
 
 impl Desktop {
+    fn showing_changelog(&self) -> bool {
+        self.settings
+            .as_ref()
+            .is_some_and(|page| page.parent.is_some())
+    }
+
     pub(super) fn open_settings(&mut self) {
         self.view.transfers = false;
         // Inherit what was visible, including when a narrow window hid the
         // shelf. Toggling it on this page leaves the file view unchanged.
-        self.settings.get_or_insert_with(|| Page {
+        let page = self.settings.get_or_insert_with(|| Page {
             shelf: self.view.shelf,
             ..Page::default()
         });
+        if page.back() {
+            self.show_setting(updates::NOTES);
+        }
+    }
+
+    pub(super) fn settings_back_label(&self) -> &'static str {
+        if self.showing_changelog() {
+            "Back to settings"
+        } else {
+            "Back to files"
+        }
+    }
+
+    pub(super) fn settings_back(&mut self) {
+        if self.showing_changelog() {
+            self.open_settings();
+        } else {
+            self.leave_settings();
+        }
     }
 
     /// Follow the expanded row after its height changes, even when it
@@ -120,11 +179,11 @@ impl Desktop {
     fn show_setting(&self, name: &str) {
         if let Some(page) = &self.settings
             && let Some(row) = self
-                .settings_items(&page.query)
+                .settings_items(&page.list.query)
                 .iter()
                 .position(|item| item.name == name)
         {
-            page.nav.scroll.scroll_to_item(row);
+            page.list.nav.scroll.scroll_to_item(row);
         }
     }
 
@@ -143,7 +202,7 @@ impl Desktop {
     fn click_setting(&mut self, command: Command) {
         // Return must never trigger the previous keyboard selection.
         if let Some(page) = &mut self.settings {
-            page.nav.clear_selection();
+            page.list.nav.clear_selection();
             self.activate_setting(command);
         }
     }
@@ -181,14 +240,14 @@ impl Desktop {
         let page = self.settings.as_mut().unwrap();
         match key {
             "w" if command && !e.is_held => self.leave_settings(),
-            "left" if m.alt => self.leave_settings(),
+            "left" if m.alt && !e.is_held => self.settings_back(),
             "escape" if e.is_held => {}
             "escape" if page.draft.is_some() => page.draft = None,
-            "escape" if page.searching || !page.query.is_empty() => {
+            "escape" if page.searching || !page.list.query.is_empty() => {
                 page.filter(String::new());
                 page.searching = false;
             }
-            "escape" => self.leave_settings(),
+            "escape" => self.settings_back(),
             "f" if command => page.search(),
             "enter" if page.draft.is_some() && !e.is_held => self.save_setting(),
             _ if command || m.alt || page.draft.is_some() => return false,
@@ -205,14 +264,18 @@ impl Desktop {
     }
 
     fn navigate_settings(&mut self, key: &str, shift: bool) {
-        let rows = self.settings_items(&self.settings.as_ref().unwrap().query);
+        let page = self.settings.as_ref().unwrap();
+        if page.parent.is_some() {
+            return self.navigate_changes(key, shift);
+        }
+        let rows = self.settings_items(&page.list.query);
         let mut commands = Vec::new();
         for (row, item) in rows.iter().enumerate() {
             for (name, command) in item.commands() {
                 commands.push((name, command, row));
             }
         }
-        let nav = &mut self.settings.as_mut().unwrap().nav;
+        let nav = &mut self.settings.as_mut().unwrap().list.nav;
         if matches!(key, "enter" | "space") {
             if let Some((_, command, _)) = commands
                 .into_iter()

@@ -392,6 +392,7 @@ mod tests {
             let path = target.path.clone();
             let mut updates = Updates {
                 state: Update::Ready("1.0.0".parse().unwrap(), ready(&target)),
+                changelog: Vec::new(),
                 target: Target::InPlace(target),
                 task: None,
                 restart,

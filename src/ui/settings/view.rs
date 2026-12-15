@@ -8,8 +8,9 @@ impl Desktop {
         let p = self.palette;
         let column = Column::new(self.layout.width, self.layout.shelf);
         let Column { width, inset, .. } = column;
-        // Hover fills extend past the text so labels line up with the page title.
-        let row_width = width + 2. * ROW_INSET;
+        let title = page.title();
+        let changelog = page.parent.is_some();
+        let title_width = if changelog { 136. } else { 112. };
         let header = row()
             .ml(px(inset))
             .w(px(width))
@@ -17,40 +18,93 @@ impl Desktop {
             .justify_between()
             .h(px(column.header_height))
             .child(
-                word("Settings")
+                word(title)
                     .text_size(px(23.))
                     .line_height(px(30.))
                     .font_weight(STRONG)
                     .id("settings-title")
                     .role(Role::Heading)
                     .aria_level(1)
-                    .aria_label("Settings"),
+                    .aria_label(title),
             )
-            .child(self.settings_search(page, (width - 112.).min(254.), cx));
+            .child(self.settings_search(page, (width - title_width).min(254.), cx));
         let mut rows = col()
             .flex_1()
             .w_full()
             .pl(px(inset - ROW_INSET))
             .pb(px(12.))
-            .id("settings-scroll")
-            .track_scroll(&page.nav.scroll)
+            .id(if changelog {
+                "changelog-scroll"
+            } else {
+                "settings-scroll"
+            })
+            .track_scroll(&page.list.nav.scroll)
             .overflow_y_scroll();
-        let items = self.settings_items(&page.query);
-        if items.is_empty() {
+        let contents = if changelog {
+            self.change_rows(page, width, cx)
+        } else {
+            self.preference_rows(page, width, cx)
+        };
+        if contents.is_empty() {
             rows = rows.child(
                 col()
                     .ml(px(ROW_INSET))
                     .w(px(width))
                     .pt(px(24.))
                     .gap(px(8.))
-                    .child(self.sentence("No matching settings", "Try another search"))
+                    .child(self.sentence(
+                        if changelog {
+                            "No matching releases"
+                        } else {
+                            "No matching settings"
+                        },
+                        "Try another search",
+                    ))
                     .child(row().child(kit::secondary("Clear search", p).tap(
                         "clear-empty",
                         cx,
                         Self::clear_settings_search,
                     ))),
             );
+        } else {
+            rows = rows.children(contents);
         }
+        col()
+            .flex_1()
+            .h_full()
+            .bg(p.surface)
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|d, _, _, cx| {
+                    d.settings_back();
+                    cx.notify();
+                }),
+            )
+            .child(self.settings_rail(&column, cx))
+            .child(
+                Reveal::Inline.show(
+                    if changelog {
+                        "changelog-page"
+                    } else {
+                        "settings-page"
+                    },
+                    col()
+                        .flex_1()
+                        .child(header)
+                        .child(rows)
+                        .id("settings-page-body")
+                        .role(Role::Group)
+                        .aria_label(title),
+                ),
+            )
+    }
+
+    fn preference_rows(&self, page: &Page, width: f32, cx: &Context<Self>) -> Vec<Div> {
+        let p = self.palette;
+        // Hover fills extend past the text so labels line up with the page title.
+        let row_width = width + 2. * ROW_INSET;
+        let items = self.settings_items(&page.list.query);
+        let mut contents = Vec::with_capacity(items.len());
         let mut previous = None;
         for (index, item) in items.iter().enumerate() {
             let first = previous != Some(item.section);
@@ -89,38 +143,16 @@ impl Desktop {
             } else {
                 self.preference(item, page, row_width, cx)
             };
-            rows = rows.child(section.child(content));
+            contents.push(section.child(content));
         }
-        col()
-            .flex_1()
-            .h_full()
-            .bg(p.surface)
-            .on_mouse_down(
-                MouseButton::Navigate(NavigationDirection::Back),
-                cx.listener(|d, _, _, cx| {
-                    d.leave_settings();
-                    cx.notify();
-                }),
-            )
-            .child(self.settings_rail(&column, cx))
-            .child(
-                Reveal::Inline.show(
-                    "settings-page",
-                    col()
-                        .flex_1()
-                        .child(header)
-                        .child(rows)
-                        .id("settings-page-body")
-                        .role(Role::Group)
-                        .aria_label("Settings"),
-                ),
-            )
+        contents
     }
 
     fn settings_rail(&self, column: &Column, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let l = &self.layout;
         let room = l.width - l.shelf;
+        let back = self.settings_back_label();
         let toggle = !self.view.shelf && l.width >= WITH_SHELF;
         let lead = if cfg!(target_os = "macos") {
             (window::LIGHTS - l.shelf).max(8.)
@@ -166,11 +198,11 @@ impl Desktop {
                         .rounded(px(radius::CONTROL))
                         .hover(move |s| s.bg(p.hover))
                         .child(glyph(Icon::Back, p.ink_2).size(px(19.)))
-                        .child(detail("Back to files", p.ink_2))
-                        .tap("back-to-files", cx, Self::leave_settings)
+                        .child(detail(back, p.ink_2))
+                        .tap("settings-back", cx, Self::settings_back)
                         .role(Role::Button)
-                        .aria_label("Back to files")
-                        .tooltip(hint("Back to files   Esc", p)),
+                        .aria_label(back)
+                        .tooltip(hint(format!("{back}   Esc"), p)),
                 );
         }
         rail = rail
@@ -223,11 +255,12 @@ impl Desktop {
             .rounded(px(radius::FIELD))
             .when(active, |s| kit::ring(s, p.focus))
             .child(glyph(Icon::Search, p.ink_2).size(px(19.)))
-            .child(self.editor(Field::SettingsSearch, &page.query, "Search settings"))
-            .when(!active && page.query.is_empty() && width >= 210., |s| {
-                s.child(kit::caps("Ctrl F", p).mr(px(4.)))
-            })
-            .when(!page.query.is_empty(), |s| {
+            .child(self.editor(Field::SettingsSearch, &page.list.query, page.hint()))
+            .when(
+                !active && page.list.query.is_empty() && width >= 210.,
+                |s| s.child(kit::caps("Ctrl F", p).mr(px(4.))),
+            )
+            .when(!page.list.query.is_empty(), |s| {
                 s.child(
                     control(Icon::Close, p)
                         .size(px(24.))
@@ -245,6 +278,6 @@ impl Desktop {
             })
             .cursor_text()
             .role(Role::Button)
-            .aria_label("Search settings")
+            .aria_label(page.hint())
     }
 }

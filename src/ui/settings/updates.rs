@@ -1,6 +1,8 @@
 //! The installed version and the action available for this installation.
 use super::*;
-use crate::model::updates::{RELEASES, Setup, Update};
+use crate::model::updates::{Setup, Update};
+
+pub(super) const NOTES: &str = "Release notes";
 
 impl Desktop {
     pub(super) fn update_items(&self, rows: &mut Vec<Item>) {
@@ -38,8 +40,8 @@ impl Desktop {
         }
         rows.push(Item::new(
             Updates,
-            "Release notes",
-            Button("View on GitHub", |d| d.app.open_local(RELEASES.into())),
+            NOTES,
+            Button("View changelog", Self::open_changelog),
         ));
         let check = Button("Check for updates", |d| d.app.check_updates());
         let (note, action) = match &updates.state {

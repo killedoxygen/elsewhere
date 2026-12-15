@@ -1,8 +1,10 @@
 //! One update at a time. Workers may only prepare a replacement. The window
 //! authorizes installation once the normal close checks have passed.
+mod changelog;
 mod install;
 mod release;
 mod setup;
+pub use changelog::Entry;
 pub use setup::Setup;
 
 use super::{Event, Model};
@@ -46,6 +48,7 @@ impl Update {
 
 pub struct Updates {
     pub state: Update,
+    changelog: Vec<Entry>,
     target: Target,
     task: Option<JoinHandle<()>>,
     pub restart: bool,
@@ -55,6 +58,7 @@ impl Updates {
     pub(super) fn new() -> Self {
         Self {
             state: Update::Idle,
+            changelog: changelog::history(&changelog::INSTALLED, Vec::new()),
             target: Target::detect(),
             task: None,
             restart: false,
@@ -133,12 +137,14 @@ impl Model {
         self.updates.state = Update::Checking;
         let send = self.send.clone();
         self.updates.task = Some(self.runtime.spawn(async move {
-            let state = match release::check().await {
-                Ok(Some(package)) => Update::Available(package),
-                Ok(None) => Update::Current,
-                Err(err) => Update::failed("check for updates", err),
+            let (state, notes) = match release::check().await {
+                Ok((package, notes)) => (
+                    package.map_or(Update::Current, Update::Available),
+                    Some(notes),
+                ),
+                Err(err) => (Update::failed("check for updates", err), None),
             };
-            send.send(Event::Update(task::id(), state));
+            send.send(Event::Update(task::id(), state, notes));
         }));
     }
 
@@ -165,16 +171,19 @@ impl Model {
                 Ok(payload) => Update::Ready(package.version, payload),
                 Err(err) => Update::failed("prepare the update", err),
             };
-            send.send(Event::Update(task::id(), state));
+            send.send(Event::Update(task::id(), state, None));
         }));
     }
 
-    pub(super) fn update_result(&mut self, id: task::Id, state: Update) {
+    pub(super) fn update_result(&mut self, id: task::Id, state: Update, notes: Option<Vec<Entry>>) {
         // A cancelled worker may already have put its result in the queue.
         if self.updates.task.as_ref().map(JoinHandle::id) != Some(id) {
             return;
         }
         self.updates.task = None;
+        if let Some(notes) = notes {
+            self.updates.changelog = notes;
+        }
         self.updates.state = state;
         if matches!(self.updates.state, Update::Available(_)) && self.preferences.auto_update {
             self.download_update();

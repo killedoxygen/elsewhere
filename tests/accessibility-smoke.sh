@@ -110,6 +110,28 @@ key ctrl+comma
 accessible "button" "Back to files"
 key End
 focus "button" "Check for updates"
+# The changelog has its own search and returns to the previous settings
+# selection. This exercises the bundled history with automatic checks off.
+key Up
+focus "button" "View changelog"
+key Return
+accessible "button" "Back to settings"
+accessible "button" "Search changes"
+key ctrl+f
+xdotool type --delay 25 "dev.2 aliases"
+key Down
+focus "button" "View 0.0.1-dev.2 on GitHub"
+key Escape End
+focus "button" "View 0.0.1-dev on GitHub"
+key Escape
+focus "button" "View changelog"
+key ctrl+f
+xdotool type --delay 25 "release notes"
+key Down Return
+accessible "button" "Back to settings"
+click 24 411
+focus "button" "View changelog"
+key Escape
 key Home
 focus "radio button" "System" CHECKED
 key Right Right Down

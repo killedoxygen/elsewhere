@@ -55,6 +55,8 @@ The Windows ZIP, macOS app and Linux AppImage check GitHub Releases at startup a
 
 Open **Settings → Updates** to see the installed version and check for a new build. When an update is ready, close Elsewhere normally to install it, choose **Restart now** in the notification, or use **Update and restart** in Settings. The usual prompts for active transfers and files in your editor still apply. Closing during a download discards the incomplete update.
 
+Choose **View changelog** to search [release notes](CHANGELOG.md) offline. Update checks add newer release summaries to the list. Select a version number to open its full release on GitHub.
+
 Turn off **Install updates on close** for manual updates. Choose **Check for updates**, then **Download update** and **Update and restart** when you’re ready. The app needs write access to its installation folder.
 
 For Linux DEB, RPM and tarball installations or source builds, Settings offers manual checks and a link to the releases. Upgrade using your package manager, a new archive or a rebuild. The desktop release workflow enables self-updating with `--features self-update`. Headless commands never check for updates.

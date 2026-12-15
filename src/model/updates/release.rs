@@ -1,5 +1,6 @@
 //! GitHub Releases is the trust source for both the version and the asset digest.
 //! Derive download URLs from the repository, tag and package naming convention.
+use super::changelog::{self, Entry};
 use anyhow::{Context, Result, ensure};
 use hex::FromHex;
 use reqwest::{Client, Response};
@@ -18,7 +19,19 @@ struct Release {
     tag_name: String,
     draft: bool,
     prerelease: bool,
+    published_at: Option<String>,
+    body: Option<String>,
     assets: Vec<Asset>,
+}
+
+impl Release {
+    fn version_for(&self, current: &Version) -> Option<Version> {
+        let version = Version::parse(self.tag_name.strip_prefix('v')?).ok()?;
+        if self.draft || (current.pre.is_empty() && (self.prerelease || !version.pre.is_empty())) {
+            return None;
+        }
+        Some(version)
+    }
 }
 
 #[derive(Deserialize)]
@@ -46,8 +59,8 @@ fn client() -> Result<Client> {
         .build()?)
 }
 
-pub async fn check() -> Result<Option<Package>> {
-    let current = Version::parse(env!("CARGO_PKG_VERSION"))?;
+pub async fn check() -> Result<(Option<Package>, Vec<Entry>)> {
+    let current = &*changelog::INSTALLED;
     // A long run of prereleases can push the stable build off the first page.
     let stable = current.pre.is_empty();
     let url = if stable {
@@ -74,31 +87,44 @@ pub async fn check() -> Result<Option<Package>> {
     } else {
         serde_json::from_slice(&data)?
     };
-    select(
-        releases,
-        &current,
+    let package = select(
+        &releases,
+        current,
         std::env::consts::OS,
         std::env::consts::ARCH,
-    )
+    )?;
+    Ok((package, notes(&releases, current)))
+}
+
+fn notes(releases: &[Release], current: &Version) -> Vec<Entry> {
+    let feed = releases
+        .iter()
+        .filter_map(|release| {
+            let version = release.version_for(current)?;
+            Some(Entry::published(
+                version,
+                release.published_at.as_deref(),
+                release.body.as_deref().unwrap_or_default(),
+            ))
+        })
+        .collect();
+    changelog::history(current, feed)
 }
 
 fn select(
-    releases: Vec<Release>,
+    releases: &[Release],
     current: &Version,
     os: &str,
     arch: &str,
 ) -> Result<Option<Package>> {
     let newest = releases
-        .into_iter()
+        .iter()
         .filter_map(|release| {
-            let version = Version::parse(release.tag_name.strip_prefix('v')?).ok()?;
-            if release.draft
-                || (current.pre.is_empty() && (release.prerelease || !version.pre.is_empty()))
-                || !version.cmp_precedence(current).is_gt()
-            {
-                return None;
-            }
-            Some((version, release.assets))
+            let version = release.version_for(current)?;
+            version
+                .cmp_precedence(current)
+                .is_gt()
+                .then_some((version, &release.assets))
         })
         .max_by(|a, b| a.0.cmp_precedence(&b.0));
     let Some((version, assets)) = newest else {
@@ -106,7 +132,7 @@ fn select(
     };
     let name = asset_name(&version, os, arch);
     let asset = assets
-        .into_iter()
+        .iter()
         .find(|a| a.name == name && a.state == "uploaded")
         .context("No matching download for this computer")?;
     ensure!(
@@ -181,7 +207,7 @@ mod tests {
     }
 
     fn newest(current: &str, list: Vec<Release>) -> Option<Version> {
-        select(list, &current.parse().unwrap(), "linux", "x86_64")
+        select(&list, &current.parse().unwrap(), "linux", "x86_64")
             .unwrap()
             .map(|p| p.version)
     }
@@ -195,11 +221,28 @@ mod tests {
         let mut flagged = release("2.0.0");
         flagged.prerelease = true;
         let releases = vec![draft, preview, flagged, release("bogus"), release("1.2.0")];
+        let current = Version::new(1, 0, 0);
+        let log = notes(&releases, &current);
+        assert_eq!(log[0].version, Version::new(1, 2, 0));
+        assert_eq!(log[1].version, current);
         assert_eq!(newest("1.0.0", releases), Some(Version::new(1, 2, 0)));
         assert_eq!(
             newest("1.2.0", vec![release("1.2.0+build"), release("1.1.0")]),
             None
         );
+    }
+
+    #[test]
+    fn notes_survive_missing_metadata_and_cover_skipped_releases() {
+        let mut next = release("1.1.0");
+        next.body = Some("Switch folders with the keyboard.\n\n## Downloads".into());
+        next.published_at = Some("invalid".into());
+        let feed = [next, release("1.2.0"), release("1.1.0")];
+        let log = notes(&feed, &Version::new(1, 0, 0));
+        assert_eq!(log[0].version, Version::new(1, 2, 0));
+        assert_eq!(log[1].summary, "Switch folders with the keyboard.");
+        assert!(log[1].date.is_none());
+        assert_eq!(log[2].version, Version::new(1, 0, 0));
     }
 
     #[test]
@@ -219,14 +262,14 @@ mod tests {
     fn require_the_exact_uploaded_asset_and_its_digest() {
         let v = Version::new(1, 0, 0);
         let mut r = release("1.1.0");
-        assert!(select(vec![release("1.1.0")], &v, "windows", "aarch64").is_err());
+        assert!(select(&[release("1.1.0")], &v, "windows", "aarch64").is_err());
         // The installer can appear before the update ZIP in GitHub's asset list.
         let mut installer = release("1.1.0").assets.pop().unwrap();
         installer.name = "elsewhere-1.1.0-macos-arm64.dmg".into();
         installer.digest = Some(format!("sha256:{}", "cd".repeat(32)));
         r.assets[0].name = "elsewhere-1.1.0-macos-arm64.zip".into();
         r.assets.insert(0, installer);
-        let package = select(vec![r], &v, "macos", "aarch64").unwrap().unwrap();
+        let package = select(&[r], &v, "macos", "aarch64").unwrap().unwrap();
         assert_eq!(package.digest, [0xab; 32]);
         for digest in [
             None,
@@ -235,17 +278,17 @@ mod tests {
         ] {
             let mut r = release("1.1.0");
             r.assets[0].digest = digest;
-            assert!(select(vec![r], &v, "linux", "x86_64").is_err());
+            assert!(select(&[r], &v, "linux", "x86_64").is_err());
         }
         let mut r = release("1.1.0");
         r.assets[0].size = MAX_PACKAGE + 1;
-        assert!(select(vec![r], &v, "linux", "x86_64").is_err());
+        assert!(select(&[r], &v, "linux", "x86_64").is_err());
     }
 
     #[tokio::test]
     async fn only_a_complete_response_can_be_prepared() {
         let package = select(
-            vec![release("1.1.0")],
+            &[release("1.1.0")],
             &Version::new(1, 0, 0),
             "linux",
             "x86_64",
