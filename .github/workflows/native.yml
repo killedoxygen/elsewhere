@@ -133,6 +133,14 @@ jobs:
       - name: Replace a disposable installation with this package
         shell: bash
         run: |
+          # A fresh Linux runner lacks the X11 bridge. Use the same libraries
+          # as the installed AppImage without another package-manager setup.
+          if [[ $RUNNER_OS == Linux ]]; then
+            chmod +x target/packages/*.AppImage
+            target/packages/*.AppImage --appimage-extract >/dev/null
+            test -s squashfs-root/usr/lib/libxkbcommon-x11.so.0
+            export LD_LIBRARY_PATH="$PWD/squashfs-root/usr/lib"
+          fi
           test_bin=target/packages/updater-test
           if [[ $RUNNER_OS == Windows ]]; then test_bin+=.exe; fi
           chmod +x "$test_bin"
