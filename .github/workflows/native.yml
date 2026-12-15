@@ -1,0 +1,141 @@
+name: Native checks and distribution
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
+      target:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TARGET: ${{ inputs.target }}
+  RUSTUP_TOOLCHAIN: stable
+
+# Keep checks and distribution on independent runners. Only the small native
+# updater check needs both outputs, and it runs once per matching target.
+jobs:
+  checks:
+    runs-on: ${{ inputs.os }}
+    steps:
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target ${{ inputs.target }} --no-self-update
+      # On Windows the runner's temp drive has 8.3 aliases disabled. AWS-LC
+      # otherwise records a short source path that can change after extraction.
+      - &registry
+        name: Keep Windows crate paths stable
+        if: runner.os == 'Windows'
+        run: '"CARGO_HOME=$env:RUNNER_TEMP\cargo" >> $env:GITHUB_ENV'
+      - &cache
+        name: Restore Rust dependencies and compiled crates
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: desktop-${{ inputs.os }}-${{ inputs.target }}-${{ github.job }}
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - &linux
+        name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: bash .github/scripts/linux-deps.sh ${{ github.job }}
+      - run: cargo +stable fmt --all --check
+        if: inputs.target == 'x86_64-unknown-linux-gnu'
+      - run: cargo +stable clippy --locked --target ${{ inputs.target }} --all-targets -- -D warnings
+      - run: cargo +stable test --locked --target ${{ inputs.target }}
+      - name: macOS file transfers and recovery
+        if: runner.os == 'macOS'
+        env:
+          SFTP_SERVER: /usr/libexec/sftp-server
+        run: |
+          cargo +stable test --locked --target "$TARGET" openssh_ -- --ignored
+          cargo +stable build --locked --target "$TARGET"
+          ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" python3 tests/automation.py
+      - name: OpenSSH and desktop integration
+        if: runner.os == 'Linux'
+        run: |
+          cargo +stable test --locked --target "$TARGET" openssh_ -- --ignored
+          cargo +stable build --locked --target "$TARGET"
+          ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" bash .github/scripts/linux-smoke.sh
+      - name: Keep the failing native frame
+        if: failure() && runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: layout-failure-${{ inputs.target }}
+          path: ${{ runner.temp }}/layout-failures/
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Locate the compiled updater test
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          python=python3
+          if [[ $RUNNER_OS == Windows ]]; then python=python; fi
+          cargo +stable test --locked --target "$TARGET" --no-run --message-format=json |
+            "$python" .github/scripts/updater-test.py
+      - name: Keep the native updater test for this run
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: updater-${{ inputs.target }}
+          path: updater-test*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+
+  package:
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ inputs.os }}
+    steps:
+      - *checkout
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --target ${{ inputs.target }} --no-self-update
+      - *registry
+      - *cache
+      - *linux
+      - name: Build and package
+        shell: bash
+        run: |
+          cargo +stable build --release --locked --features self-update --target "$TARGET"
+          bash packaging/package.sh "$TARGET"
+      - name: Verify Mac installation and update packages
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/verify.sh target/packages/*-macos-arm64.dmg
+      - name: Test the packaged AppImage
+        if: runner.os == 'Linux'
+        run: |
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE"/target/packages/*.AppImage --appimage-extract >/dev/null)
+          app="$RUNNER_TEMP/squashfs-root"
+          test -s "$app/usr/lib/libxkbcommon.so.0"
+          ELSEWHERE_BIN="$app/AppRun" tests/desktop-smoke.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: elsewhere-${{ inputs.target }}
+          path: target/packages/
+          if-no-files-found: error
+          compression-level: 0
+
+  verify:
+    needs: [checks, package]
+    runs-on: ${{ inputs.os }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: '*-${{ inputs.target }}'
+          path: target/packages
+          merge-multiple: true
+      - name: Replace a disposable installation with this package
+        shell: bash
+        run: |
+          test_bin=target/packages/updater-test
+          if [[ $RUNNER_OS == Windows ]]; then test_bin+=.exe; fi
+          chmod +x "$test_bin"
+          "$test_bin" model::updates::install::replace_packaged_app --ignored --exact |
+            tee update-result
+          grep -q '^test result: ok. 1 passed' update-result

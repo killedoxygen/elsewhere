@@ -2,10 +2,10 @@ name: Desktop
 on:
   push:
     branches: [main]
-    paths-ignore: ['site/**', '.github/workflows/site.yml']
+    paths-ignore: ['site/**', '.github/workflows/site.yml', 'docs/**', 'design/**', 'README.md']
     tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*']
   pull_request:
-    paths-ignore: ['site/**', '.github/workflows/site.yml']
+    paths-ignore: ['site/**', '.github/workflows/site.yml', 'docs/**', 'design/**', 'README.md']
   workflow_dispatch:
 
 permissions:
@@ -57,82 +57,10 @@ jobs:
             target: x86_64-pc-windows-msvc
           - os: windows-11-arm
             target: aarch64-pc-windows-msvc
-    runs-on: ${{ matrix.os }}
-    env:
-      TARGET: ${{ matrix.target }}
-      RUSTUP_TOOLCHAIN: stable
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Install stable Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target ${{ matrix.target }} --no-self-update
-      - name: Restore Rust dependencies and compiled crates
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: desktop-${{ matrix.os }}-${{ matrix.target }}
-          cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Install Linux desktop and packaging dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y openssh-server openssh-sftp-server xvfb xauth xdotool \
-            libgl1-mesa-dri libegl1 mesa-vulkan-drivers libvulkan1 libfontconfig1 \
-            libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libxcursor1 libxi6 libxrandr2 \
-            desktop-file-utils rpm patchelf imagemagick python3-pil \
-            dbus at-spi2-core gir1.2-atspi-2.0 python3-gi libglib2.0-bin
-          sudo mkdir -p /run/sshd
-      - run: cargo +stable fmt --all --check
-        if: matrix.target == 'x86_64-unknown-linux-gnu'
-      - run: cargo +stable clippy --locked --target ${{ matrix.target }} --all-targets -- -D warnings
-      - run: cargo +stable test --locked --target ${{ matrix.target }}
-      - name: macOS file transfers and recovery
-        if: runner.os == 'macOS'
-        env:
-          SFTP_SERVER: /usr/libexec/sftp-server
-        run: |
-          cargo +stable test --locked --target "$TARGET" openssh_ -- --ignored
-          cargo +stable build --locked --target "$TARGET"
-          ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" python3 tests/automation.py
-      - name: OpenSSH and desktop integration
-        if: runner.os == 'Linux'
-        run: |
-          cargo +stable test --locked --target "$TARGET" openssh_ -- --ignored
-          cargo +stable build --locked --target "$TARGET"
-          ELSEWHERE_BIN="target/$TARGET/debug/elsewhere" bash .github/scripts/linux-smoke.sh
-      - name: Keep the failing native frame
-        if: failure() && runner.os == 'Linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: layout-failure-${{ matrix.target }}
-          path: ${{ runner.temp }}/layout-failures/
-          if-no-files-found: ignore
-          retention-days: 3
-      - name: Build and package
-        if: github.event_name != 'pull_request'
-        shell: bash
-        run: |
-          cargo +stable build --release --locked --features self-update --target "$TARGET"
-          bash packaging/package.sh "$TARGET"
-          cargo +stable test --locked --target "$TARGET" model::updates::install::replace_packaged_app -- --ignored --exact
-      - name: Verify Mac installation and update packages
-        if: runner.os == 'macOS' && github.event_name != 'pull_request'
-        run: bash packaging/macos/verify.sh target/packages/*-macos-arm64.dmg
-      - name: Test the packaged AppImage
-        if: runner.os == 'Linux' && github.event_name != 'pull_request'
-        run: |
-          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE"/target/packages/*.AppImage --appimage-extract >/dev/null)
-          app="$RUNNER_TEMP/squashfs-root"
-          test -s "$app/usr/lib/libxkbcommon.so.0"
-          ELSEWHERE_BIN="$app/AppRun" tests/desktop-smoke.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: github.event_name != 'pull_request'
-        with:
-          name: elsewhere-${{ matrix.target }}
-          path: target/packages/
-          if-no-files-found: error
-          compression-level: 0
+    uses: ./.github/workflows/native.yml
+    with:
+      os: ${{ matrix.os }}
+      target: ${{ matrix.target }}
 
   release:
     needs: [source, desktop]

@@ -82,7 +82,7 @@ CONTROL
     ;;
   *-pc-windows-*)
     cp "$bin/elsewhere.exe" crates/kit/assets/Inter-OFL.txt "$stage/"
-    (cd "$stage" && 7z a -tzip -mx=9 elsewhere.zip elsewhere.exe Inter-OFL.txt && 7z t elsewhere.zip)
+    (cd "$stage" && 7z a -tzip -mx=5 elsewhere.zip elsewhere.exe Inter-OFL.txt && 7z t elsewhere.zip)
     mv "$stage/elsewhere.zip" "$output/elsewhere-$version-windows-$arch.zip"
     ;;
   *) echo "Unsupported target $target" >&2; exit 1 ;;
