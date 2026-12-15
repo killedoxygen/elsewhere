@@ -1,4 +1,16 @@
 use super::*;
+
+#[test]
+fn select_all_before_the_first_listing_is_empty() {
+    for mode in Mode::ALL {
+        let mut pane = Folder::new(Location::Remote("/".into()));
+        pane.set_mode(mode);
+        pane.select_all();
+        assert!(pane.selected.is_empty());
+        assert_eq!(pane.selected_bytes(), 0);
+    }
+}
+
 #[test]
 fn focus_follows_selected_files_when_the_listing_refreshes() {
     let path = Location::Remote("/".into());

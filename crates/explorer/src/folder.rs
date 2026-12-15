@@ -356,7 +356,10 @@ impl Folder {
     // Folder bytes are always zero. In reverse order the file prefix is
     // the total less the suffix of the ascending list.
     fn prefix(&self, end: usize) -> u128 {
-        if self.nested() {
+        if end == 0 {
+            // Before the first listing arrives neither index has been built.
+            0
+        } else if self.nested() {
             self.tree.bytes[end]
         } else if self.descending && end > self.visible.folders {
             let n = self.visible.len();
