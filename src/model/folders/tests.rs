@@ -156,3 +156,73 @@ fn resizing_and_rotating_an_inner_divider_leaves_its_parent_untouched() {
     assert_eq!(f.active, PaneId::SECOND);
     assert_eq!(f.pair(), [PaneId::FIRST, PaneId::SECOND]);
 }
+
+#[test]
+fn projecting_a_split_does_not_change_focus_tabs_or_transfer_targets() {
+    let mut f = folders();
+    let source = PaneId::SECOND;
+    let a = f.open(source, Place::Host("archive".into()));
+    let b = f.open(source, Place::Host("studio".into()));
+    f.tab_mut(a).unwrap().ticked = true;
+    let original = f.tree.clone();
+    let (preview, slot) = f.preview_split(source, Direction::Left);
+    assert_eq!(f.tree, original);
+    assert_eq!(f.active, source);
+    assert_eq!(f.front(source).id, b);
+    assert_eq!(f.count(source), 3);
+    assert_eq!(f.targets(PaneId::FIRST).len(), 2);
+
+    let new = f.place(source, source, Direction::Left);
+    assert_eq!(f.tree, preview);
+    assert_eq!(slot, new);
+    assert_eq!(f.panes(), [PaneId::FIRST, new, source]);
+    assert_eq!(f.active, new);
+    assert_eq!(f.other(new), Some(source));
+    assert_eq!(
+        f.targets(new).iter().map(|t| t.id).collect::<Vec<_>>(),
+        [a, b]
+    );
+    f.close(f.front(new).id);
+    assert_eq!(f.tree, original);
+    assert_eq!(f.front(source).id, b);
+}
+
+#[test]
+fn the_first_tab_fills_the_window_and_preserves_input() {
+    let mut f = folders();
+    f.close(2);
+    f.close(1);
+    let source = f.active;
+    f.front_mut(source).ask.address = "unfinished".into();
+    let (tree, target) = f.preview_split(source, Direction::Up);
+    assert_eq!(tree, Tile::Pane(source));
+    assert_eq!(f.split(source, Axis::Rows), target);
+    assert_eq!(f.panes(), [source]);
+    assert_eq!(f.count(source), 1);
+    assert_eq!(f.front(source).ask.address, "unfinished");
+}
+
+#[test]
+fn placement_always_adds_one_tab_and_leaves_every_pane_occupied() {
+    let mut f = folders();
+    let original = f.tree.clone();
+    for edge in [
+        Direction::Left,
+        Direction::Down,
+        Direction::Right,
+        Direction::Up,
+    ] {
+        let before = f.iter().count();
+        let target = f.place(PaneId::FIRST, PaneId::SECOND, edge);
+        assert_eq!(f.other(target), Some(PaneId::FIRST));
+        assert_eq!(f.iter().count(), before + 1);
+        assert_eq!(f.pane_count(), 3);
+        for id in f.panes() {
+            assert_eq!(f.count(id), 1);
+            assert_eq!(f.side_of(f.front(id).id), Some(id));
+        }
+        f.close(f.front(target).id);
+        assert_eq!(f.tree, original);
+        assert_eq!(f.pair(), [PaneId::FIRST, PaneId::SECOND]);
+    }
+}

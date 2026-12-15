@@ -22,7 +22,6 @@ impl Desktop {
             .retain(|pane, _| self.layout.panes.iter().any(|(id, _)| id == pane));
         let l = &self.layout;
         let p = self.palette;
-        let floating = !self.view.shelf && self.settings.is_none() && !cx.has_active_drag();
         let mut layout = row().size_full().relative().items_stretch();
         if l.shelf > 0. {
             // The shelf keeps its full internal measure as it is exposed.
@@ -147,7 +146,11 @@ impl Desktop {
                 layout = layout.child(self.divider(divider, cx));
             }
         }
-        layout.when(floating, |s| s.child(self.settings_corner(cx)))
+        let floating = !self.view.shelf && self.placement.is_none() && !cx.has_active_drag();
+        layout
+            .when(floating, |s| s.child(self.settings_corner(cx)))
+            .children(self.handoff_view())
+            .children(self.placement_view(cx))
     }
 
     /// What is being typed to jump to a name, shown at the folder's foot while it lasts.

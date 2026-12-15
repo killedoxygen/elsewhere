@@ -18,7 +18,7 @@ pub use find::Search;
 pub use pictures::{Picture, PictureId, Pictures};
 pub use preview::{Preview, Versions};
 
-use super::{Axis, PaneId, Tile};
+use super::{Axis, Direction, PaneId, Tile};
 use engine::transfer::Node;
 use explorer::{Folder, Location};
 use std::{collections::VecDeque, path::PathBuf, time::Instant};

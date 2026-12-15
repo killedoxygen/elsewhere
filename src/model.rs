@@ -13,7 +13,7 @@ mod rows;
 mod sessions;
 mod tabs;
 mod tiles;
-pub use tiles::{Axis, PaneId, Tile};
+pub use tiles::{Axis, Direction, PaneId, Tile};
 mod transfers;
 pub mod updates;
 

@@ -130,6 +130,18 @@ impl Desktop {
         // The transfer list moves between the shelf and popover only once.
         // Never mount two interactive copies during the closing frames.
         self.view.shelf = shelf > 0.;
+        if !cx.has_active_drag()
+            && self
+                .placement
+                .as_ref()
+                .is_some_and(placement::Placement::dragging)
+        {
+            self.placement = None;
+        }
+        if let Some(layout) = self.preview_layout(width, height, shelf, w) {
+            self.layout = layout;
+            return;
+        }
         let folders = &self.app.folders;
         let compare;
         let tree = if self.comparing() {
@@ -154,6 +166,7 @@ impl Desktop {
             folders.active,
             self.view.zoom && !self.comparing(),
         );
+        self.advance_handoff(w, snap);
     }
 
     pub(super) fn update_motion(&mut self, w: &Window, cx: &mut Context<Self>) {

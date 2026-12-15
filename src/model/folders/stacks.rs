@@ -1,5 +1,5 @@
 //! Stable identities, focus and tab order. Geometry belongs to the split tree.
-use super::{Axis, Location, PaneId, Place, Tab, TabId, Tile};
+use super::{Axis, Direction, Location, PaneId, Place, Tab, TabId, Tile};
 
 #[derive(Default)]
 struct Stack {
@@ -129,36 +129,68 @@ impl Folders {
         self.pair()[side as usize]
     }
 
-    pub fn split(&mut self, pane: PaneId, axis: Axis) -> PaneId {
-        if self.empty() {
-            self.open(pane, Place::Asking);
-        }
-        let new = self.add_pane(pane, axis);
-        self.open(new, Place::Asking);
-        new
+    /// A preview has exactly one incoming tab. With no existing tab the
+    /// incoming one occupies the whole window, just as it will on commit.
+    pub fn preview_split(&self, pane: PaneId, edge: Direction) -> (Tile, PaneId) {
+        let mut tree = self.tree.clone();
+        let target = if self.empty() {
+            pane
+        } else {
+            let next = PaneId(self.next_pane);
+            assert!(tree.split(pane, next, edge));
+            next
+        };
+        (tree, target)
     }
 
-    /// Keep a tab's live state, including selections and any login prompt.
-    pub fn split_off(&mut self, tab: TabId, axis: Axis) {
+    pub fn split(&mut self, pane: PaneId, axis: Axis) -> PaneId {
+        self.place(pane, pane, axis.into())
+    }
+
+    /// The tab owns its space. Creating one tab can split one existing
+    /// stack, regardless of how many steps led to the chosen edge.
+    pub fn place(&mut self, source: PaneId, pane: PaneId, edge: Direction) -> PaneId {
+        let first = self.empty();
+        let id = self.open(pane, Place::Asking);
+        if first {
+            let question = std::mem::take(&mut self.start.ask);
+            self.front_mut(pane).ask = question;
+            return pane;
+        }
+        self.split_off(id, edge);
+        self.previous = Some(source);
+        self.active
+    }
+
+    /// A split needs a tab for both children. Closing or moving the last
+    /// tab out of any stack collapses that leaf in detach.
+    pub fn split_off(&mut self, tab: TabId, edge: impl Into<Direction>) {
         let Some(pane) = self.side_of(tab) else {
             return;
         };
-        if self.count(pane) > 1 {
-            let new = self.add_pane(pane, axis);
-            self.move_to(tab, new);
+        if self.count(pane) < 2 {
+            return;
         }
-    }
-
-    fn add_pane(&mut self, pane: PaneId, axis: Axis) -> PaneId {
-        let new = PaneId(self.next_pane);
+        let (tree, new) = self.preview_split(pane, edge.into());
+        self.detach(pane, tab);
+        self.tree = tree;
         self.next_pane += 1;
-        assert!(self.tree.split(pane, new, axis));
-        self.stacks.insert(new, Stack::default());
+        self.stacks.insert(
+            new,
+            Stack {
+                order: vec![tab],
+                front: tab,
+            },
+        );
         self.focus(pane);
-        new
+        self.bring(tab);
     }
 
     pub fn ensure_other(&mut self, pane: PaneId) -> PaneId {
+        // A saved pair explicitly requests two tabs, even from the welcome page.
+        if self.empty() {
+            self.open(pane, Place::Asking);
+        }
         self.other(pane)
             .unwrap_or_else(|| self.split(pane, Axis::Columns))
     }

@@ -7,6 +7,7 @@ mod keyboard;
 mod menus;
 mod motion;
 mod notices;
+mod placement;
 mod settings;
 mod sheets;
 mod state;
@@ -45,6 +46,8 @@ pub struct Desktop {
     palette: Palette,
     dark: bool,
     layout: Layout,
+    placement: Option<placement::Placement>,
+    handoff: Option<placement::Handoff>,
     menu: Option<(Menu, Point<Pixels>)>,
     navigation: menus::Navigation,
     settings: Option<settings::Page>,
@@ -96,6 +99,7 @@ impl Desktop {
         cx.subscribe(&input, |this, field, _: &kit::input::Changed, cx| {
             let text = field.read(cx).value.clone();
             match this.editing {
+                Some(Field::Placement) => this.type_in_pane(text),
                 Some(Field::Address(tab)) => {
                     if let Some(tab) = this.app.folders.tab_mut(tab) {
                         tab.ask.address = text;
@@ -195,6 +199,8 @@ impl Desktop {
             palette,
             dark,
             layout: Layout::default(),
+            placement: None,
+            handoff: None,
             menu: None,
             navigation: Default::default(),
             settings: None,
@@ -345,7 +351,7 @@ impl Desktop {
     }
 
     fn comparing(&self) -> bool {
-        self.app.comparison.is_open()
+        self.placement.is_none() && self.app.comparison.is_open()
     }
 
     /// The width `text` takes in the standard folder and picker font.
@@ -397,6 +403,9 @@ impl Desktop {
             Some(_) => None,
             None if self.view.transfers && !self.view.shelf => None,
             None if self.settings.is_some() => self.settings.as_ref()?.field(),
+            None if self.placement.as_ref().is_some_and(|p| !p.dragging()) => {
+                Some(Field::Placement)
+            }
             None if self.comparing() => None,
             None => {
                 let active = self.app.folders.active;
@@ -430,6 +439,7 @@ impl Desktop {
         let v = &mut self.view;
         let empty = String::new();
         let (value, request, hint): (&String, &mut Focus, &'static str) = match field {
+            Some(Field::Placement) => (&empty, &mut v.focus_address, connect::ADDRESS_HINT),
             Some(Field::Address(tab)) => (
                 self.app
                     .folders
@@ -576,6 +586,8 @@ impl Render for Desktop {
             .aria_label("Elsewhere")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
+            .on_drag_move(cx.listener(Self::drag_pane))
+            .on_drop(cx.listener(Self::drop_pane))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
                 if this.chrome.moved(e, w) {
                     return;

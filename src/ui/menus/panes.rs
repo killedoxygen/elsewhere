@@ -12,7 +12,7 @@ impl MenuList<'_, '_> {
 }
 
 impl Desktop {
-    pub(super) fn prepare_split(&mut self) {
+    pub(in crate::ui) fn prepare_split(&mut self) {
         self.leave_settings();
         self.close_fields();
         self.app.close_comparison();
@@ -23,8 +23,7 @@ impl Desktop {
     pub(in crate::ui) fn split_pane(&mut self, pane: PaneId, axis: Axis) {
         self.prepare_split();
         self.app.folders.split(pane, axis);
-        self.view.focus_address = Focus::Take;
-        self.app.reload_hosts();
+        self.refresh_picker();
     }
 
     pub(in crate::ui) fn cycle_pane(&mut self, reverse: bool) {
@@ -47,7 +46,10 @@ impl Desktop {
         if f.multiple() {
             m.heading(self.tab_name(f.front(pane)));
         }
-        m.action(Icon::Plus, "New tab", "Ctrl T", Action::NewTab(pane));
+        m.run(Icon::Sidebar, "Place new pane…", "Ctrl T", move |d| {
+            d.start_placement(pane)
+        });
+        m.action(Icon::Plus, "New tab", "Ctrl ⇧ T", Action::NewTab(pane));
         m.run(Icon::ArrowRight, "Split right", "Ctrl \\", move |d| {
             d.split_pane(pane, Axis::Columns)
         });

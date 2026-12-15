@@ -9,6 +9,7 @@ if [[ ${1:-} != --private-session ]]; then
 fi
 
 source "$(dirname "$0")/workspace-fixture.sh"
+source "$(dirname "$0")/drag-fixture.sh"
 export XDG_RUNTIME_DIR="$root/run" XDG_DATA_HOME="$root/data"
 mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME"
 gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
@@ -64,6 +65,27 @@ accessible "button" "Up one folder"
 accessible "button" "View, List"
 accessible "button" "More actions"
 accessible "button" "New tab"
+key ctrl+t Right Up
+accessible "button" "Open new pane"
+key F10
+accessible "menu item" "Split left"
+accessible "menu item" "Undo direction"
+key Escape Escape
+focus "list item" "Home.txt" SELECTED
+# The add key previews the same destination when dragged. Dropping back
+# in the middle keeps the selection. A corner still opens just one pane.
+pick_up 187 18
+drag_to 310 680
+accessible "button" "Open new pane"
+drag_to 310 370
+xdotool mouseup 1
+focus "list item" "Home.txt" SELECTED
+pick_up 187 18
+drag_to 570 64
+xdotool mouseup 1
+accessible "button" "Close tab"
+key ctrl+w
+focus "list item" "Home.txt" SELECTED
 # Settings keeps its position with the shelf open or closed. A file shortcut
 # must not reach the selection behind the page.
 for _ in 1 2; do

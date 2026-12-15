@@ -85,6 +85,33 @@ impl Layout {
         layout
     }
 
+    pub fn fits(&self, tree: &Tile) -> bool {
+        let (width, height) = minimum(tree);
+        self.width - self.shelf >= width && self.height >= height
+    }
+
+    /// Normalized bounds of the panes as they will appear when unfolded.
+    pub fn overview(&self, tree: &Tile, target: PaneId) -> Vec<(Rect, bool)> {
+        let (w, h) = minimum(tree);
+        let width = w.max(self.width - self.shelf);
+        let height = h.max(self.height);
+        Self::new(width, height, 0., tree, target, false)
+            .panes
+            .into_iter()
+            .map(|(pane, r)| {
+                (
+                    Rect {
+                        x: r.x / width,
+                        y: r.y / height,
+                        width: r.width / width,
+                        height: r.height / height,
+                    },
+                    pane == target,
+                )
+            })
+            .collect()
+    }
+
     fn place(&mut self, tree: &Tile, area: Rect) {
         match tree {
             Tile::Pane(id) => self.panes.push((*id, area)),
@@ -126,6 +153,38 @@ impl Layout {
         }
     }
 
+    /// Reveal a fresh pair from their common edge. Move the actual seam
+    /// and give every pixel to one of the neighbours, including mid-frame.
+    pub fn unfold(&mut self, from: PaneId, target: PaneId, progress: f32) {
+        if progress >= 1. {
+            return;
+        }
+        let (a, b) = (self.rect(from), self.rect(target));
+        let horizontal = a.x != b.x;
+        let leading = b.x < a.x || b.y < a.y;
+        let span = if horizontal { b.width } else { b.height };
+        let change = (span * (1. - progress)).round();
+        let delta = if leading { -change } else { change };
+        for (id, r) in &mut self.panes {
+            if *id != from && *id != target {
+                continue;
+            }
+            let grow = if *id == from { change } else { -change };
+            let offset = if (*id == from) == leading { delta } else { 0. };
+            if horizontal {
+                r.x += offset;
+                r.width += grow;
+            } else {
+                r.y += offset;
+                r.height += grow;
+            }
+        }
+        let successor = if leading { from } else { target };
+        if let Some(d) = self.dividers.iter_mut().find(|d| d.pane == successor) {
+            d.offset += delta;
+        }
+    }
+
     pub fn rect(&self, pane: PaneId) -> Rect {
         self.panes
             .iter()
@@ -152,12 +211,13 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Direction;
     #[test]
     fn nested_dividers_share_the_window_and_fold_without_losing_positions() {
         let [a, b, c] = [PaneId(0), PaneId(1), PaneId(2)];
         let mut tree = Tile::Pane(a);
-        tree.split(a, b, Axis::Columns);
-        tree.split(b, c, Axis::Rows);
+        tree.split(a, b, Direction::Right);
+        tree.split(b, c, Direction::Down);
         let layout = Layout::new(1240., 768., 200., &tree, c, false);
         assert_eq!(layout.pane(a), 520.);
         assert_eq!(layout.left_of(c), 720.);
@@ -174,7 +234,7 @@ mod tests {
     #[test]
     fn stacked_panes_still_fit_at_phone_width() {
         let mut tree = Tile::Pane(PaneId(0));
-        tree.split(PaneId(0), PaneId(1), Axis::Rows);
+        tree.split(PaneId(0), PaneId(1), Direction::Down);
         let layout = Layout::new(390., 435., 0., &tree, PaneId(0), false);
         assert_eq!(layout.panes.len(), 2);
         assert_eq!(

@@ -64,7 +64,7 @@ expect_file() {
 }
 # Open a host in a new folder behind the one in front on this side.
 open_behind() {
-    key ctrl+t
+    key ctrl+t Tab
     xdotool type --delay 45 "$1"
     key Return
     sleep 0.6

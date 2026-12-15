@@ -177,7 +177,7 @@ impl Desktop {
 
     pub(super) fn add_tab(&self, side: PaneId, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.palette;
-        control(Icon::Plus, p)
+        let add = control(Icon::Plus, p)
             .mb(px(LIFT))
             .action(("another", side.0), cx, Action::NewTab(side))
             .role(Role::Button)
@@ -190,12 +190,18 @@ impl Desktop {
                     cx.notify()
                 }),
             )
-            .when(self.menu.is_none(), |button| {
+            .when(self.placement.is_some(), |button| button.invisible())
+            .when_some(self.handoff.as_ref(), |button, handoff| {
+                button.opacity(handoff.controls())
+            })
+            .when(self.menu.is_none() && self.placement.is_none(), |button| {
                 button.tooltip(hint(
-                    self.keys("New tab", "T") + "    Right-click for pane layout",
+                    self.keys("New tab", "⇧ T")
+                        + "\nDrag to a pane edge to split\nRight-click for pane layout",
                     p,
                 ))
-            })
+            });
+        self.draggable_add(add, side, cx)
     }
 
     fn queue_button(&self, jobs: usize, cx: &Context<Self>) -> Stateful<Div> {

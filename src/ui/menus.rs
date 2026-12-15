@@ -222,6 +222,7 @@ impl<'a, 'b> MenuList<'a, 'b> {
 fn width_of(menu: Menu) -> f32 {
     match menu {
         Menu::Protocols => 174.,
+        Menu::Placement => 212.,
         Menu::Tabs(_) | Menu::Beside(..) | Menu::Past(_) | Menu::Order(_) | Menu::View(_) => 232.,
         _ => 262.,
     }
@@ -235,6 +236,7 @@ impl Desktop {
         match menu {
             Menu::Workspace(side) => self.workspace_menu(&mut m, side),
             Menu::Panes(side) => self.pane_menu(&mut m, side),
+            Menu::Placement => self.placement_menu(&mut m),
             Menu::Destination(tab) => self.destination_menu(&mut m, tab),
             Menu::Review(id) => self.review_menu(&mut m, id),
             Menu::Transfers => {
@@ -371,6 +373,7 @@ impl Desktop {
                     .aria_label(match menu {
                         Menu::Workspace(_) => "Workspace",
                         Menu::Panes(_) => "Panes",
+                        Menu::Placement => "Place pane",
                         Menu::Destination(_) => "Send to",
                         Menu::Review(_) => "Review transfer",
                         Menu::SavedEdit(_) => "Review saved edit",

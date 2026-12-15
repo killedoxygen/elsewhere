@@ -249,11 +249,7 @@ impl Desktop {
             Action::NewTab(side) => {
                 app.close_comparison();
                 app.folders.open(side, Place::Asking);
-                app.reload_hosts();
-                if self.view.tailnet {
-                    app.reload_devices();
-                }
-                self.view.focus_address = Focus::TakeAndSelect;
+                self.refresh_picker();
             }
             Action::OpenHere(side, path) => {
                 app.close_comparison();

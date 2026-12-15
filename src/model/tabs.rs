@@ -57,7 +57,7 @@ impl Tabs {
             right,
         } = serde_json::from_value(value)?;
         let mut tree = Tile::Pane(PaneId::FIRST);
-        tree.split(PaneId::FIRST, PaneId::SECOND, super::Axis::Columns);
+        tree.split(PaneId::FIRST, PaneId::SECOND, super::Direction::Right);
         Ok(Some(Self {
             tree,
             stacks: stacks

@@ -84,6 +84,7 @@ impl Naming {
 /// The one text field that has the keyboard.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Field {
+    Placement,
     /// The "Where to?" field of a tab that is asking.
     Address(TabId),
     Filter(PaneId),
@@ -105,6 +106,7 @@ pub enum Field {
 pub enum Menu {
     Workspace(PaneId),
     Panes(PaneId),
+    Placement,
     Destination(TabId),
     Review(u64),
     SavedEdit(u64),

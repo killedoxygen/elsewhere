@@ -53,6 +53,10 @@ impl Desktop {
             self.close(w, cx);
         } else if let Some((menu, _)) = self.menu {
             self.menu_key(menu, e, w, cx);
+        } else if self.placement.is_some() {
+            if !self.placement_key(e, command, w, cx) {
+                return;
+            }
         } else if let Some(dialog) = self.view.dialog.clone() {
             if !self.sheet_key(dialog, key, m, e.is_held, w, cx) {
                 return;
@@ -98,7 +102,12 @@ impl Desktop {
         } else if key == "f10" && !m.shift && stage != Stage::Open {
             self.open_menu(Menu::Panes(active), self.pane_anchor(active));
         } else if command && key == "t" && !e.is_held {
-            self.apply(Action::NewTab(active));
+            if m.shift {
+                self.close_fields();
+                self.apply(Action::NewTab(active));
+            } else {
+                self.start_placement(active);
+            }
         } else if command && key == "k" {
             if let Some(peer) = self.app.folders.other(active) {
                 self.apply(Action::NewTab(peer));

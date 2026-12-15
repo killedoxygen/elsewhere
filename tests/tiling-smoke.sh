@@ -17,8 +17,11 @@ CONFIG
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 expect_file "$root/studio.pid"
 
+# Neither undoing a step nor abandoning the whole placement opens a host.
+key ctrl+t Right Up BackSpace Escape
+[[ ! -e "$root/archive.pid" ]]
 # The shorter alias is shown by default. Disclosure and search preserve routes.
-key ctrl+shift+backslash
+key ctrl+t Down Return
 key ctrl+shift+h
 key ctrl+i
 key ctrl+shift+h
@@ -54,6 +57,22 @@ key ctrl+w
 xdotool type --delay 50 archive
 key Return
 sleep .8
+# One folder plus a direction change still makes only two panes. Tab
+# from the new lower pane should return to archive above.
+key ctrl+t Left Down
+xdotool type --delay 35 studio:~/sites/Atlas
+key Return
+sleep .8
+key ctrl+n
+xdotool type --delay 35 tiled
+key Return
+[[ -f "$remote/tiled" && ! -e "$root/archive/tiled" ]]
+key Tab ctrl+n
+xdotool type --delay 35 original
+key Return
+[[ -f "$root/archive/original" ]]
+# One close returns the original to the whole window.
+key Tab ctrl+w
 # Split to the right, rotate into rows, then merge the draft with the
 # existing folder. The first tab must still be the original archive.
 key ctrl+backslash

@@ -63,7 +63,8 @@ impl Desktop {
     }
 
     pub(super) fn accepts_drop(&self, id: TabId) -> bool {
-        self.app.stage(id) == Stage::Open
+        self.placement.is_none()
+            && self.app.stage(id) == Stage::Open
             && !self.comparing()
             && !self.searching(id)
             && self.view.dialog.is_none()

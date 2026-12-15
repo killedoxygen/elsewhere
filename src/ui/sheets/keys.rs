@@ -19,7 +19,8 @@ const MOVING: &[(&str, &str)] = &[
 
 const FOLDERS: &[(&str, &str)] = &[
     ("Alt 1", "to 9 bring a folder forward"),
-    ("Ctrl T", "New tab"),
+    ("Ctrl T", "Place a pane with arrows"),
+    ("Ctrl ⇧ T", "New tab in this pane"),
     ("Ctrl \\", "Split right, add ⇧ to split down"),
     ("Ctrl ⇧ M", "Maximize or restore pane"),
     ("Ctrl K", "New tab in the other pane"),

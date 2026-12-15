@@ -15,7 +15,9 @@ The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, i
 
 A window opens with a folder on this computer on the left and a question on the right: **Where to?** Enter an alias, `user@host:port`, `studio:~/sites/atlas` or `sftp://user@host:2222/srv/data`, or pick one of the places listed under the field. A folder on this computer is as good an answer as a host. For separate fields, choose **Enter details** or press Shift+Tab, pick a protocol and choose **Connect**.
 
-Each pane has its own tabs. Click **+** for a new tab. Right-click **+** or choose **More → Pane layout** in that pane to split it, rotate the nearest split, balance the dividers or merge the panes back into tabs. Drag a divider to resize it, or double-click it to center it. Click the folder mark to move a tab to another pane or split it off into a new one. Closing the last tab in a pane returns its space to its neighbor. Closing the last tab in the window brings back **Where to?**
+Press **Command+T** on a Mac or **Ctrl+T** elsewhere to preview one new pane. Use the arrow keys to position it. With one pane open, **Right** then **Up** places the new pane across the top. If a folder is already open on the right, the same keys put the new pane above that folder. Type or paste a destination, or press **Enter** to browse. **Backspace** undoes a direction and **Esc** cancels. Right-click the preview or press **F10** for more options.
+
+Each pane has its own tabs. Click **+** for a new tab. Drag it to an edge of any pane to split that pane. Release in the center to cancel. Right-click **+** or choose **More → Pane layout** in that pane to split it, rotate the nearest split, balance the dividers or merge the panes back into tabs. Drag a divider to resize it, or double-click it to center it. Click the folder mark to move a tab to another pane or split it off into a new one. Closing the last tab in a pane returns its space to its neighbor. Closing the last tab in the window brings back **Where to?**
 
 The picker groups SSH aliases with matching host, user and port hints. It also tucks away local endpoints, names that look like SSH directives and entries whose name lookup has failed twice during this session. Choose **hidden** to see why, or type the alias to find it directly. The eye shows full addresses, including Tailscale names. Grouping uses local configuration and the results of connections you requested. It never probes hosts or edits SSH configuration. Choosing an alternate alias keeps its own SSH settings.
 
@@ -85,7 +87,8 @@ Use Command in place of Ctrl on macOS.
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+T | New tab in this pane |
+| Ctrl+T | Place a new pane with the arrows, or press Tab for a regular tab |
+| Ctrl+Shift+T | New tab in this pane |
 | Ctrl+K | New tab in the previous pane, or split if there is only one |
 | Ctrl+<kbd>\</kbd> | Split right |
 | Ctrl+Shift+<kbd>\</kbd> | Split down |

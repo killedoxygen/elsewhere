@@ -16,6 +16,33 @@ pub enum Axis {
     Rows,
 }
 
+/// A physical edge, independent of which pane last had focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+impl From<Axis> for Direction {
+    fn from(axis: Axis) -> Self {
+        match axis {
+            Axis::Columns => Self::Right,
+            Axis::Rows => Self::Down,
+        }
+    }
+}
+
+impl Direction {
+    fn axis(self) -> Axis {
+        match self {
+            Self::Left | Self::Right => Axis::Columns,
+            Self::Up | Self::Down => Axis::Rows,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum Tile {
     Pane(PaneId),
@@ -27,18 +54,24 @@ pub enum Tile {
 }
 
 impl Tile {
-    pub fn split(&mut self, pane: PaneId, new: PaneId, axis: Axis) -> bool {
+    pub fn split(&mut self, pane: PaneId, new: PaneId, direction: Direction) -> bool {
         match self {
             Self::Pane(id) if *id == pane => {
+                let mut children = [Self::Pane(pane), Self::Pane(new)];
+                if matches!(direction, Direction::Left | Direction::Up) {
+                    children.swap(0, 1);
+                }
                 *self = Self::Split {
-                    axis,
+                    axis: direction.axis(),
                     fraction: 0.5,
-                    children: Box::new([Self::Pane(pane), Self::Pane(new)]),
+                    children: Box::new(children),
                 };
                 true
             }
             Self::Pane(_) => false,
-            Self::Split { children, .. } => children.iter_mut().any(|c| c.split(pane, new, axis)),
+            Self::Split { children, .. } => {
+                children.iter_mut().any(|c| c.split(pane, new, direction))
+            }
         }
     }
 
