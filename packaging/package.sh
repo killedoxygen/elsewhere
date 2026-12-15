@@ -27,12 +27,6 @@ case "$target" in
     install -Dm644 assets/elsewhere.png "$root/usr/share/icons/hicolor/256x256/apps/elsewhere.png"
     install -Dm644 crates/kit/assets/Inter-OFL.txt "$root/usr/share/licenses/elsewhere/Inter-OFL.txt"
     desktop-file-validate "$root/usr/share/applications/elsewhere.desktop"
-    tar -C "$root/usr" --owner=0 --group=0 -czf "$base.tar.gz" bin share
-
-    rpmbuild -bb --quiet --define "_topdir $stage/rpm" --define "source_root $root" \
-      --define "app_version $package_version" packaging/elsewhere.spec
-    cp "$stage"/rpm/RPMS/*/elsewhere-*.rpm "$base.rpm"
-
     mkdir "$root/DEBIAN"
     glibc=$(readelf --version-info "$root/usr/bin/elsewhere" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
     cat > "$root/DEBIAN/control" <<CONTROL
@@ -46,9 +40,26 @@ Suggests: openssh-client
 Depends: libc6 (>= ${glibc#GLIBC_}), libgcc-s1, libfontconfig1, libvulkan1, libegl1, libgl1, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libwayland-client0, xdg-utils
 Description: Two-pane file manager with built-in SFTP
 CONTROL
-    dpkg-deb --root-owner-group -Zxz --build "$root" "$base.deb"
-    mv "$root/DEBIAN" "$stage/"
-    bash packaging/appimage.sh "$root" "$base.AppImage"
+    # AppImage patches its executable and bundles libraries. Keep the other
+    # three formats on the same immutable tree while the compressors run.
+    mkdir "$stage/appdir"
+    cp -a --reflink=auto "$root/usr" "$stage/appdir/"
+    bash packaging/appimage.sh "$stage/appdir" "$base.AppImage" &
+    image=$!
+    tar -C "$root/usr" --owner=0 --group=0 -czf "$base.tar.gz" bin share &
+    archive=$!
+    rpmbuild -bb --quiet --define "_topdir $stage/rpm" --define "source_root $root" \
+      --define "_binary_payload w7.zstdio" --define "app_version $package_version" \
+      packaging/elsewhere.spec &
+    rpm=$!
+    dpkg-deb --root-owner-group -Zxz -z3 --build "$root" "$base.deb" &
+    deb=$!
+    status=0
+    for pid in "$image" "$archive" "$rpm" "$deb"; do
+      wait "$pid" || status=1
+    done
+    if (( status )); then exit 1; fi
+    cp "$stage"/rpm/RPMS/*/elsewhere-*.rpm "$base.rpm"
     ;;
   aarch64-apple-darwin)
     bundle="$stage/Elsewhere.app/Contents"
