@@ -40,6 +40,19 @@ xdotool windowsize "$win" "$(pixels 1240)" "$(pixels 700)"
 click "$(pixels 816)" "$(pixels 172)"
 key ctrl+shift+t
 capture dark 1240 picker
+# Split the draft itself. The first picker now has a neighbour behind it,
+# and both connection tabs must retain their title above their own field.
+key ctrl+t Right Return
+capture dark 1240 columns
+touch "$root/archive.hold"
+xdotool type --delay 35 arc
+key Return
+expect_file "$root/archive.pid"
+capture dark 1240 delayed
+key Escape
+capture dark 1240 canceled
+rm -f "$root/archive.hold" "$root/archive.pid"
+key ctrl+w
 key ctrl+w
 size 1240
 click "$(pixels 1218)" "$(pixels 18)"

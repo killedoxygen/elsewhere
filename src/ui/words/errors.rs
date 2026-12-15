@@ -30,6 +30,8 @@ pub fn connecting(raw: &str) -> &'static str {
         "There is no way to it from this network."
     } else if has("connection reset") || has("connection closed") {
         "It closed the connection."
+    } else if has("sftp handshake failed") {
+        "The SFTP session ended during setup."
     } else {
         ""
     }

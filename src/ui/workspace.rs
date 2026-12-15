@@ -95,14 +95,11 @@ impl Desktop {
                 })
             });
             let area = match stage {
-                Stage::Asking => area.child(self.where_to(id, cx)),
-                Stage::Opening => match self.app.login(id) {
+                Stage::Asking | Stage::Opening => match self.app.login(id) {
                     Some(challenge) => area.child(
                         Reveal::Inline.show(("meeting", id), self.meeting(id, challenge, cx)),
                     ),
-                    None => {
-                        area.child(Reveal::Inline.show(("reaching", id), self.reaching(id, cx)))
-                    }
+                    None => area.child(self.where_to(id, cx)),
                 },
                 Stage::Open if self.searching(id) => {
                     area.child(Reveal::Inline.show(("search", id), self.search_results(side, cx)))

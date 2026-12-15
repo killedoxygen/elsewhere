@@ -24,13 +24,6 @@ impl Empty {
     /// The usual sentence for a folder as it stands.
     pub fn of(folder: &Folder) -> Self {
         let name = folder.path.leaf();
-        if folder.loading {
-            return Self {
-                say: format!("Reading {name}.").into(),
-                qualify: "The first names show as soon as they arrive.".into(),
-                mend: None,
-            };
-        }
         match Self::mend_for(folder) {
             Some(Mend::ClearFilter) => Self {
                 say: format!("Nothing in {name} has “{}” in its name.", folder.search).into(),

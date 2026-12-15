@@ -534,9 +534,6 @@ impl Render for Desktop {
         for side in self.app.folders.panes() {
             let tab = self.app.folders.front(side);
             let id = tab.id;
-            if self.app.stage(id) == Stage::Asking {
-                self.choices.entry(id).or_default();
-            }
             let ghosts = if tab.folder.scroll_to.is_some() {
                 explorer::view::Host::ghosts(self, id)
             } else {

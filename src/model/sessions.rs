@@ -10,7 +10,6 @@ use tokio::task::JoinHandle;
 pub(super) struct Attempt {
     pub id: u64,
     pub handle: JoinHandle<()>,
-    pub request: Request,
     /// The tabs that will show this host when it answers.
     pub tabs: Vec<TabId>,
 }
@@ -209,9 +208,11 @@ impl Model {
         if let Some(id) = tab
             && let Some(tab) = self.folders.tab_mut(id)
         {
-            tab.wanted = request.path.clone();
-            tab.ask.address = request.address();
+            // Keep the search and scroll position intact while the host answers.
+            // Two tabs may share this connection but request different folders.
+            tab.wanted = request.path;
             tab.ask.error = None;
+            tab.ask.details = false;
             tab.ask.started = Some(Instant::now());
         }
         if let Some(attempt) = self.attempts.get_mut(&host) {
@@ -251,7 +252,6 @@ impl Model {
             Attempt {
                 id,
                 handle,
-                request,
                 tabs: tab.into_iter().collect(),
             },
         );
@@ -437,7 +437,13 @@ impl Model {
                 let waiting = !attempt.tabs.is_empty();
                 for tab in attempt.tabs {
                     if let Some(tab) = self.folders.tab_mut(tab) {
-                        tab.ask.address = attempt.request.address();
+                        tab.ask.address = Request {
+                            host: host.clone(),
+                            path: tab.wanted.take(),
+                            ..Default::default()
+                        }
+                        .address();
+                        tab.ask.cursor = None;
                         tab.ask.error = Some(message.clone());
                         tab.ask.started = None;
                     }

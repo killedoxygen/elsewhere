@@ -6,6 +6,7 @@ impl Desktop {
         &self,
         id: TabId,
         ready: bool,
+        slow: Option<&str>,
         layout: &PickerLayout,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -45,6 +46,9 @@ impl Desktop {
                 },
             )
         };
+        if let Some(host) = slow {
+            return self.connecting_field(field, id, host, layout, cx);
+        }
         // Resizing an active tab should never reset its selection or caret.
         if typing && self.input.read(cx).hint != placeholder {
             self.input.update(cx, |input, cx| {
@@ -79,6 +83,7 @@ impl Desktop {
             .when(full, |s| {
                 s.child(
                     control(Icon::Close, p)
+                        .when(!layout.welcome, |button| button.size(px(24.)))
                         .tap(("clear-address", id), cx, move |d: &mut Self| {
                             d.reset_address(id, "")
                         })
@@ -102,8 +107,54 @@ impl Desktop {
             })
     }
 
-    /// Why the last answer did not get there: a sentence, the line the transport gave for
-    /// whoever asks, and one way to try again.
+    /// A slow host borrows the address field without moving the results below it.
+    fn connecting_field(
+        &self,
+        field: Div,
+        id: TabId,
+        host: &str,
+        layout: &PickerLayout,
+        cx: &Context<Self>,
+    ) -> Div {
+        let p = self.palette;
+        let name = words::paths::host_label(&self.app.book, host);
+        let status = format!("Connecting to {name}");
+        let cancel = row()
+            .flex_none()
+            .h(px(layout.field_height - 6.))
+            .rounded_full()
+            .px(px(9.))
+            .gap(px(6.))
+            .bg(p.pill)
+            .hover(move |s| s.bg(p.raised_hover))
+            .child(detail("Cancel", p.ink).font_weight(STRONG))
+            .when(layout.width >= 360., |s| s.child(kit::cap("Esc", p)))
+            .action(("cancel-open", id), cx, Action::CancelConnect(id))
+            .role(Role::Button)
+            .aria_label("Cancel connection")
+            .aria_keyshortcuts("Escape")
+            .tooltip(hint("Cancel connection   Esc", p));
+        field.child(
+            Reveal::Hint.show(
+                ("connecting", id),
+                row()
+                    .w_full()
+                    .gap(px(7.))
+                    .child(glyph(Icon::Clock, p.ink_2).size(px(20.)))
+                    .child(
+                        label(status.clone())
+                            .flex_1()
+                            .id(("connection-status", id))
+                            .role(Role::Status)
+                            .aria_label(status)
+                            .tooltip(hint(host.to_owned(), p)),
+                    )
+                    .child(cancel),
+            ),
+        )
+    }
+
+    /// Keep the address editable. Transport diagnostics are available on request.
     pub(super) fn connection_problem(&self, id: TabId, raw: &str, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let Some(tab) = self.app.folders.tab(id) else {
@@ -112,65 +163,47 @@ impl Desktop {
         let address = tab.ask.address.clone();
         let reason = words::errors::connecting(raw);
         let expanded = tab.ask.details;
-        let invalid = engine::address::Request::parse(&address).is_err();
-        let (say, qualify) = if invalid {
-            ("That is not an address".to_owned(), raw.to_owned())
-        } else if reason.is_empty() {
-            (
-                format!("Couldn’t get to {address}"),
-                raw.lines().next().unwrap_or(raw).to_owned(),
-            )
-        } else {
-            (format!("Couldn’t get to {address}"), reason.to_owned())
-        };
-        let mut feedback = col()
-            .mt(px(10.))
-            .mb(px(4.))
-            .px(px(10.))
-            .flex_none()
-            .gap(px(8.));
-        feedback = feedback.child(self.sentence(say, qualify));
-        if !invalid {
-            feedback = feedback.child(
-                row()
-                    .gap(px(6.))
-                    .child(
-                        button("Try again", p)
-                            .bg(p.pill)
-                            .font_weight(STRONG)
-                            .action(("retry", id), cx, Action::Connect(id, address)),
-                    )
-                    .when(!reason.is_empty(), |r| {
-                        r.child(
-                            button(
-                                if expanded {
-                                    "Hide what it said"
-                                } else {
-                                    "What it said"
-                                },
-                                p,
-                            )
-                            .tap(
-                                ("said", id),
-                                cx,
-                                move |d: &mut Self| {
-                                    if let Some(tab) = d.app.folders.tab_mut(id) {
-                                        tab.ask.details = !expanded
-                                    }
-                                },
-                            ),
-                        )
-                    }),
-            );
+        let feedback = col().mt(px(9.)).px(px(10.)).flex_none().gap(px(6.));
+        if Request::parse(&address).is_err() {
+            return feedback.child(self.sentence("Check the address", raw));
         }
-        if expanded && !reason.is_empty() {
+        let toggle = if expanded { "Hide details" } else { "Details" };
+        let summary = self
+            .sentence("Couldn’t connect", reason)
+            .id(("connection-error-message", id))
+            .role(Role::Alert)
+            .aria_label(format!("Couldn’t connect to {address}. {reason}"));
+        let actions = row()
+            .gap(px(4.))
+            .child(
+                kit::secondary("Try again", p)
+                    .action(("retry", id), cx, Action::Connect(id, address))
+                    .role(Role::Button)
+                    .aria_label("Try again"),
+            )
+            .child(
+                button(toggle, p)
+                    .text_color(p.ink_2)
+                    .tap(("details", id), cx, move |d: &mut Self| {
+                        if let Some(tab) = d.app.folders.tab_mut(id) {
+                            tab.ask.details = !expanded
+                        }
+                    })
+                    .role(Role::Button)
+                    .aria_label(toggle)
+                    .aria_expanded(expanded),
+            );
+        let mut feedback = feedback.child(summary).child(actions);
+        if expanded {
+            let side = self.app.folders.side_of(id).unwrap_or(self.shown());
+            let height = self.layout.rect(side).height;
             feedback = feedback.child(
                 div()
                     .id(("raw-error", id))
-                    .max_h(px((self.layout.height * 0.14).min(110.)))
+                    .max_h(px((height * 0.14).min(110.)))
                     .overflow_y_scroll()
                     .text_size(px(12.))
-                    .text_color(p.ink_3)
+                    .text_color(p.ink_2)
                     .child(raw.to_owned()),
             );
         }

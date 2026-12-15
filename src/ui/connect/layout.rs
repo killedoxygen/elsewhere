@@ -47,7 +47,7 @@ impl PickerLayout {
         }
     }
 
-    fn field_bottom(&self) -> f32 {
+    pub(super) fn field_bottom(&self) -> f32 {
         let heading = if self.welcome {
             TITLE_HEIGHT + TITLE_GAP
         } else {

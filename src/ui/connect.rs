@@ -196,8 +196,9 @@ impl Desktop {
             .mb(px(TITLE_GAP))
     }
 
-    /// The page a tab shows while it is nowhere.
-    pub(super) fn where_to(&self, id: TabId, cx: &mut Context<Self>) -> Div {
+    /// Keep the same picker mounted until the folder or a sign-in prompt is ready.
+    pub(super) fn where_to(&mut self, id: TabId, cx: &mut Context<Self>) -> Div {
+        self.choices.entry(id).or_default();
         let side = self.app.folders.side_of(id).unwrap_or(self.shown());
         let layout = self.picker_layout(side);
         let rows = self.candidates(id);
@@ -205,6 +206,10 @@ impl Desktop {
         let Some(tab) = self.app.folders.tab(id) else {
             return div();
         };
+        let pending = tab.ask.started;
+        let slow = pending
+            .filter(|&start| self.motion.now.duration_since(start) >= motion::SLOW)
+            .and_then(|_| self.app.opening(id));
         let mut page = col()
             .w(px(layout.width))
             .ml(px(layout.inset))
@@ -215,7 +220,7 @@ impl Desktop {
             .when(layout.welcome, |page| {
                 page.child(self.picker_title(layout.width))
             })
-            .child(self.address_field(id, hot.is_some(), &layout, cx));
+            .child(self.address_field(id, hot.is_some(), slow, &layout, cx));
         if let Some(raw) = &tab.ask.error {
             page = page.child(Reveal::Inline.show(
                 ("connection-error", id),
@@ -225,19 +230,29 @@ impl Desktop {
         if let Some(also) = self.pair_note(hot.and_then(|i| rows.get(i))) {
             page = page.child(also);
         }
+        let opacity = if slow.is_some() { 0.58 } else { 1. };
         page = page.child(self.choices(id, &rows, hot, &layout, cx).with_animation(
             ("destinations", id),
             entrance(205),
-            |list, t| {
+            move |list, t| {
                 list.relative()
                     .top(px((6. * (1. - t)).round()))
-                    .opacity(0.52 + 0.48 * t)
+                    .opacity((0.52 + 0.48 * t) * opacity)
             },
         ));
         col()
             .size_full()
             .relative()
             .child(Reveal::Inline.show(("where-to", id), page))
+            // Block repeated clicks during setup, leaving Cancel and the rail usable.
+            .when(pending.is_some(), |pane| {
+                let top = if slow.is_some() {
+                    layout.field_bottom()
+                } else {
+                    0.
+                };
+                pane.child(div().absolute().inset_0().top(px(top)).occlude())
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |d, _, _, cx| {
@@ -246,75 +261,6 @@ impl Desktop {
                     cx.notify()
                 }),
             )
-    }
-
-    /// The page a tab shows while its host is being reached and has asked nothing.
-    pub(super) fn reaching(&self, id: TabId, cx: &Context<Self>) -> Div {
-        let p = self.palette;
-        let side = self.app.folders.side_of(id).unwrap_or(self.shown());
-        let layout = self.picker_layout(side);
-        let margin = layout.inset.max(16.);
-        let width = layout.width.min(self.layout.pane(side) - margin * 2.);
-        let host = self.app.opening(id).unwrap_or_default().to_owned();
-        let name = words::paths::host_label(&self.app.book, &host);
-        let waiting = self
-            .app
-            .folders
-            .tab(id)
-            .and_then(|tab| tab.ask.started)
-            .map(|t| t.elapsed())
-            .unwrap_or_default();
-        let qualify = if waiting >= motion::SLOW {
-            "Still waiting for an answer"
-        } else {
-            ""
-        };
-        col().size_full().relative().child(
-            col()
-                .w(px(width))
-                .ml(px(margin))
-                .mt(px(if self.layout.rect(side).height >= 520. {
-                    38.
-                } else {
-                    14.
-                }))
-                .gap(px(14.))
-                .child(
-                    self.sentence(format!("Reaching {name}"), qualify)
-                        .text_size(px(if width < 400. { 18. } else { 22. }))
-                        .line_height(px(28.)),
-                )
-                .child(
-                    row()
-                        .gap(px(12.))
-                        .child(
-                            button("Not now", p)
-                                .bg(p.pill)
-                                .font_weight(STRONG)
-                                .gap(px(8.))
-                                .child(kit::cap("Esc", p))
-                                .action(("cancel-open", id), cx, Action::CancelConnect(id)),
-                        )
-                        .when(
-                            waiting >= motion::WAIT && !self.app.preferences.reduce_motion,
-                            |line| line.child(self.waiting_dots(waiting)),
-                        ),
-                ),
-        )
-    }
-
-    /// Reuse the connection status wakeup. Fast connections never show a
-    /// spinner, and a slow one never keeps a display-rate animation alive.
-    fn waiting_dots(&self, waiting: Duration) -> Div {
-        let phase = waiting.as_secs_f32() / 1.4;
-        row().gap(px(4.)).children((0..3).map(|i| {
-            let wave = ((phase - i as f32 * 0.14) * std::f32::consts::TAU).cos();
-            div()
-                .size(px(4.))
-                .rounded_full()
-                .bg(self.palette.accent)
-                .opacity(0.58 + 0.38 * wave)
-        }))
     }
 
     /// A pair also opens a folder here: say which, before it happens.

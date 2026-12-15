@@ -10,15 +10,10 @@ const OPEN: Duration = Duration::from_millis(130);
 
 const LAND: Duration = Duration::from_millis(650);
 const SAMPLE: Duration = Duration::from_millis(100);
-pub(super) const WAIT: Duration = Duration::from_millis(260);
-pub(super) const SLOW: Duration = Duration::from_millis(1500);
+pub(super) const SLOW: Duration = Duration::from_millis(800);
 
-fn next_status(age: Duration, reduced: bool) -> Option<Duration> {
-    if reduced {
-        SLOW.checked_sub(age)
-    } else {
-        Some(WAIT.checked_sub(age).unwrap_or(SAMPLE))
-    }
+fn next_status(age: Duration) -> Option<Duration> {
+    SLOW.checked_sub(age).filter(|delay| !delay.is_zero())
 }
 
 pub(super) struct Motion {
@@ -190,13 +185,12 @@ impl Desktop {
             }
             let tab = self.app.folders.front(side);
             let id = tab.id;
-            // The session worker notifies on changes. Sample elapsed time only
-            // while a visible, unanswered connection is showing its wait cue.
+            // One wake for slow connections. The worker signals every other change.
             if self.app.connecting()
                 && let Some(started) = tab.ask.started
                 && self.app.login(id).is_none()
                 && !comparing
-                && let Some(delay) = next_status(now.duration_since(started), reduced)
+                && let Some(delay) = next_status(now.duration_since(started))
             {
                 self.wake.within(delay, cx);
             }
@@ -230,16 +224,15 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        Duration, Instant, Listing, Mode, OPEN, Pane, Response, SAMPLE, SHELF, SLOW, WAIT,
-        next_status,
+        Duration, Instant, Listing, Mode, OPEN, Pane, Response, SAMPLE, SHELF, SLOW, next_status,
     };
 
     #[test]
-    fn slow_status_has_no_polling_loop_when_reduced() {
-        assert_eq!(next_status(Duration::ZERO, false), Some(WAIT));
-        assert_eq!(next_status(SLOW, false), Some(SAMPLE));
-        assert_eq!(next_status(WAIT, true), Some(SLOW - WAIT));
-        assert_eq!(next_status(SLOW + SAMPLE, true), None);
+    fn connection_status_wakes_once_and_never_polls() {
+        assert_eq!(next_status(Duration::ZERO), Some(SLOW));
+        assert_eq!(next_status(SLOW - SAMPLE), Some(SAMPLE));
+        assert_eq!(next_status(SLOW), None);
+        assert_eq!(next_status(SLOW + SAMPLE), None);
     }
 
     #[test]

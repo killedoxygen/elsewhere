@@ -347,7 +347,10 @@ pub fn folder<H: Host>(host: &mut H, key: Key, cx: &Context<H>) -> AnyElement {
     let look = host.look(key);
     let p = look.palette;
     let ghosts = host.ghosts(key);
-    if folder.rows() == 0 && ghosts.is_empty() && folder.mode() != Mode::Columns {
+    // The column heading already reports loading. Wait for the first listing
+    // before replacing the file area with an empty-folder message.
+    if !folder.loading && folder.rows() == 0 && ghosts.is_empty() && folder.mode() != Mode::Columns
+    {
         let empty = host.empty(key).unwrap_or_else(|| Empty::of(folder));
         return empty::draw(empty, key, &look, cx).into_any_element();
     }

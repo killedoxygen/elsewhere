@@ -19,6 +19,30 @@ dark = theme == "dark"
 def inspect(frame):
     # The surface at the end of the last row identifies the actual theme.
     r, g, b = frame.getpixel((w - int(14 * scale), h - int(20 * scale)))
+    if state in ("columns", "delayed", "canceled"):
+        # Two minimum-width panes on the right, one with an overflow menu.
+        def ink(offset, x1, y1, x2, y2):
+            box = (offset + x1, y1, offset + x2, y2)
+            area = frame.crop(tuple(round(v * scale) for v in box))
+            return sum(n for n, rgb in area.getcolors(area.width * area.height)
+                       if min(rgb) > 102) / scale ** 2
+
+        for offset, add in ((600, 209), (920, 179)):
+            # The entire title fits, even with a background tab. Both
+            # rails have an add button and a close button.
+            assert ink(offset, 44, 8, 145, 28) > 210, (name, offset)
+            assert ink(offset, 133, 9, 146, 19) > 6, (name, offset)
+            assert ink(offset, add - 12, 6, add + 12, 29) > 12, (name, offset)
+            assert ink(offset, 256, 6, 284, 30) > 12, (name, offset)
+            assert ink(offset, 14, 53, 35, 75) > 15, (name, offset)
+        # A slow server takes only the field. Escape restores the original
+        # partial query, without expanding it to the matched destination.
+        if state == "delayed":
+            assert ink(920, 75, 54, 130, 75) > 45, name
+            assert ink(920, 246, 54, 296, 75) > 95, name
+        elif state == "canceled":
+            assert ink(920, 42, 54, 61, 75) > 12 and ink(920, 75, 54, 130, 75) == 0, name
+        return
     if state in ("picker", "split", "embedded"):
         top = 0 if state == "picker" else h // 2
         pane = frame.crop((w // 2, top, w, h))

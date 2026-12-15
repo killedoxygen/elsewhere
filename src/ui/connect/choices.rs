@@ -196,6 +196,13 @@ impl Desktop {
             if !candidate.online {
                 answer = answer.child(detail("Asleep", p.ink_3));
             }
+            // A pending click must not leave the selected host's tooltip
+            // floating over the connection status or enqueue a second open.
+            if ask.started.is_some() {
+                list = list.child(answer);
+                index += 1;
+                continue;
+            }
             let tooltip = if let Some(entry) = config {
                 entry.description(&candidate.destination)
             } else if device && candidate.address != candidate.destination {
