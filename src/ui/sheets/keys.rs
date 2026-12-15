@@ -25,6 +25,7 @@ const FOLDERS: &[(&str, &str)] = &[
     ("Ctrl K", "New tab in the other pane"),
     ("Ctrl W", "Close this folder"),
     ("Ctrl B", "The shelf"),
+    ("Ctrl ,", "Settings"),
     ("Ctrl 1", "to 4 change the view"),
     ("Ctrl H", "Hidden files"),
     ("Ctrl F", "Filter, and ⇧ to look below"),

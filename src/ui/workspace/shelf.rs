@@ -70,9 +70,12 @@ impl Desktop {
                 .tap("all-transfers", cx, |d: &mut Self| d.view.transfers = true),
         )
         .child(
-            self.settings_entry(entry(Icon::Sliders, "Settings", false, p))
+            self.settings_entry(entry(Icon::Sliders, "Settings", self.settings.is_some(), p))
                 .into_row()
-                .tap("settings", cx, |d: &mut Self| d.ask(Dialog::Settings, "")),
+                .tap("settings", cx, Desktop::open_settings)
+                .role(Role::Button)
+                .aria_label("Settings")
+                .aria_selected(self.settings.is_some()),
         )
     }
 
@@ -136,10 +139,12 @@ impl Desktop {
             .into_iter()
             .map(|side| app.folders.front(side))
             .collect::<Vec<_>>();
+        let browsing = self.settings.is_none();
         let in_front = |at: &Location| {
-            fronts
-                .iter()
-                .any(|tab| tab.is_here() && &tab.folder.path == at)
+            browsing
+                && fronts
+                    .iter()
+                    .any(|tab| tab.is_here() && &tab.folder.path == at)
         };
         let mut list = col()
             .id("places")
@@ -161,7 +166,7 @@ impl Desktop {
             let at = &tab.folder.path;
             if tab.is_here() && !self.view.places.iter().any(|place| &place.location == at) {
                 list = list.child(
-                    entry(Icon::Laptop, at.leaf().to_owned(), true, p)
+                    entry(Icon::Laptop, at.leaf().to_owned(), browsing, p)
                         .into_row()
                         .action(("here", i), cx, Action::Bring(tab.id)),
                 );
@@ -189,7 +194,7 @@ impl Desktop {
             }
         }
         for (i, host) in hosts.into_iter().enumerate() {
-            let front = fronts.iter().any(|tab| tab.host() == Some(host.as_str()));
+            let front = browsing && fronts.iter().any(|tab| tab.host() == Some(host.as_str()));
             let reachable = i < open;
             let arriving = app
                 .folders
@@ -237,7 +242,7 @@ impl Desktop {
                     entry(
                         Icon::Bookmark,
                         pair.name.clone(),
-                        current.as_ref().is_some_and(|c| c.same(pair)),
+                        browsing && current.as_ref().is_some_and(|c| c.same(pair)),
                         p,
                     )
                     .into_row()

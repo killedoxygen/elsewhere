@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from PIL import Image
+from PIL import Image, ImageChops
 
 window, factor, theme, width, state = sys.argv[1:]
 scale = float(factor)
@@ -59,6 +59,49 @@ def inspect(frame):
         assert min(high for _, high in center.getextrema()) > 240, name
         return
     assert max(r, g, b) < 70 if dark else min(r, g, b) > 200, (name, r, g, b)
+    if state in ("settings", "settings-no-sidebar", "settings-error"):
+        def pixel(x, y):
+            return frame.getpixel((round(x * scale), round(y * scale)))
+
+        # No veil, shelf on the left when there's room, live content on the right.
+        surface = (24, 22, 23) if dark else (255, 255, 255)
+        shelf = (11, 10, 11) if dark else (229, 225, 222)
+        assert pixel(int(width) - 8, 52) == surface, name
+        docked = int(width) >= 668 and state != "settings-no-sidebar"
+        assert pixel(5, 151) == (shelf if docked else surface), name
+        if state != "settings-error":
+            # The three two-pane theme previews have their own remote mark.
+            region = frame.crop((0, round(110 * scale), w, round(211 * scale)))
+            colors = region.getcolors(region.width * region.height)
+            coral = sum(n for n, (r, g, b) in colors if r > 210 and g < 95 and b < 105)
+            assert coral >= 36 * scale ** 2, (name, coral)
+            if int(width) >= 1240:
+                # Exclude sidebar and window buttons from the page bounds.
+                def edges(top, bottom):
+                    region = (208, top, int(width) - 120, bottom)
+                    area = frame.crop(tuple(round(v * scale) for v in region))
+                    box = ImageChops.difference(area, Image.new("RGB", area.size, surface)).getbbox()
+                    assert box, name
+                    return 208 + box[0] / scale, 208 + box[2] / scale
+
+                left, right = edges(114, 267)
+                back, shortcuts = edges(7, 31)
+                title, search = edges(52, 94)
+                assert abs(back - left) <= 2 and abs(shortcuts - right) <= 2, name
+                assert abs(title - left) <= 2 and abs(search - right) <= 2, name
+                assert abs(edges(144, 196)[0] - left) <= 2, name
+                if int(width) == 1920:
+                    # The column stays put when the sidebar fits inside its margin.
+                    assert abs(left + right - int(width)) <= 2, (name, left, right)
+                    assert 790 <= right - left <= 802, (name, left, right)
+                elif docked:
+                    assert abs((left - 208) - (int(width) - right)) <= 2, name
+        else:
+            region = frame.crop((round(15 * scale), round(204 * scale), w, h))
+            colors = region.getcolors(region.width * region.height)
+            warning = sum(n for n, (r, g, b) in colors if r > 175 and r - g > 80)
+            assert warning > 380 * scale ** 2, (name, warning)
+        return
     if state == "dragging":
         # A grab far from the source icon still puts the file name next to
         # the pointer at (130, 86), inside the blank part of the second row.

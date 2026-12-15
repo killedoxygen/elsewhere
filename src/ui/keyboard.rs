@@ -49,18 +49,16 @@ impl Desktop {
                 "enter" if !e.is_held && self.login_field.is_some() => self.send_secret(id, cx),
                 _ => return,
             }
-        } else if self.menu.is_some()
-            || matches!(self.view.dialog, Some(Dialog::Settings | Dialog::Updates))
-        {
-            self.menu_key(e, w, cx);
         } else if command && key == "q" {
             self.close(w, cx);
+        } else if let Some((menu, _)) = self.menu {
+            self.menu_key(menu, e, w, cx);
         } else if let Some(dialog) = self.view.dialog.clone() {
             if !self.sheet_key(dialog, key, m, e.is_held, w, cx) {
                 return;
             }
-        } else if command && key == "," {
-            self.ask(Dialog::Settings, "");
+        } else if command && key == "," && !e.is_held {
+            self.open_settings();
         } else if key == "?" || (m.shift && key == "/") {
             if self.editing.is_some() {
                 return;
@@ -80,8 +78,10 @@ impl Desktop {
         } else if command && key == "." {
             self.pause_or_carry_on();
         } else if command && key == "b" {
-            if self.layout.width >= metric::SIDEBAR_FROM {
-                self.toggle_shelf();
+            self.toggle_shelf();
+        } else if self.settings.is_some() {
+            if !self.settings_key(e, command) {
+                return;
             }
         } else if command && matches!(key, "\\" | "|") && !e.is_held {
             self.split_pane(

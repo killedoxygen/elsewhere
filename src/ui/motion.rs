@@ -24,6 +24,7 @@ fn next_status(age: Duration, reduced: bool) -> Option<Duration> {
 pub(super) struct Motion {
     pub now: Instant,
     shelf: Response,
+    in_settings: bool,
     veil: Response,
     panes: HashMap<PaneId, Pane>,
 }
@@ -70,6 +71,7 @@ impl Motion {
         Self {
             now: Instant::now(),
             shelf: Response::default(),
+            in_settings: false,
             veil: Response::default(),
             panes: Default::default(),
         }
@@ -103,12 +105,20 @@ impl Desktop {
         let prefs = &self.app.preferences;
         cx.set_reduce_motion(prefs.reduce_motion);
         // Direct manipulation always wins, including crossing a breakpoint.
-        let snap = prefs.reduce_motion
+        // Mount the destination at its final width. Only explicit shelf
+        // toggles should reflow a visible page.
+        let page_changed = self.motion.in_settings != self.settings.is_some();
+        self.motion.in_settings = self.settings.is_some();
+        let snap = page_changed
+            || prefs.reduce_motion
             || self.resizing.is_some()
             || self.column_drag.is_some()
             || width != self.layout.width
             || height != self.layout.height;
-        let show = prefs.shelf && width >= metric::SIDEBAR_FROM;
+        let show = match &self.settings {
+            Some(page) => page.shelf && width >= settings::WITH_SHELF,
+            None => prefs.shelf && width >= metric::SIDEBAR_FROM,
+        };
         if self
             .motion
             .shelf

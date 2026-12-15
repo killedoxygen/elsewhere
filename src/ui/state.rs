@@ -25,17 +25,12 @@ pub enum Dialog {
     /// The same name on both sides, and which of the two is being looked at.
     Versions(crate::model::Versions, engine::Side),
     Info(Arc<Selection>),
-    Settings,
-    Updates,
     Install,
     Keys,
     Review {
         source: engine::Side,
         both: bool,
     },
-    Editor,
-    Bandwidth,
-    FileLimit,
     Find(PaneId),
     /// Change part of several names at once.
     Rename(Arc<Selection>),
@@ -96,6 +91,9 @@ pub enum Field {
     Path(PaneId),
     /// A name being typed in a row.
     Name(TabId),
+    /// Search and inline edits belong to the Settings page.
+    SettingsSearch,
+    Preference,
     /// The field of the open sheet.
     Prompt,
     /// The second field of a sheet that has two.

@@ -424,6 +424,15 @@ impl Desktop {
 
     /// Show or put away the shelf, and remember the choice.
     pub(in crate::ui) fn toggle_shelf(&mut self) {
+        if let Some(page) = &mut self.settings {
+            if self.layout.width >= settings::WITH_SHELF {
+                page.shelf = !page.shelf;
+            }
+            return;
+        }
+        if self.layout.width < metric::SIDEBAR_FROM {
+            return;
+        }
         self.app.preferences.shelf = !self.app.preferences.shelf;
         self.app.preferences.save();
     }

@@ -137,6 +137,26 @@ impl Act for Div {
 
 impl Desktop {
     pub(super) fn apply(&mut self, action: Action) {
+        // Choosing a destination from the shelf, Sites or the transfer
+        // queue returns to the workspace before navigating.
+        if self.settings.is_some()
+            && matches!(
+                action,
+                Action::Navigate(..)
+                    | Action::Bring(_)
+                    | Action::OpenHere(..)
+                    | Action::OpenIn(..)
+                    | Action::OpenPair(..)
+                    | Action::Visit(_)
+                    | Action::NewTab(_)
+                    | Action::Cross(_)
+                    | Action::SwapSides
+                    | Action::Again(_)
+            )
+        {
+            self.leave_settings();
+            self.close_fields();
+        }
         self.perform(action);
         // A change of layout or of selection can call for folders beside the one in front.
         self.app.read_branches();

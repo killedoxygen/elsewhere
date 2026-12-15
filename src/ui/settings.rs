@@ -1,0 +1,230 @@
+//! Settings occupies the workspace beside the shelf. It owns its own focus and
+//! scroll position so opening a site manager or a menu never resets the page.
+mod appearance;
+mod column;
+mod edit;
+mod history;
+mod items;
+mod row;
+mod updates;
+mod view;
+
+use super::*;
+use edit::{Draft, Value};
+use items::{Control, Item};
+use menus::Navigation;
+
+pub(super) const WITH_SHELF: f32 = metric::SIDEBAR + 460.;
+const ROW_INSET: f32 = 8.;
+const THEMES: [(&str, Option<bool>); 3] = [
+    ("System", None),
+    ("Light", Some(false)),
+    ("Dark", Some(true)),
+];
+
+#[derive(Default)]
+pub(super) struct Page {
+    pub shelf: bool,
+    query: String,
+    searching: bool,
+    draft: Option<Draft>,
+    confirm: Option<history::Clear>,
+    focus: Focus,
+    nav: Navigation,
+}
+
+impl Page {
+    pub fn filter(&mut self, text: String) {
+        self.query = text;
+        self.confirm = None;
+        self.nav = Navigation::default();
+    }
+
+    fn search(&mut self) {
+        self.draft = None;
+        self.confirm = None;
+        self.searching = true;
+        self.focus = Focus::TakeAndSelect;
+    }
+
+    pub fn field(&self) -> Option<Field> {
+        if self.searching {
+            Some(Field::SettingsSearch)
+        } else {
+            self.draft.as_ref().map(|_| Field::Preference)
+        }
+    }
+
+    pub fn input(&mut self) -> (&String, &mut Focus, &'static str) {
+        match &self.draft {
+            Some(edit) => (&edit.text, &mut self.focus, edit.value.hint()),
+            None => (&self.query, &mut self.focus, "Search settings"),
+        }
+    }
+
+    pub fn change(&mut self, text: String) {
+        if let Some(edit) = &mut self.draft {
+            edit.text = text;
+            edit.error = None;
+        }
+    }
+
+    fn selected(&self, name: &str) -> bool {
+        self.field().is_none() && self.confirm.is_none() && self.nav.selected_name(name)
+    }
+}
+
+/// A theme row has three focus stops. A progress message has none.
+#[derive(Clone, Copy)]
+enum Command {
+    Theme(Option<bool>),
+    Run(fn(&mut Desktop)),
+    Edit(Value),
+}
+
+impl Item {
+    fn commands(&self) -> Vec<(&'static str, Command)> {
+        match self.control {
+            Control::Themes => THEMES
+                .map(|(name, mode)| (name, Command::Theme(mode)))
+                .into(),
+            Control::Check(_, run) | Control::Button(_, run) => {
+                vec![(self.command_name(), Command::Run(run))]
+            }
+            Control::Edit(value) => vec![(self.name, Command::Edit(value))],
+            Control::Status => Vec::new(),
+        }
+    }
+
+    fn command_name(&self) -> &'static str {
+        match self.control {
+            Control::Button(name, _) if self.section == items::Section::Updates => name,
+            _ => self.name,
+        }
+    }
+}
+
+impl Desktop {
+    pub(super) fn open_settings(&mut self) {
+        self.view.transfers = false;
+        self.settings.get_or_insert_with(|| Page {
+            shelf: true,
+            ..Page::default()
+        });
+    }
+
+    /// Follow the expanded row after its height changes, even when it
+    /// started on the last visible line.
+    fn show_setting(&self, name: &str) {
+        if let Some(page) = &self.settings
+            && let Some(row) = self
+                .settings_items(&page.query)
+                .iter()
+                .position(|item| item.name == name)
+        {
+            page.nav.scroll.scroll_to_item(row);
+        }
+    }
+
+    pub(super) fn leave_settings(&mut self) {
+        self.settings = None;
+    }
+
+    pub(super) fn settings_entry(&self, line: kit::Line) -> kit::Line {
+        if self.app.updates.ready() {
+            line.trail(detail("Update ready", self.palette.ink_2))
+        } else {
+            line
+        }
+    }
+
+    fn click_setting(&mut self, command: Command) {
+        // Return must never trigger the previous keyboard selection.
+        if let Some(page) = &mut self.settings {
+            page.nav.clear_selection();
+            self.activate_setting(command);
+        }
+    }
+
+    fn activate_setting(&mut self, command: Command) {
+        let Some(page) = &mut self.settings else {
+            return;
+        };
+        page.searching = false;
+        page.draft = None;
+        page.confirm = None;
+        match command {
+            Command::Run(run) => run(self),
+            Command::Theme(mode) => {
+                self.app.preferences.dark = mode;
+                self.app.preferences.save();
+            }
+            Command::Edit(value) => {
+                page.draft = Some(Draft::new(value, &self.app));
+                page.focus = Focus::TakeAndSelect;
+                self.show_setting(value.name());
+            }
+        }
+    }
+
+    /// Keep editing keys local to the native text input. No workspace shortcuts
+    /// should operate on an invisible folder selection.
+    pub(super) fn settings_key(&mut self, e: &KeyDownEvent, command: bool) -> bool {
+        let key = e.keystroke.key.as_str();
+        let m = e.keystroke.modifiers;
+        if self.settings.as_ref().is_some_and(|p| p.confirm.is_some()) && !command {
+            self.history_key(e);
+            return true;
+        }
+        let page = self.settings.as_mut().unwrap();
+        match key {
+            "w" if command && !e.is_held => self.leave_settings(),
+            "left" if m.alt => self.leave_settings(),
+            "escape" if e.is_held => {}
+            "escape" if page.draft.is_some() => page.draft = None,
+            "escape" if page.searching || !page.query.is_empty() => {
+                page.filter(String::new());
+                page.searching = false;
+            }
+            "escape" => self.leave_settings(),
+            "f" if command => page.search(),
+            "enter" if page.draft.is_some() && !e.is_held => self.save_setting(),
+            _ if command || m.alt || page.draft.is_some() => return false,
+            "enter" | "down" | "up" | "tab" if page.searching => {
+                page.searching = false;
+                let last = key == "up" || key == "tab" && m.shift;
+                self.navigate_settings(if last { "end" } else { "home" }, false);
+            }
+            _ if page.searching => return false,
+            "enter" | "space" if e.is_held => {}
+            _ => self.navigate_settings(key, m.shift),
+        }
+        true
+    }
+
+    fn navigate_settings(&mut self, key: &str, shift: bool) {
+        let rows = self.settings_items(&self.settings.as_ref().unwrap().query);
+        let mut commands = Vec::new();
+        for (row, item) in rows.iter().enumerate() {
+            for (name, command) in item.commands() {
+                commands.push((name, command, row));
+            }
+        }
+        let nav = &mut self.settings.as_mut().unwrap().nav;
+        if matches!(key, "enter" | "space") {
+            if let Some((_, command, _)) = commands
+                .into_iter()
+                .find(|(name, _, _)| nav.selected_name(name))
+            {
+                self.activate_setting(command);
+            }
+        } else {
+            let names: Vec<_> = commands.iter().map(|c| c.0).collect();
+            if let Some(i) = nav.choose(&names, key, shift) {
+                let (name, _, row) = commands[i];
+                nav.select(i, name.into());
+                nav.scroll.scroll_to_item(row);
+            }
+        }
+    }
+}

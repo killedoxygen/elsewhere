@@ -5,10 +5,8 @@ mod install;
 mod keys;
 mod preview;
 mod review;
-mod settings;
 mod sites;
 mod transfer;
-mod updates;
 
 pub(super) use info::Info;
 
@@ -65,7 +63,6 @@ impl Desktop {
                     ))
                     .child(form.view(p, cx)),
             ),
-            Dialog::Settings | Dialog::Updates => (318., self.settings(cx).list),
             Dialog::Install => (396., self.install_sheet(cx)),
             Dialog::Keys => (872., self.keys_sheet()),
             Dialog::Transfer(id) => (448., self.transfer_details(id, cx)),
@@ -203,20 +200,6 @@ impl Desktop {
                 ));
                 "Forget".into()
             }
-            Dialog::FileLimit => {
-                body = body.child(self.sentence(
-                    "How many files at once?",
-                    "Shared across transfers in this window. Enter 0 to choose automatically.",
-                ));
-                "Set".into()
-            }
-            Dialog::Bandwidth => {
-                body = body.child(self.sentence(
-                    "How fast may files cross?",
-                    "In KiB a second, shared by everything this window sends. 0 is as fast as it goes.",
-                ));
-                "Set".into()
-            }
             Dialog::Delete(items) => {
                 danger = true;
                 let what = counted(&items.kinds);
@@ -294,13 +277,6 @@ impl Desktop {
                 body = body.child(self.sentence(title, qualify));
                 verb.into()
             }
-            Dialog::Editor => {
-                body = body.child(self.sentence(
-                    "Which editor opens files?",
-                    "A program’s path or a command. Empty means the one this computer already uses.",
-                ));
-                "Set".into()
-            }
             Dialog::Pin => {
                 let qualify = match app.pair() {
                     Some(pair) => {
@@ -367,24 +343,6 @@ impl Desktop {
             | Dialog::SiteName(..)
             | Dialog::ForgetSite(_)
             | Dialog::ImportSites(_) => return self.edit_site(dialog, value),
-            Dialog::FileLimit => {
-                let max = engine::transfer::MAX_PENDING_FILES;
-                let Ok(n) = value.trim().parse::<usize>() else {
-                    return self.app.notice("Enter a whole number.");
-                };
-                if n > max {
-                    return self.app.notice(format!("Enter a number from 0 to {max}."));
-                }
-                self.app.limit_files(n);
-                return self.dismiss();
-            }
-            Dialog::Bandwidth => {
-                let Ok(kib) = value.trim().parse::<u64>() else {
-                    return self.app.notice("A whole number, or 0 for no limit.");
-                };
-                self.app.limit(kib);
-                return self.dismiss();
-            }
             Dialog::Info(items) => {
                 if let Some(mode) = self.info.as_ref().and_then(Info::changed) {
                     if let Some(review) = self.info.as_mut().and_then(|i| i.review.as_ref()) {
@@ -399,7 +357,6 @@ impl Desktop {
                 }
                 return self.dismiss();
             }
-            Dialog::Editor => Action::SetEditor(value),
             Dialog::Pin => Action::Pin(value),
             Dialog::Delete(items) => {
                 self.app.remove(&items, false);

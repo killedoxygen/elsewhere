@@ -12,6 +12,35 @@ fn control_hover(p: Palette) -> impl IntoElement {
     hover_fill(Rgba { a: 0.085, ..p.ink }, radius::CONTROL)
 }
 
+/// A small folded folder with an inset symbol, shared by tabs and section headings.
+pub fn folder_mark(icon: Icon, paper: Rgba, ink: Rgba) -> Div {
+    div()
+        .relative()
+        .flex_none()
+        .w(px(23.))
+        .h(px(19.))
+        .child(
+            div()
+                .absolute()
+                .left(px(1.))
+                .top_0()
+                .w(px(10.))
+                .h(px(7.))
+                .rounded_t(px(3.))
+                .bg(crate::mix(paper, ink, 0.24)),
+        )
+        .child(
+            row()
+                .absolute()
+                .inset_0()
+                .top(px(2.))
+                .rounded(px(radius::MARK))
+                .justify_center()
+                .bg(paper)
+                .child(glyph(icon, ink).size(px(19.))),
+        )
+}
+
 /// A quiet button: words that gain a fill under the pointer.
 pub fn button(text: impl Into<SharedString>, p: Palette) -> Div {
     row()

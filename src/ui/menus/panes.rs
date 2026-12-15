@@ -5,6 +5,7 @@ use super::*;
 impl MenuList<'_, '_> {
     pub(super) fn pane_layout(&mut self, side: PaneId) {
         self.run(Icon::Sidebar, "Pane layout…", "", move |d| {
+            d.leave_settings();
             d.open_menu(Menu::Panes(side), d.pane_anchor(side))
         });
     }
@@ -12,6 +13,7 @@ impl MenuList<'_, '_> {
 
 impl Desktop {
     pub(super) fn prepare_split(&mut self) {
+        self.leave_settings();
         self.close_fields();
         self.app.close_comparison();
         self.app.linked = None;

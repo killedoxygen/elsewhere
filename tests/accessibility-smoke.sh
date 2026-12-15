@@ -64,18 +64,28 @@ accessible "button" "Up one folder"
 accessible "button" "View, List"
 accessible "button" "More actions"
 accessible "button" "New tab"
-# Updates stays in the Settings footer at the minimum window width.
-# Open and return without contacting the release feed.
+# Settings replaces the panes. The page and its inline controls remain
+# keyboard accessible at the minimum width without contacting the feed.
 xdotool windowsize "$win" 390 435
 key ctrl+comma
+accessible "button" "Back to files"
 key End
-focus "menu item" "Updates"
-key Return
+focus "button" "Check for updates"
 key Home
-focus "menu item" "Check for updates"
+focus "radio button" "System" CHECKED
+key Right Right Down
+focus "check box" "Reduce motion"
+key space
+focus "check box" "Reduce motion" CHECKED
+key ctrl+f
+xdotool type --delay 25 bandwidth
+key Down
+focus "button" "Bandwidth limit"
+key Return
+xdotool type --delay 25 128
+key Return
+grep -q '"bandwidth_kib":128' "$XDG_CONFIG_HOME/elsewhere/ui.json"
 key Escape
-key End
-focus "menu item" "Updates"
 key Escape
 xdotool windowsize "$win" 1240 768
 sleep .4

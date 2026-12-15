@@ -7,6 +7,7 @@ mod keyboard;
 mod menus;
 mod motion;
 mod notices;
+mod settings;
 mod sheets;
 mod state;
 mod transfers;
@@ -46,6 +47,7 @@ pub struct Desktop {
     layout: Layout,
     menu: Option<(Menu, Point<Pixels>)>,
     navigation: menus::Navigation,
+    settings: Option<settings::Page>,
     /// What the folder views of each tab keep between frames.
     states: HashMap<TabId, explorer::view::State>,
     /// For a folder that has no state yet.
@@ -115,6 +117,16 @@ impl Desktop {
                     this.view.path_text = text;
                 }
                 Some(Field::Name(_)) => this.view.name_text = text,
+                Some(Field::SettingsSearch) => {
+                    if let Some(page) = &mut this.settings {
+                        page.filter(text);
+                    }
+                }
+                Some(Field::Preference) => {
+                    if let Some(page) = &mut this.settings {
+                        page.change(text);
+                    }
+                }
                 Some(Field::Prompt) => this.view.prompt = text,
                 Some(Field::Second) => this.view.second = text,
                 None => return,
@@ -185,6 +197,7 @@ impl Desktop {
             layout: Layout::default(),
             menu: None,
             navigation: Default::default(),
+            settings: None,
             states: HashMap::new(),
             blank: Default::default(),
             landing: HashMap::new(),
@@ -349,7 +362,7 @@ impl Desktop {
     }
 
     fn visible(&self, side: PaneId) -> bool {
-        self.layout.panes.iter().any(|(id, _)| *id == side)
+        self.settings.is_none() && self.layout.panes.iter().any(|(id, _)| *id == side)
     }
 
     /// The side with the keyboard, when its folder is still asking where to go.
@@ -378,17 +391,12 @@ impl Desktop {
             } else {
                 Field::Prompt
             }),
-            Some(
-                Dialog::SiteAddress(_)
-                | Dialog::SiteName(..)
-                | Dialog::FileLimit
-                | Dialog::Bandwidth
-                | Dialog::Find(_)
-                | Dialog::Editor
-                | Dialog::Pin,
-            ) => Some(Field::Prompt),
+            Some(Dialog::SiteAddress(_) | Dialog::SiteName(..) | Dialog::Find(_) | Dialog::Pin) => {
+                Some(Field::Prompt)
+            }
             Some(_) => None,
             None if self.view.transfers && !self.view.shelf => None,
+            None if self.settings.is_some() => self.settings.as_ref()?.field(),
             None if self.comparing() => None,
             None => {
                 let active = self.app.folders.active;
@@ -433,16 +441,16 @@ impl Desktop {
             Some(Field::Filter(_)) => (&v.filter_text, &mut v.focus_field, "Filter this folder"),
             Some(Field::Path(_)) => (&v.path_text, &mut v.focus_field, "Path or ~/folder"),
             Some(Field::Name(_)) => (&v.name_text, &mut v.focus_field, "Name"),
+            Some(Field::SettingsSearch | Field::Preference) => {
+                self.settings.as_mut().unwrap().input()
+            }
             Some(Field::Second) => (&v.second, &mut v.focus_prompt, "Replace with"),
             Some(Field::Prompt) => (
                 &v.prompt,
                 &mut v.focus_prompt,
                 match v.dialog {
-                    Some(Dialog::Editor) => "System default",
                     Some(Dialog::SiteAddress(_)) => "Server address",
                     Some(Dialog::SiteName(..)) => "Site name",
-                    Some(Dialog::FileLimit) => "Files at once",
-                    Some(Dialog::Bandwidth) => "KiB/s",
                     Some(Dialog::Find(_)) => "*.txt",
                     Some(Dialog::Rename(_)) => "Part of each name",
                     Some(Dialog::Pin) => "Pair name",

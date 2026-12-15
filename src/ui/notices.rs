@@ -208,7 +208,8 @@ impl Desktop {
             self.dismissed_review = None;
         }
         let status = self.notice(w, cx);
-        let unobstructed = !self.view.transfers
+        let unobstructed = self.settings.is_none()
+            && !self.view.transfers
             && self.view.dialog.is_none()
             && self.menu.is_none()
             && self.shown_login().is_none();

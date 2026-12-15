@@ -25,11 +25,27 @@ pub(in crate::ui) struct Navigation {
 }
 
 impl Navigation {
+    pub(in crate::ui) fn clear_selection(&mut self) {
+        self.active = None;
+        self.prefix.clear();
+    }
+
     pub(in crate::ui) fn select(&mut self, index: usize, name: SharedString) {
         self.active = Some(Selection { index, name });
     }
 
-    fn choose(&mut self, names: &[&str], key: &str, shift: bool) -> Option<usize> {
+    pub(in crate::ui) fn selected_name(&self, name: &str) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|s| s.name.as_ref() == name)
+    }
+
+    pub(in crate::ui) fn choose(
+        &mut self,
+        names: &[&str],
+        key: &str,
+        shift: bool,
+    ) -> Option<usize> {
         let n = names.len();
         if n == 0 {
             return None;
@@ -73,6 +89,7 @@ impl Navigation {
 impl Desktop {
     pub(in crate::ui) fn menu_key(
         &mut self,
+        menu: Menu,
         e: &KeyDownEvent,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -80,23 +97,13 @@ impl Desktop {
         let key = e.keystroke.key.as_str();
         let modifiers = e.keystroke.modifiers;
         if key == "escape" {
-            if self.menu.take().is_none() {
-                if matches!(self.view.dialog, Some(Dialog::Updates)) {
-                    self.ask(Dialog::Settings, "");
-                } else {
-                    self.dismiss();
-                }
-            }
+            self.menu = None;
             return;
         }
         if modifiers.secondary(cx) || modifiers.alt {
             return;
         }
-        let items = match self.menu {
-            Some((menu, _)) => self.menu_items(menu, cx),
-            None => self.settings(cx),
-        }
-        .commands;
+        let items = self.menu_items(menu, cx).commands;
         if matches!(key, "enter" | "space") {
             if !e.is_held
                 && let Some(command) = items.iter().find(|c| c.selected)

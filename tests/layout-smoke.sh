@@ -103,6 +103,29 @@ for theme in dark light; do
     fi
     for width in 1240 680 390; do
         size "$width"
+        key ctrl+comma
+        capture "$theme" "$width" settings
+        if [[ $width == 1240 && $scale == 1 ]]; then
+            # Resize in place and use the sidebar toggle on the same page.
+            size 1920
+            capture "$theme" 1920 settings
+            key ctrl+b
+            capture "$theme" 1920 settings-no-sidebar
+            key ctrl+b
+            size "$width"
+        fi
+        if [[ $width == 390 ]]; then
+            # Reopen an inline control near the viewport edge. Expanding it
+            # must reveal the input, Save action and validation text.
+            key End
+            xdotool type --delay 25 files
+            key Return
+            xdotool type --delay 25 99999
+            key Return
+            capture "$theme" "$width" settings-error
+            key Escape
+        fi
+        key Escape
         for mode in 1 2 3 4; do
             key "ctrl+$mode"
             capture "$theme" "$width" "$mode"

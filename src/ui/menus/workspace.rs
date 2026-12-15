@@ -5,9 +5,9 @@ use crate::model::{Answer, Group};
 impl Desktop {
     pub(super) fn settings_command(&self, m: &mut MenuList) {
         let item = self
-            .settings_entry(m.item(Icon::Sliders, "Settings…", ""))
+            .settings_entry(m.item(Icon::Sliders, "Settings", ""))
             .trail(caps("Ctrl ,", self.palette));
-        m.add(item, |d| d.ask(Dialog::Settings, ""));
+        m.add(item, Desktop::open_settings);
     }
 
     pub(in crate::ui) fn review_next(&mut self) {

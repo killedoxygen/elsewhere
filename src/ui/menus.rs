@@ -157,35 +157,6 @@ impl<'a, 'b> MenuList<'a, 'b> {
         self.push(row)
     }
 
-    pub fn appearance(
-        &mut self,
-        text: &'static str,
-        mode: Option<bool>,
-        on: bool,
-    ) -> Stateful<Div> {
-        let run = Rc::new(
-            move |d: &mut Desktop, _: &mut Window, _: &mut Context<Desktop>| {
-                d.app.preferences.dark = mode;
-                d.app.preferences.save()
-            },
-        );
-        let active = self.register(text.into(), run.clone());
-        button(text, self.p)
-            .id(text)
-            .role(Role::RadioButton)
-            .aria_label(text)
-            .aria_toggled(if on { Toggled::True } else { Toggled::False })
-            .when(on, |r| r.bg(self.p.raised_hover).font_weight(STRONG))
-            .when(active, |r| {
-                kit::ring(r, self.p.focus).aria_active_descendant()
-            })
-            .cursor_pointer()
-            .on_click(self.cx.listener(move |d, _, w, cx| {
-                run(d, w, cx);
-                cx.notify()
-            }))
-    }
-
     pub fn action(&mut self, icon: Icon, name: impl Into<SharedString>, keys: &str, a: Action) {
         let item = self.item(icon, name, keys);
         self.add(item, move |d| d.apply(a.clone()))

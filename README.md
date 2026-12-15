@@ -43,13 +43,15 @@ Elsewhere runs on **Apple silicon**. Development builds are ad hoc signed. They 
 3. Open **Applications → Elsewhere**. If the Mac can’t verify the developer, read [Apple’s first-open guidance](https://support.apple.com/en-us/102445). Only if you trust the release and have checked your download, go to **System Settings → Privacy & Security**. Under Security, choose **Open Anyway** next to Elsewhere and confirm. Stop if macOS reports damage or malware.
 4. At **Where to?**, choose a saved host or enter your SSH alias or `user@host`. Your local folder stays open beside it.
 
+**Already opened the downloaded copy?** In Elsewhere’s installation window, drag the app icon onto Applications or choose **Install**. Quit that copy and reopen Elsewhere from Applications. If you dismissed the window, use **Settings → Updates → Installation**. An existing app stays untouched.
+
 On older builds, macOS can [launch a downloaded app from a temporary read-only location](https://developer.apple.com/documentation/fileprovider/nsfileprovidererror/providertranslocated). If the updater can’t write to the application folder, quit Elsewhere and move the app in Finder as described above. If you can’t write to the shared Applications folder, use an Applications folder in your home directory (`~/Applications`) where permitted.
 
 ## Update Elsewhere
 
 The Windows ZIP, macOS app and Linux AppImage check GitHub Releases at startup and every six hours. Elsewhere downloads a newer build in the background and verifies its size and SHA-256 against the GitHub release metadata. Stable builds stay on stable releases. Prerelease builds also see newer prereleases.
 
-Open **Settings → Updates** at the bottom of the sheet to see the installed version and check for a new build. When an update is ready, close Elsewhere normally to install it, choose **Restart now** in the notification, or use **Update and restart** in Settings. The usual prompts for active transfers and files in your editor still apply. Closing during a download discards the incomplete update.
+Open **Settings → Updates** to see the installed version and check for a new build. When an update is ready, close Elsewhere normally to install it, choose **Restart now** in the notification, or use **Update and restart** in Settings. The usual prompts for active transfers and files in your editor still apply. Closing during a download discards the incomplete update.
 
 Turn off **Install updates on close** for manual updates. Choose **Check for updates**, then **Download update** and **Update and restart** when you’re ready. The app needs write access to its installation folder.
 
@@ -70,6 +72,8 @@ Simple SSH aliases with a literal `HostName` and optional `User` and `Port` can 
 Use **Up** to the left of the tabs to go to the parent folder. Elsewhere highlights the folder you left. The tab chevron opens Back, Forward, Copy path and the full trail up to the root. Click the tab name to edit its path.
 
 On the right, **View** switches between List, Icons, Tree and Columns. Choose **More → Both folders** to compare, pair or swap the two most recently focused panes. Right-click the folder background for local actions such as **Keep on the shelf**.
+
+Open **Settings** with Ctrl+, or the sliders at the foot of the sidebar. Press Ctrl+F to find a setting. **Back to files** returns to the same tabs and selection.
 
 Double-click or press Enter to enter a folder, open a local file in its default app or preview a remote file. Opening a remote file never writes to the other pane. Use **Edit** to work on text, or choose **Download** to save a copy. Space opens a preview on either side. Scroll with the wheel, Up and Down, Page Up and Page Down, Home or End. Left and Right step between files.
 
@@ -141,7 +145,7 @@ Local deletion uses the Trash by default. Remote deletion asks first and is perm
 
 Select several entries and press F2 to replace part of each name, with every new name shown before anything changes. For Unix and SFTP folders, choose **Include everything inside** in **Info and permissions** to count how many items would change. This applies the same permissions to files and folders, including hidden ones. Links and special files are skipped.
 
-**Settings → Check each file after it arrives** compares the source with the closed staging file before publication. This costs an extra read of both files. Open a completed transfer to see elapsed time, retries, verification count and the SHA-256 digest for a verified single file. The speed setting under **Sending** limits copy payload across new jobs in the window. Zero is unlimited.
+**Settings → Check each file after it arrives** compares the source with the closed staging file before publication. This costs an extra read of both files. Open a completed transfer to see elapsed time, retries, verification count and the SHA-256 digest for a verified single file. **Bandwidth limit** under **Transfers** applies to new jobs in the window. Zero is unlimited.
 
 **Files at once** limits concurrent file copies in the window, including files inside folders. Enter 0 for automatic scheduling. **Keep dates on local and SFTP files** preserves modification times when the source provides them. SFTP stores whole seconds.
 

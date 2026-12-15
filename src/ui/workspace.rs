@@ -33,6 +33,9 @@ impl Desktop {
                     .child(self.shelf(cx)),
             );
         }
+        if let Some(page) = &self.settings {
+            return layout.child(self.settings_page(page, cx));
+        }
         let comparing = self.comparing();
         let mut rails = row().w_full().h(px(RAIL)).flex_none().bg(p.surface);
         let mut headings = row().w_full().flex_none();
@@ -55,11 +58,9 @@ impl Desktop {
             }
             let mut area = col()
                 .id(("side", side.0))
-                .h_full()
                 .min_h_0()
                 .flex_1()
                 .w(px(width))
-                .flex_none()
                 .overflow_hidden()
                 .bg(p.surface);
             let stage = self.app.stage(id);

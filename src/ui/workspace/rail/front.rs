@@ -43,31 +43,7 @@ fn mark(icon: Icon, local: bool, p: Palette) -> Div {
     } else {
         (mix(p.there, p.accent, 0.45), p.on_there)
     };
-    div()
-        .relative()
-        .flex_none()
-        .w(px(23.))
-        .h(px(19.))
-        .child(
-            div()
-                .absolute()
-                .left(px(1.))
-                .top_0()
-                .w(px(10.))
-                .h(px(7.))
-                .rounded_t(px(3.))
-                .bg(mix(paper, ink, 0.24)),
-        )
-        .child(
-            row()
-                .absolute()
-                .inset_0()
-                .top(px(2.))
-                .rounded(px(kit::radius::MARK))
-                .justify_center()
-                .bg(paper)
-                .child(glyph(icon, ink).size(px(19.))),
-        )
+    kit::folder_mark(icon, paper, ink)
 }
 
 /// Keep the host identifiable even when both names are long. A very short
