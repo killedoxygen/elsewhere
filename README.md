@@ -4,7 +4,7 @@ A native file manager for folders here and elsewhere, with built-in SFTP, FTP, e
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/elsewhere-dark.png">
-  <img alt="A local project beside two remote folders in Elsewhere" src="docs/elsewhere.png">
+  <img alt="Elsewhere showing the local Atlas folder on the left and the remote Atlas folder on the right" src="docs/elsewhere.png">
 </picture>
 
 ## Open a workspace
