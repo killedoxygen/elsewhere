@@ -193,7 +193,7 @@ if [[ ${ELSEWHERE_STRESS:-0} == 1 ]]; then
         echo "Unexpected idle CPU use after End ($ticks ticks in two seconds)" >&2
         exit 1
     fi
-    xdotool key F2
+    xdotool key 68 # Physical F2, since xdotool can inject Alt for the keysym.
     sleep 0.35
     xdotool key --delay 70 ctrl+a
     xdotool type --delay 25 last.jpg

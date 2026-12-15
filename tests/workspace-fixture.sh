@@ -51,7 +51,10 @@ click() {
     sleep .12
 }
 key() {
-    xdotool key --delay 50 "$@"
+    # xdotool can inject Alt when resolving function key names on Xvfb.
+    # Send the physical F10 and F2 keycodes, preserving explicit modifiers.
+    local keys=("${@/%F10/76}")
+    xdotool key --delay 50 "${keys[@]/%F2/68}"
     sleep .12
 }
 expect_file() {
