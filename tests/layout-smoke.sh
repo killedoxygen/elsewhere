@@ -113,17 +113,21 @@ for theme in dark light; do
             capture "$theme" "$width" corner-hover
         fi
         click "$(pixels 24)" "$(pixels 477)"
-        capture "$theme" "$width" settings
-        if [[ $width == 1240 && $scale == 1 ]]; then
-            # Resize in place and use the sidebar toggle on the same page.
-            size 1920
-            capture "$theme" 1920 settings
+        capture "$theme" "$width" settings-no-sidebar
+        if [[ $width != 390 ]]; then
+            # Only an explicit toggle should show the shelf.
             key ctrl+b
-            capture "$theme" 1920 settings-no-sidebar
-            key ctrl+b
-            size "$width"
-        fi
-        if [[ $width == 390 ]]; then
+            capture "$theme" "$width" settings
+            if [[ $width == 1240 && $scale == 1 ]]; then
+                size 1920
+                capture "$theme" 1920 settings
+                key ctrl+b
+                capture "$theme" 1920 settings-no-sidebar
+                size "$width"
+            else
+                key ctrl+b
+            fi
+        else
             # Reopen an inline control near the viewport edge. Expanding it
             # must reveal the input, Save action and validation text.
             key End
@@ -134,7 +138,7 @@ for theme in dark light; do
             capture "$theme" "$width" settings-error
             key Escape
         fi
-        key Escape
+        click "$(pixels 24)" "$(pixels 477)"
         for mode in 1 2 3 4; do
             key "ctrl+$mode"
             capture "$theme" "$width" "$mode"

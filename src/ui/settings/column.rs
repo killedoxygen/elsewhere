@@ -1,4 +1,4 @@
-use super::metric;
+use super::{ROW_INSET, metric, workspace};
 
 /// Keep the usual laptop spacing until there's room to center the page in the window.
 const SIDEBAR_CLEARANCE: f32 = 176.;
@@ -20,7 +20,9 @@ impl Column {
         let width = (window * 0.55)
             .round()
             .clamp(684., 800.)
-            .min(room - 2. * margin);
+            .min(room - 2. * margin)
+            // Keep scrolling rows clear of Back without shifting the column off center.
+            .min(window - 2. * (workspace::CORNER_CLEARANCE + ROW_INSET));
 
         // Keep the page stationary if the sidebar fits in the left margin.
         // Otherwise let it push the page at most halfway across its own width.
@@ -45,6 +47,7 @@ mod tests {
         for pixels in 390..=4096 {
             let window = pixels as f32;
             let closed = Column::new(window, 0.);
+            assert!(closed.inset - ROW_INSET >= workspace::CORNER_CLEARANCE);
             assert!((window - closed.width - 2. * closed.inset).abs() <= 1.);
             if window >= WITH_SHELF {
                 let open = Column::new(window, metric::SIDEBAR);

@@ -63,7 +63,7 @@ def inspect(frame):
         # The floating button leaves the entire last row in the viewport.
         selected = frame.getpixel((round(120 * scale), h - round(4 * scale)))
         assert selected[0] - selected[1] > 9, (name, selected)
-    if state in ("idle", "last-row", "corner-hover"):
+    if state in ("idle", "last-row", "corner-hover", "settings-no-sidebar", "settings-error"):
         # A muted surround and a raised center share a normal toolbar
         # button's footprint. Check either side away from the glyph.
         def tone(x):
@@ -76,17 +76,17 @@ def inspect(frame):
         colors = face.getcolors(face.width * face.height)
         glyph = sum(n for n, rgb in colors if (min(rgb) > 120 if dark else max(rgb) < 150))
         assert 10 * scale ** 2 < glyph < 85 * scale ** 2, (name, glyph)
-        if state != "idle":
+        if state in ("last-row", "corner-hover"):
             return
     if state in ("settings", "settings-no-sidebar", "settings-error"):
         def pixel(x, y):
             return frame.getpixel((round(x * scale), round(y * scale)))
 
-        # No veil, shelf on the left when there's room, live content on the right.
+        # Opening the page from the corner keeps the shelf closed at every width.
         surface = (24, 22, 23) if dark else (255, 255, 255)
         shelf = (11, 10, 11) if dark else (229, 225, 222)
         assert pixel(int(width) - 8, 52) == surface, name
-        docked = int(width) >= 668 and state != "settings-no-sidebar"
+        docked = state == "settings"
         assert pixel(5, 151) == (shelf if docked else surface), name
         if state != "settings-error":
             # The three two-pane theme previews have their own remote mark.
@@ -106,7 +106,12 @@ def inspect(frame):
                 left, right = edges(114, 267)
                 back, shortcuts = edges(7, 31)
                 title, search = edges(52, 94)
-                assert abs(back - left) <= 2 and abs(shortcuts - right) <= 2, name
+                assert abs(shortcuts - right) <= 2, name
+                if docked:
+                    assert abs(back - left) <= 2, name
+                else:
+                    # The floating arrow is the only Back control.
+                    assert back > (left + right) / 2, name
                 assert abs(title - left) <= 2 and abs(search - right) <= 2, name
                 assert abs(edges(144, 196)[0] - left) <= 2, name
                 if int(width) == 1920:

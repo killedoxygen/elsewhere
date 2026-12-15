@@ -129,14 +129,12 @@ impl Desktop {
         };
         // The page actions follow the column. Window controls stay at the
         // edges and the spare space on either side remains draggable.
-        let start = lead + if toggle { metric::CONTROL + 4. } else { 0. };
         let end = 8.
             + if self.chrome.buttons {
                 window::BUTTONS
             } else {
                 0.
             };
-        let before = (column.inset - start - 12.).max(0.);
         let after = (room - column.inset - column.width - end - 7.).max(0.);
         let mut rail = row()
             .h(px(metric::TOOLBAR))
@@ -152,27 +150,30 @@ impl Desktop {
                     .aria_label("Show sidebar")
                     .tooltip(hint(self.keys("Show sidebar", "B"), p)),
             );
+        } else if self.view.shelf {
+            let before = (column.inset - lead - 12.).max(0.);
+            rail = rail
+                .child(
+                    window::grip("settings-leading", cx)
+                        .flex_none()
+                        .w(px(before)),
+                )
+                .child(
+                    row()
+                        .h(px(metric::CONTROL))
+                        .px(px(6.))
+                        .gap(px(3.))
+                        .rounded(px(radius::CONTROL))
+                        .hover(move |s| s.bg(p.hover))
+                        .child(glyph(Icon::Back, p.ink_2).size(px(19.)))
+                        .child(detail("Back to files", p.ink_2))
+                        .tap("back-to-files", cx, Self::leave_settings)
+                        .role(Role::Button)
+                        .aria_label("Back to files")
+                        .tooltip(hint("Back to files   Esc", p)),
+                );
         }
         rail = rail
-            .child(
-                window::grip("settings-leading", cx)
-                    .flex_none()
-                    .w(px(before)),
-            )
-            .child(
-                row()
-                    .h(px(metric::CONTROL))
-                    .px(px(6.))
-                    .gap(px(3.))
-                    .rounded(px(radius::CONTROL))
-                    .hover(move |s| s.bg(p.hover))
-                    .child(glyph(Icon::Back, p.ink_2).size(px(19.)))
-                    .child(detail("Back to files", p.ink_2))
-                    .tap("back-to-files", cx, Self::leave_settings)
-                    .role(Role::Button)
-                    .aria_label("Back to files")
-                    .tooltip(hint("Back to files   Esc", p)),
-            )
             .child(window::grip("settings-grip", cx))
             .child(
                 row()

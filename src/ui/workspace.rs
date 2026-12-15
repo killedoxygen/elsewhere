@@ -8,6 +8,7 @@ mod rail;
 mod seam;
 mod shelf;
 
+pub(super) use corner::CORNER_CLEARANCE;
 pub(super) use landing::Landing;
 pub(super) use rail::{RAIL, RailMotion};
 
@@ -34,8 +35,10 @@ impl Desktop {
                     .child(self.shelf(cx)),
             );
         }
+        let corner = (!self.view.shelf && self.placement.is_none() && !cx.has_active_drag())
+            .then(|| self.settings_corner(cx));
         if let Some(page) = &self.settings {
-            return layout.child(self.settings_page(page, cx));
+            return layout.child(self.settings_page(page, cx)).children(corner);
         }
         let comparing = self.comparing();
         let mut rails = row().w_full().h(px(RAIL)).flex_none().bg(p.surface);
@@ -146,9 +149,8 @@ impl Desktop {
                 layout = layout.child(self.divider(divider, cx));
             }
         }
-        let floating = !self.view.shelf && self.placement.is_none() && !cx.has_active_drag();
         layout
-            .when(floating, |s| s.child(self.settings_corner(cx)))
+            .children(corner)
             .children(self.handoff_view())
             .children(self.placement_view(cx))
     }

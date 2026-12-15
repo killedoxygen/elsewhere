@@ -88,11 +88,17 @@ key ctrl+w
 focus "list item" "Home.txt" SELECTED
 # Settings keeps its position with the shelf open or closed. A file shortcut
 # must not reach the selection behind the page.
-for _ in 1 2; do
+for sidebar in collapsed expanded; do
     accessible "button" "Settings"
     click 24 745
     accessible "button" "Back to files"
-    key Delete Escape
+    key Delete
+    if [[ $sidebar == collapsed ]]; then
+        accessible "button" "Show sidebar"
+        click 24 745
+    else
+        key Escape
+    fi
     focus "list item" "Home.txt" SELECTED
     key ctrl+b
     sleep .3

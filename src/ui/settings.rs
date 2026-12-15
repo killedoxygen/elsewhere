@@ -107,8 +107,10 @@ impl Item {
 impl Desktop {
     pub(super) fn open_settings(&mut self) {
         self.view.transfers = false;
+        // Inherit what was visible, including when a narrow window hid the
+        // shelf. Toggling it on this page leaves the file view unchanged.
         self.settings.get_or_insert_with(|| Page {
-            shelf: true,
+            shelf: self.view.shelf,
             ..Page::default()
         });
     }
