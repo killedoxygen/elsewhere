@@ -38,19 +38,17 @@ export const bands: ReadonlyArray<readonly [number, number, keyof typeof layers]
   [381, 411, 'hinge'],
 ];
 
-export function gradients(highlightsOnly = false): string {
+export function gradients(): string {
   return Object.entries(layers).map(([name, [local, remote, edge, solid]]) => {
-    const swatches = highlightsOnly ? { glint: tones.glint } : { solid, shadow: tones.shadow, glint: tones.glint };
+    const swatches = { solid, shadow: tones.shadow, glint: tones.glint };
     return Object.entries(swatches).map(([tone, colours]) => {
       const fade = tone === 'shadow' ? 59 : 94;
       const stops = [edge, edge + fade, 735, 861, 866, 1065, 1800 - edge];
       const paint = [local, ...colours, remote].map((colour, i) => {
-        // Moving light fades into the paper at both ends of a strand.
-        const hidden = highlightsOnly && (i === 0 || i === stops.length - 1);
         const offset = (stops[i]! / 1800).toFixed(4);
-        return `<stop offset="${offset}" stop-color="#${colour}"${hidden ? ' stop-opacity="0"' : ''}/>`;
+        return `<stop offset="${offset}" stop-color="#${colour}"/>`;
       });
-      return `<linearGradient id="${highlightsOnly ? 'moving-' : ''}${name}-${tone}" gradientUnits="userSpaceOnUse" x2="1800">${paint.join('')}</linearGradient>`;
+      return `<linearGradient id="${name}-${tone}" gradientUnits="userSpaceOnUse" x2="1800">${paint.join('')}</linearGradient>`;
     }).join('\n');
   }).join('\n');
 }

@@ -4,7 +4,7 @@ import Glyph from '@/components/primitives/Glyph.astro';
 import Room from '@/components/primitives/Room.astro';
 import { copy } from '@/data/copy';
 import { fallbackPlatform, release } from '@/data/release';
-import { sections } from '@/data/site';
+import { sections, site } from '@/data/site';
 import { checksumsUrl, linuxPackageId, packageLabel, platformById, releasePage } from '@/lib/release';
 
 const systems = [platformById('macos'), platformById('windows'), platformById('linux')];
@@ -19,8 +19,8 @@ const packages = systems.flatMap((system) => {
 });
 ---
 
-<Room class="builds" id={sections.builds} label={copy.builds.lead}>
-  <h2 class="vh">{copy.builds.lead}</h2>
+<Room class="builds" id={sections.builds} label={copy.builds.title}>
+  <h2 class="vh">{copy.builds.title}</h2>
   <div class="builds__head">
     <nav aria-label="Operating system" class="builds__systems">
       {packages.filter(({ system, format }) => system.primary.format === format).map(({ system, id }) => (
@@ -54,14 +54,17 @@ const packages = systems.flatMap((system) => {
           Download the <span class="soft">{packageLabel[format]}</span>{' '}
           <span class="builds__files">for {files.map((file, i) => (
             <>{i > 0 && ' or '}<BuildFile build={file} /></>
-          ))}.</span>
+          ))}</span>
         </p>
       </div>
     ))}
   </div>
 
   <div class="builds__foot">
-    <p>{copy.builds.needs} <noscript><a class="link" href="/install/macos/">Mac install guide</a></noscript></p>
+    <a class="link" href={`${site.repo}/blob/main/docs/automation.md`}>
+      <Glyph name="host" />{copy.builds.commandLine}
+    </a>
+    <noscript><a class="link" href="/install/macos/">Mac install guide</a></noscript>
     <div class="builds__release">
       <a class="link" href={releasePage}>
         v{release.version}{release.prerelease && <span class="vh">prerelease</span>}
@@ -118,6 +121,7 @@ const packages = systems.flatMap((system) => {
   }
 
   .builds__hint a { color: var(--bone); }
+  [data-for]:not([hidden]) { animation: var(--fade-in); }
 
   nav a {
     position: relative;
@@ -164,15 +168,21 @@ const packages = systems.flatMap((system) => {
     pointer-events: none;
   }
 
-  .builds__choice[data-selected],
-  .builds__choices:not(:has([data-selected])) :target,
-  .builds__choices:not(:has([data-selected], :target)) [data-default] {
-    --sentence: visible;
+  .builds__choice[data-selected] .builds__sentence,
+  .builds__choices:not(:has([data-selected])) :target .builds__sentence,
+  .builds__choices:not(:has([data-selected], :target)) [data-default] .builds__sentence {
+    visibility: visible;
     pointer-events: auto;
+    interactivity: auto;
+    opacity: 1;
+    transition: var(--fade-through);
   }
 
   .builds__sentence {
-    visibility: var(--sentence, hidden);
+    visibility: hidden;
+    interactivity: inert;
+    opacity: 0;
+    transition: var(--fade-out);
     margin: 0;
     font-size: clamp(2.25rem, 3.2cqi, 3.5rem);
     font-weight: 500;
@@ -187,10 +197,6 @@ const packages = systems.flatMap((system) => {
   .builds__foot {
     font-size: var(--step-small);
     color: var(--muted);
-  }
-
-  .builds__foot p {
-    margin: 0;
   }
 
   .builds__release {

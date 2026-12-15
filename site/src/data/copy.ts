@@ -1,62 +1,45 @@
-/**
- * Every sentence on the page, in reading order.
- * `lead` is set in full tone and `rest` in the quieter one.
- */
-export interface Line {
-  lead: string;
-  rest?: string;
-}
-
 export const copy = {
   hero: {
-    lead: 'A native, two-pane SFTP client.',
-    rest: 'Your computer and server, side by side.',
+    lead: 'Work with remote files',
+    rest: 'as if they were right here',
   },
   get: {
-    title: 'Get Elsewhere here',
+    title: 'Get Elsewhere',
     others: 'All downloads',
   },
   panes: {
-    here: { lead: 'Pick a folder on your computer.' },
-    elsewhere: {
-      lead: 'Open a folder over SSH.',
-      rest: 'Drag files either way or press',
-    },
+    here: 'Folders on your computer',
+    elsewhere: 'Servers and cloud storage',
   },
   transit: {
-    lead: 'Keep browsing while your files are on their way.',
-    rest: 'Watch an upload beside the file name in the destination folder. Open Transfers to pause it or retry a failed copy.',
+    title: 'Drag files between servers',
+    body: 'Open two folders side by side or drop files straight onto another tab',
+    progress: 'Uploads and downloads run in parallel, with each file’s progress shown in the destination folder',
+  },
+  arrange: {
+    title: 'More than two panes',
+    body: 'Drag a tab to the edge of a pane to split it, or merge panes back into tabs',
+    press: 'Press',
+    place: 'and use the arrow keys to place a new pane',
   },
   compare: {
-    lead: 'Which copy did you edit last?',
-    rest: 'Line up both folders by name, see which files are newer and review what each side would replace. Comparing folders never deletes a file.',
+    title: 'Compare folders',
+    body: 'See which files are newer or missing, choose what to copy from each side and review any replacements',
   },
-  hosts: {
-    lead: 'You already told your terminal where elsewhere is.',
-    rest: 'Use the same OpenSSH aliases, keys, agent and jump hosts. If you use Tailscale, pick a device by name.',
-    caption: 'Ways to open a host or folder',
+  edit: {
+    title: 'Use your editor',
+    body: 'When you save a remote text file, Elsewhere can upload it right away or wait for you to review the changes',
   },
-  shortcuts: {
-    lead: 'Your hands can stay here while your files go elsewhere.',
+  places: {
+    title: 'Where to?',
+    body: 'Use your existing SSH aliases, pick a device on Tailscale or import saved connections from FileZilla or Cyberduck',
   },
+  shortcuts: 'Keyboard shortcuts',
   builds: {
-    lead: 'Downloads',
-    needs: 'Requires SFTP on the server. OpenSSH is optional for direct connections.',
-    macNote: 'Not notarized by Apple.',
-    windowsNote: 'For Intel or AMD, choose x64.',
+    title: 'Downloads',
+    commandLine: 'Automate transfers from the command line',
+    macNote: 'Not notarized by Apple',
+    windowsNote: 'For Intel or AMD, choose x64',
   },
-  footer: {
-    lead: 'There’s no place like ~.',
-  },
-} as const satisfies Record<string, unknown>;
-
-/** An address is made of literal parts and their optional annotations. */
-export const destinations = [
-  { label: 'Alias', size: 19, parts: [['studio', 'SSH alias']] },
-  { label: 'Folder', size: 11.6, parts: [['studio', 'SSH alias'], [':'], ['~/sites/atlas', 'Remote folder']] },
-  { label: 'Host & port', size: 12, parts: [['user', 'User'], ['@'], ['host', 'Host'], [':'], ['2222', 'Port']] },
-  {
-    label: 'SFTP URL', size: 6.55,
-    parts: [['sftp://', 'Protocol'], ['user@host', 'Login'], [':'], ['2222', 'Port'], ['/srv/data', 'Folder']],
-  },
-] as const;
+  footer: 'There’s no place like ~',
+} as const;

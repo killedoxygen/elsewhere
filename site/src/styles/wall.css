@@ -5,6 +5,7 @@
   gap: var(--seam);
   max-inline-size: var(--page-max);
   margin-inline: auto;
+  --copy-gap: clamp(0.875rem, 1.3cqi, 1.5rem);
   --frame-top: max(var(--seam), env(safe-area-inset-top));
   --frame-bottom: max(var(--seam), env(safe-area-inset-bottom));
   padding-block: var(--frame-top) var(--frame-bottom);
@@ -15,8 +16,9 @@
      The two rows that meet there share the same position. */
   --light-download: 79%;
   --light-workspace: 39%;
-  --light-compare: 6%;
-  --light-hosts: 20%;
+  --light-layouts: 6%;
+  --light-changes: 61%;
+  --light-places: 20%;
   --light-shortcuts: 55%;
   --light-builds: 96%;
   --light-footer: 43%;
@@ -52,20 +54,25 @@
 
 .transit {
   --light-top: var(--light-workspace);
-  --light-bottom: var(--light-compare);
+  --light-bottom: var(--light-layouts);
   --light-stack: 85%;
 }
 
-.compare {
-  --light-top: var(--light-compare);
-  --light-bottom: var(--light-hosts);
+.arrange {
+  --light-top: var(--light-layouts);
+  --light-bottom: var(--light-changes);
+  --light-stack: 24%;
+}
+
+.changes {
+  --light-top: var(--light-changes);
+  --light-bottom: var(--light-places);
   --light-stack: 79%;
 }
 
-.hosts {
-  --light-top: var(--light-hosts);
+.places {
+  --light-top: var(--light-places);
   --light-bottom: var(--light-shortcuts);
-  --light-stack: 86%;
 }
 
 .shortcuts {
@@ -90,7 +97,7 @@
 }
 
 @container wall (width >= 60rem) {
-  .row > .room:nth-child(2) {
+  .transit__view, .arrange__copy, .changes > #edit {
     --light-side: right;
   }
 }
@@ -108,7 +115,6 @@
 /* The cut-out lettering tint only the nearby gaps. These shadows
    sit behind every card and use the section's own grid for placement. */
 .panes::before,
-.hosts::before,
 .wall::after {
   content: '';
   position: absolute;
@@ -122,29 +128,43 @@
   inset: 0 9% 68% 55%;
 }
 
-.hosts::before {
-  inset: 56% 0 8% 68%;
-}
-
 .wall::after {
   inset: auto 8% 0;
   block-size: 2rem;
 }
 
-/* shared room interior: a quiet top line and a statement anchored at the bottom */
-.room-body {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: clamp(2rem, 8cqi, 7rem);
-  block-size: 100%;
-  padding: var(--pad);
+.headline {
+  margin: 0;
+  font-size: clamp(2rem, 3.5cqi, 4rem);
+  line-height: 1.04;
+  letter-spacing: -0.05em;
+  font-weight: 550;
+  text-wrap: balance;
 }
 
-.room-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  min-block-size: 1.875rem;
+.description {
+  margin: 0;
+  max-inline-size: 46ch;
+  font-size: clamp(1.0625rem, 1.6cqi, 1.75rem);
+  line-height: 1.36;
+  letter-spacing: -0.018em;
+  color: #bdb8bb;
+  text-wrap: pretty;
+}
+
+/* Fade the red face separately so that the symbol on the key stays sharp. */
+:where(.layouts label, .shortcuts kbd, [data-cap]) {
+  position: relative;
+  isolation: isolate;
+}
+
+:where(.layouts label, .shortcuts kbd, [data-cap])::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--light-keys);
+  opacity: var(--key-light, 0);
+  transition: opacity 160ms ease;
 }

@@ -1,0 +1,107 @@
+---
+import Shot from './Shot.astro';
+
+interface Props {
+  src: ImageMetadata;
+  compact?: ImageMetadata;
+  title: string;
+  alt: string;
+  sizes: string;
+}
+
+const { title, ...shot } = Astro.props;
+const { src, compact = src } = shot;
+const id = `detail-${title.toLowerCase().replaceAll(' ', '-')}`;
+---
+
+<button class="enlarge" popovertarget={id} aria-label={`Enlarge ${title}`}>
+  <Shot {...shot} />
+  <svg class="expand" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+    <path d="M3 9V3h6M3 3l6 6m8 2v6h-6m6 0-6-6" />
+  </svg>
+</button>
+<div class="detail overlay" popover id={id} role="region" aria-label={title}>
+  <header>
+    {title}
+    <button class="icon-link" popovertarget={id} popovertargetaction="hide" aria-label="Close preview">
+      <svg width="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <path d="M4 4l12 12M4 16 16 4" />
+      </svg>
+    </button>
+  </header>
+  <div
+    class="scroll"
+    tabindex="0"
+    role="group"
+    aria-label="Full-size screenshot"
+    style={`--native: ${src.width / 2}px; --compact: ${compact.width / 2}px; --ratio: ${src.width / src.height}`}
+  >
+    <Shot {...shot} sizes={`${src.width}px`} />
+  </div>
+</div>
+
+<style>
+  button { padding: 0; border: 0; background: transparent; cursor: pointer; }
+  .enlarge {
+    position: relative;
+    display: block;
+    cursor: zoom-in;
+    inline-size: 100%;
+    min-inline-size: 0;
+    overflow: hidden;
+    border-radius: clamp(0.4rem, 0.9cqi, 0.875rem);
+    box-shadow: 0 0.9rem 2.8rem rgb(61 0 8 / 42%), 0 2px 6px rgb(61 0 8 / 22%);
+  }
+  .enlarge :global(img) { width: 100%; }
+  .expand {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    width: 2rem;
+    padding: 0.4rem;
+    background: rgb(20 19 20 / 93%);
+    color: var(--bone);
+    border-radius: 0.6rem;
+    box-shadow: 0 2px 6px #0005;
+    transition: opacity 180ms ease;
+  }
+  @media (hover: hover) {
+    .enlarge:not(:hover, :focus-visible) .expand { opacity: 0; }
+  }
+  .detail {
+    --enter-transform: scale(0.98);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--key);
+    color: var(--bone);
+    width: max-content;
+    max-width: calc(100vw - 1.5rem);
+    max-height: none;
+    box-shadow: 0 1.5rem 5rem #0009;
+    overflow: hidden;
+  }
+  .detail::backdrop { background: rgb(5 4 5 / 0.78); }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 1rem;
+    font-weight: 500;
+  }
+  .scroll {
+    --available: calc(100dvh - var(--target) - 1.5rem);
+    max-height: var(--available);
+    overflow: auto;
+    overscroll-behavior: contain;
+    outline-offset: -2px;
+  }
+  /* Preserve the native text size when a whole pane won't fit. */
+  .scroll :global(img) {
+    max-width: min(94vw, 84rem, var(--available) * var(--ratio));
+    min-width: var(--native);
+  }
+  @media (max-width: 48rem) {
+    .scroll :global(img) { min-width: var(--compact); }
+  }
+</style>

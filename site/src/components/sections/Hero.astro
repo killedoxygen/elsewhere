@@ -4,7 +4,6 @@ import FolderWindow from '@/components/hero/FolderWindow.astro';
 import PlatformLinks from '@/components/hero/PlatformLinks.astro';
 import Glyph from '@/components/primitives/Glyph.astro';
 import Room from '@/components/primitives/Room.astro';
-import Statement from '@/components/primitives/Statement.astro';
 import { copy } from '@/data/copy';
 import { headerLinks, site } from '@/data/site';
 ---
@@ -21,7 +20,7 @@ import { headerLinks, site } from '@/data/site';
   <h1 class="hero__name display-name">{site.name}</h1>
   <Room as="div" class="hero__local">
     <div>
-      <Statement {...copy.hero} />
+      <p class="tagline">{copy.hero.lead} <span>{copy.hero.rest}</span></p>
       <PlatformLinks />
     </div>
   </Room>
@@ -125,13 +124,15 @@ import { headerLinks, site } from '@/data/site';
     --light-side: right;
   }
 
-  .hero :global(.statement) {
-    max-inline-size: 100%;
+  .tagline {
+    margin: 0;
+    font-weight: 500;
+    letter-spacing: -0.035em;
     font-size: clamp(1.125rem, 4.5cqi, 2.125rem);
     line-height: 1.14;
   }
 
-  .hero :global(.statement__rest) {
+  .tagline span {
     display: block;
     color: #b4afb2;
   }
@@ -190,7 +191,7 @@ import { headerLinks, site } from '@/data/site';
       padding-block-end: min(var(--inset), 1.625rem);
     }
 
-    .hero :global(.statement) { font-size: clamp(1rem, 5.75cqi, 1.875rem); }
+    .tagline { font-size: clamp(1rem, 5.75cqi, 1.875rem); }
 
     .hero :global(.get) {
       grid-area: 5 / 1 / 6 / 2;
@@ -212,7 +213,7 @@ import { headerLinks, site } from '@/data/site';
 
       .hero :global(.room) { padding-block-end: 0.875rem; }
       .hero :global(.room > div) { padding-block-start: 0.5cqi; }
-      .hero :global(.statement) { font-size: clamp(0.875rem, 5.7cqi, 1.125rem); }
+      .tagline { font-size: clamp(0.875rem, 5.7cqi, 1.125rem); }
     }
   }
 
@@ -224,7 +225,7 @@ import { headerLinks, site } from '@/data/site';
   }
 
   @container summary (width < 13rem) {
-    .hero :global(.statement__rest) { display: inline; }
+    .tagline span { display: inline; }
   }
 
   @media (forced-colors: active) {

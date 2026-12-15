@@ -24,40 +24,47 @@ const settings = 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.e
     <div class="intro">
       <FirstOpen />
       <Heading id="install-title" tabindex="-1">Opening Elsewhere</Heading>
-      <p>Open the {disk ? 'disk image' : 'ZIP'}. Drag Elsewhere to <strong>Applications</strong>, then open it there.</p>
+      <p>Open the {disk ? 'disk image' : 'ZIP'}, drag Elsewhere to <strong>Applications</strong> and open it from there</p>
     </div>
 
-    <section aria-labelledby="mac-blocked">
-      <SectionHeading id="mac-blocked">If macOS can’t verify the app</SectionHeading>
-      <p>This build isn’t signed with an Apple Developer ID or notarized.</p>
-      <ol role="list">
-        <li>Click <strong>Done</strong> in the macOS alert.</li>
-        <li>
-          <a class="settings" href={settings}>
-            Open Privacy &amp; Security
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-              <path d="M2 14 14 2M3 2h11v11" />
-            </svg>
-          </a> <span>in System Settings.</span>
-        </li>
-        <li>
-          Under Security, click <strong>Open Anyway</strong> for Elsewhere and confirm.
-          <span class="retry">If the button is missing, try opening the app again.</span>
-        </li>
-      </ol>
-      <p class="trust">Only proceed if you trust the download. Stop if macOS reports damage or malware.</p>
-    </section>
+    <div class="steps">
+      <section aria-labelledby="mac-blocked">
+        <SectionHeading id="mac-blocked">If macOS can’t verify the app</SectionHeading>
+        <p>This build isn’t signed with an Apple Developer ID or notarized</p>
+        <ol role="list">
+          <li>Click <strong>Done</strong> in the macOS alert</li>
+          <li>
+            <a class="settings" href={settings}>
+              Open Privacy &amp; Security
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M2 14 14 2M3 2h11v11" />
+              </svg>
+            </a> <span>in System Settings</span>
+          </li>
+          <li>
+            Under Security, click <strong>Open Anyway</strong> for Elsewhere and confirm
+            <span class="retry">If the button is missing, try opening the app again</span>
+          </li>
+        </ol>
+        <p class="trust">Only proceed if you trust the download</p>
+      </section>
 
-    <footer>
       <details>
         <summary>
-          <Glyph name="checksum" /> Check your download
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-            <path d="m3 6 5 5 5-5" />
-          </svg>
+          <span class="check"><Glyph name="checksum" /> Check your download</span>
+          <span class="back">
+            <svg width="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M7 2 1 8l6 6M2 8h13" />
+            </svg>
+            Back to installation
+          </span>
         </summary>
-        <p>In Terminal, type <code>shasum -a 256</code> and a space. Drag in the {disk ? 'DMG' : 'ZIP'} and press Return.</p>
-        <p>Compare the result with your file’s entry in <a href={checksumsUrl}>SHA256SUMS</a> on the <a href={releasePage}>official release</a>. If they differ, discard the download.</p>
+        <div class="verification">
+          <SectionHeading>Check your download</SectionHeading>
+          <p>In Terminal, type <code>shasum -a 256</code> and a space, then drag in the {disk ? 'DMG' : 'ZIP'} and press Return</p>
+          <p>Compare the result with your file’s entry in <a href={checksumsUrl}>SHA256SUMS</a> on the <a href={releasePage}>official release</a></p>
+          <p class="trust">If they differ, discard the download</p>
+        </div>
       </details>
       <a class="link" href="https://support.apple.com/en-us/102445">
         Apple’s guide
@@ -65,7 +72,7 @@ const settings = 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.e
           <path d="M2 14 14 2M3 2h11v11" />
         </svg>
       </a>
-    </footer>
+    </div>
   </article>
 </div>
 
@@ -125,9 +132,41 @@ const settings = 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.e
   p { margin: 0; }
   .intro p { padding-inline: var(--edge); }
   strong { color: var(--bone); font-weight: 550; }
-  section, footer { margin-inline: var(--edge); }
-  section { padding-block-end: 1rem; }
-  #mac-blocked {
+  /* The two sets of instructions share a track. The longer one reserves
+     its space even when the verification steps are shown. */
+  .steps {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto var(--target);
+    position: relative;
+    margin-inline: var(--edge);
+    row-gap: 1rem;
+    padding-block-end: 0.5rem;
+  }
+  section, details { grid-area: 1 / 1; align-self: start; }
+  section { transition: var(--fade-through); }
+  .steps:has(details[open]) section {
+    visibility: hidden;
+    pointer-events: none;
+    interactivity: inert;
+    opacity: 0;
+    transition: var(--fade-out);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    details::details-content {
+      opacity: 0;
+      transition: opacity 100ms ease-in, content-visibility 100ms allow-discrete;
+    }
+    details[open]::details-content {
+      opacity: 1;
+      transition: var(--fade-through);
+    }
+    @supports not selector(details::details-content) {
+      details[open] .verification { animation: var(--fade-in); }
+    }
+  }
+  summary span { animation: var(--fade-in); }
+  .steps :is(h2, h3) {
     margin: 0 0 0.35rem;
     font-size: clamp(1.2rem, 4.1cqi, 1.5rem);
     font-weight: 530;
@@ -159,43 +198,36 @@ const settings = 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.e
   }
   .settings svg { flex: none; transition: transform 240ms var(--ease-out); }
   .settings:hover svg { transform: translate(2px, -2px); }
-  .trust, footer { color: var(--muted); font-size: var(--step-small); }
-  footer { position: relative; padding-block-end: 0.5rem; }
-  details { scroll-margin-block-end: 1.5rem; }
+  .trust, summary, a.link { color: var(--muted); font-size: var(--step-small); }
   summary {
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-end: 0.5rem;
     display: flex;
-    align-items: center;
-    gap: 0.45rem;
     cursor: pointer;
-    width: fit-content;
     min-block-size: var(--target);
     list-style: none;
     --glyph-size: 1.1rem;
   }
   summary::-webkit-details-marker { display: none; }
-  summary svg { transition: transform 240ms var(--ease-out); }
-  details[open] summary svg { transform: rotate(180deg); }
+  summary span { display: flex; align-items: center; gap: 0.45rem; }
+  details[open] .check, details:not([open]) .back { display: none; }
   summary:hover, a:hover { color: var(--bone); }
-  details p { margin-block: 0.5rem 0.9rem; }
+  details p { margin-block-start: 1.1rem; }
   details a { color: var(--red-1); text-decoration: underline; text-underline-offset: 0.2em; }
-  a.link { position: absolute; inset: 0 0 auto auto; }
-
-  @media (height < 48rem) {
-    .guide:has(details[open]) .intro { padding-block-end: 1.75rem; }
-    .guide:has(details[open]) ol { margin-block: 0.875rem; }
-  }
-  @container install (width >= 34rem) {
-    .retry { display: block; }
-  }
+  a.link { grid-area: 2 / 1; justify-self: end; }
+  .retry { display: block; }
   @container install (width < 32rem) {
     li { padding-inline-start: 1.45rem; }
     ol { margin-block: 1rem; }
   }
   @container install (width < 21rem) {
-    summary { gap: 0.25rem; }
+    summary span { gap: 0.25rem; }
     summary :global(.glyph) { display: none; }
   }
   @container install (width < 19rem) {
-    a.link { position: relative; inset: auto; }
+    .steps { grid-template-rows: auto calc(2 * var(--target)); }
+    a.link { align-self: end; justify-self: start; }
+    summary { inset-block-end: calc(0.5rem + var(--target)); }
   }
 </style>

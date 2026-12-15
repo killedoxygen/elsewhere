@@ -88,18 +88,21 @@ const legends: Record<string, string> = { space: '', delete: '⌫', left: '←',
       inset 0 -0.14cqi 0.16cqi #1c191a,
       0 0.43cqi 0 #131113,
       0 0.72cqi 0.45cqi #090709;
-    transition: transform 0.14s var(--ease-out), box-shadow 0.14s ease;
+    transition: transform 0.14s var(--ease-out), box-shadow 0.14s ease, color 160ms ease;
   }
 
   [data-cap='ctrl'], [data-cap='alt'], [data-cap='fn'], [data-cap='cmd'],
   [data-cap='caps'], [data-cap='esc'] { font-size: 1.5cqi; }
 
+  [data-cap]::before {
+    background: linear-gradient(140deg, var(--red-2), var(--red-4) 60%, var(--red-5));
+    box-shadow: inset 0 0.18cqi 0.25cqi #ffaaa1, inset 0 -0.16cqi 0.2cqi #a61328;
+  }
+
   [data-down] {
     color: #21050b;
-    background: linear-gradient(140deg, var(--red-2), var(--red-4) 60%, var(--red-5));
+    --key-light: 1;
     box-shadow:
-      inset 0 0.18cqi 0.25cqi #ffaaa1,
-      inset 0 -0.16cqi 0.2cqi #a61328,
       0 0.22cqi 0 #680716,
       0 0.5cqi 0.28cqi #0a0709,
       0 -0.15cqi 2.9cqi rgb(255 42 61 / 28%);

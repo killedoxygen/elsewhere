@@ -36,7 +36,7 @@ for (const [platform, userAgent, asset, modifier] of [
     }
     await expect(guide).toBeHidden();
     await page.getByRole('link', { name: 'Ubuntu downloads' }).click();
-    await expect(page.locator('.panes kbd:visible').first()).toHaveText(modifier);
+    await expect(page.locator('.transit kbd:visible').first()).toHaveText(modifier);
     await expect(link).toHaveAttribute('href', url);
     await page.close();
   });
@@ -148,10 +148,12 @@ test('the Mac guide accompanies the download and works independently', async ({ 
     headers: { 'Content-Disposition': 'attachment; filename="elsewhere-test"' },
     body: 'test',
   }));
+  const wallWidth = await page.locator('.wall').evaluate(el => el.clientWidth);
   const download = page.waitForEvent('download');
   await file.press('Enter');
   expect((await download).url()).toBe(url);
   const guide = page.getByRole('dialog', { name: 'Opening Elsewhere' });
+  expect(await page.locator('.wall').evaluate(el => el.clientWidth)).toBe(wallWidth);
   const firstStep = { zip: 'Open the ZIP', dmg: 'Open the disk image' };
   await expect(guide).toContainText(firstStep[macInstaller.format]);
   await expect(guide).toContainText('Applications');
@@ -161,9 +163,17 @@ test('the Mac guide accompanies the download and works independently', async ({ 
   await expect(settings).toHaveAttribute('href', privacyPane);
   await expect(guide.locator('li')).toHaveCount(3);
   await expect(guide).toContainText('System Settings');
-  await expect(guide).toContainText('damage or malware');
+  await expect(guide).toContainText('Only proceed if you trust the download');
+  await expect(guide).not.toContainText('damage or malware');
+  const appIcon = guide.locator('.transfer image');
+  await expect(appIcon).toHaveAttribute('href', /^data:image\/svg\+xml/);
+  await appIcon.evaluate(async (el: SVGImageElement) => {
+    const image = new Image();
+    image.src = el.href.baseVal;
+    await image.decode();
+  });
   await page.evaluate(() => document.fonts.ready);
-  const checks = guide.getByText('Check your download');
+  const checks = guide.locator('summary');
   await expect(checks).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: testInfo.outputPath('mac-guide.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 375, height: 667 });
@@ -171,9 +181,25 @@ test('the Mac guide accompanies the download and works independently', async ({ 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(settings).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: testInfo.outputPath('mac-phone.png'), animations: 'disabled' });
-  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const [width, height] of [[390, 844], [280, 480], [844, 320], [1440, 900], [1280, 720]] as const) {
+    await page.setViewportSize({ width, height });
+    await checks.scrollIntoViewIfNeeded();
+    const before = await guide.boundingBox();
+    const close = guide.getByRole('button', { name: 'Close install guide' });
+    const closeBefore = await close.boundingBox();
+    await checks.click();
+    await expect(guide.getByText(/Compare the result/)).toBeVisible();
+    await expect(settings).toBeHidden();
+    expect(await guide.boundingBox()).toEqual(before);
+    expect(await close.boundingBox()).toEqual(closeBefore);
+    await checks.click();
+    await expect(settings).toBeVisible();
+    await expect(guide.getByText('SHA256SUMS')).toBeHidden();
+    expect(await guide.boundingBox()).toEqual(before);
+  }
   await checks.click();
   await expect(guide.getByText(/Compare the result/)).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath('mac-verify.png'), animations: 'disabled' });
   expect(await guide.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
   await expect(guide.getByText('SHA256SUMS')).toHaveAttribute('href', `https://github.com/killedoxygen/elsewhere/releases/download/v${release.version}/SHA256SUMS`);
   const close = guide.getByRole('button', { name: 'Close install guide' });
@@ -218,17 +244,92 @@ test('the hero keeps the name whole and both actions in view on a laptop', async
   await expect(page.getByRole('link', { name: 'All downloads' })).toBeInViewport({ ratio: 1 });
 });
 
-test('the address examples label each part and work without scripts', async ({ browser }) => {
-  const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 320, height: 568 } });
+test('all five connection examples work by keyboard without scripts', async ({ browser }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 280, height: 653 } });
   await page.goto('/');
-  const labels = page.locator('.address:visible .address__note');
-  await expect(labels).toHaveText(['SSH alias', 'Remote folder']);
-  await page.getByText('Alias', { exact: true }).click();
-  await expect(labels).toHaveText(['SSH alias']);
-  await page.getByText('Host & port').click();
-  await expect(labels).toHaveText(['User', 'Host', 'Port']);
-  await page.keyboard.press('ArrowRight');
-  await expect(labels).toHaveText(['Protocol', 'Login', 'Port', 'Folder']);
+  const routes = page.getByRole('radiogroup', { name: 'Connection examples' });
+  await routes.getByText('SFTP', { exact: true }).click();
+  for (const [name, address, notes] of [
+    ['SFTP', 'studio:~/sites/Atlas', ['SSH alias', 'Remote folder']],
+    ['S3', 's3://key@atlas/art', ['Protocol', 'Access key ID', 'Bucket', 'Folder']],
+    ['WebDAV', 'webdavs://studio/files', ['HTTPS', 'Server', 'Folder']],
+    ['FTPS', 'ftps://sam@studio/art', ['Protocol', 'User', 'Server', 'Folder']],
+    ['FTP', 'ftp://sam@studio/art', ['Protocol', 'User', 'Server', 'Folder']],
+  ] as const) {
+    await expect(routes.getByRole('radio', { name, exact: true })).toBeChecked();
+    const example = routes.getByRole('img', { name: address });
+    await expect(example).toBeVisible();
+    await expect(example.locator('.note')).toHaveText([...notes]);
+    await page.keyboard.press('ArrowRight');
+  }
+  await expect(routes.getByRole('radio', { name: 'SFTP' })).toBeChecked();
+  await page.close();
+});
+
+test('the main workflows are readable without interaction or scripts', async ({ browser }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  await page.goto('/');
+  for (const [heading, preview, detail, key, alt] of [
+    ['Compare folders', 'Folder comparison', /copy from each side/, 'S', /opposite directions/],
+    ['Use your editor', 'Remote editing', /upload it right away/, 'E', /saved in your editor/],
+  ] as const) {
+    const section = page.getByRole('region', { name: heading, exact: true });
+    await expect(section.getByRole('heading', { name: heading })).toBeVisible();
+    await expect(section.getByText(detail)).toBeVisible();
+    await expect(section.locator('kbd:visible').last()).toHaveText(key);
+    await expect(section.getByRole('img')).toHaveAttribute('alt', alt);
+    await expect(section.getByRole('button', { name: `Enlarge ${preview}` })).toBeVisible();
+  }
+  await expect(page.getByRole('heading', { name: 'Drag files between servers' })).toBeVisible();
+  await expect(page.getByText(/run in parallel/)).toBeVisible();
+  await page.close();
+});
+
+test('the first workspace has two panes and the layout examples work without scripts', async ({ browser }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false, reducedMotion: 'reduce' });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Enlarge Two-pane workspace' })).toBeVisible();
+  const panel = page.getByRole('region', { name: 'More than two panes' });
+  await expect(panel.getByText(/Drag a tab/)).toBeVisible();
+  await expect(panel.getByText(/arrow keys/)).toBeVisible();
+  await panel.getByRole('radio').first().focus();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 850 });
+    const size = await panel.evaluate(el => [el.clientWidth, el.clientHeight]);
+    for (const name of ['Three columns', 'Stacked panes', 'Four panes']) {
+      const radio = panel.getByRole('radio', { name });
+      await expect(radio).toBeChecked();
+      const shot = panel.getByRole('button', { name: `Enlarge ${name}` });
+      await expect(shot).toBeVisible();
+      await expect(panel.locator('.enlarge:visible')).toHaveCount(1);
+      expect(await panel.evaluate(el => [el.clientWidth, el.clientHeight])).toEqual(size);
+      await page.keyboard.press('ArrowRight');
+    }
+  }
+  await page.close();
+});
+
+test('phone screenshots enlarge without scripts and pan without moving the page', async ({ browser }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false, hasTouch: true, viewport: { width: 390, height: 710 } });
+  await page.goto('/');
+  for (const title of ['Two-pane workspace', 'Three columns', 'Folder comparison', 'Remote editing']) {
+    const opener = page.getByRole('button', { name: `Enlarge ${title}` });
+    await opener.tap();
+    const preview = page.getByRole('region', { name: title, exact: true });
+    const close = preview.getByRole('button', { name: 'Close preview' });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    const pan = preview.getByRole('group');
+    await pan.locator('img').evaluate((image: HTMLImageElement) => image.decode());
+    const offset = await pan.evaluate(el => {
+      el.scrollLeft = el.scrollWidth;
+      return el.scrollLeft;
+    });
+    expect(offset).toBeGreaterThan(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    if (title === 'Folder comparison') await page.keyboard.press('Escape');
+    else await close.tap();
+    await expect(preview).toBeHidden();
+  }
   await page.close();
 });
 
@@ -238,7 +339,7 @@ test('the keyboard previews a chord, restores the selection and responds to arro
   const down = () => page.locator('[data-down]').evaluateAll((keys) => keys.map((key) => key.getAttribute('data-cap')));
   const modifier = (await page.locator('html').getAttribute('data-os')) === 'macos' ? 'cmd' : 'ctrl';
   await expect.poll(down).toEqual(['enter', modifier]);
-  await page.getByText('Compare folders', { exact: true }).hover();
+  await page.locator('#shortcuts').getByText('Compare folders', { exact: true }).hover();
   await expect.poll(down).toEqual(['S', 'shift', modifier]);
   await page.mouse.move(1, 1);
   await expect.poll(down).toEqual(['enter', modifier]);
@@ -246,15 +347,42 @@ test('the keyboard previews a chord, restores the selection and responds to arro
   await expect.poll(down).toEqual(['tab']);
   await page.keyboard.press('ArrowDown');
   await expect.poll(down).toEqual(['L', modifier]);
+  await page.getByText('Save the folder pair').click();
+  await expect.poll(down).toEqual(['D', 'shift', modifier]);
 });
 
-test('a pointer sets the product shot perspective and hovering the download lowers its arrow', async ({ page }) => {
+test('hovering the download lowers its arrow', async ({ page }) => {
   await page.goto('/');
-  await page.mouse.move(100, 100);
-  await expect(page.locator('html')).toHaveCSS('--nx', /^-/);
   const link = page.locator('.get__link:visible');
   await link.hover();
   await expect(link.locator('.get__arrow')).not.toHaveCSS('transform', 'none');
+});
+
+test('motion only runs for visible artwork and pointer updates stay on the shot', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  const plane = page.locator('.depth__plane');
+  const light = page.locator('canvas.flow');
+  await expect(light).not.toHaveAttribute('data-paused');
+  await page.mouse.move(100, 100);
+  await expect(plane).toHaveCSS('--nx', '0');
+  await expect(page.locator('html')).toHaveCSS('--nx', '');
+
+  const guide = page.locator('#mac-install');
+  await guide.evaluate((dialog: HTMLDialogElement) => dialog.showModal());
+  await expect(light).toHaveAttribute('data-paused');
+  await guide.evaluate((dialog: HTMLDialogElement) => dialog.close());
+  await expect(light).not.toHaveAttribute('data-paused');
+
+  await page.locator('.depth').scrollIntoViewIfNeeded();
+  await expect(light).toHaveAttribute('data-paused');
+  await page.mouse.move(120, 120);
+  await expect(plane).toHaveCSS('--nx', /^-/);
+  await expect(page.locator('html')).toHaveCSS('--nx', '');
+
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect(light).not.toHaveAttribute('data-paused');
+  await expect(plane).toHaveCSS('--nx', '0');
 });
 
 test('the folder pair and strands render together without scripts or a second image request', async ({ browser }) => {
@@ -268,25 +396,49 @@ test('the folder pair and strands render together without scripts or a second im
   await page.close();
 });
 
-test('the paper highlights travel along the strands', async ({ page }) => {
+test('the paper highlights travel directly on the printed strands', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/');
-  const strands = new Set(await page.locator('.art [data-fold] path[stroke]').evaluateAll(
-    nodes => nodes.map(node => `${node.parentElement!.dataset.fold}:${node.getAttribute('d')}`),
-  ));
-  const highlights = await page.locator('.flow .strip').evaluateAll(
-    nodes => nodes.map(node => `${node.getAttribute('data-fold')}:${node.getAttribute('d')}`),
-  );
-  expect(highlights.length).toBeGreaterThan(0);
-  expect(highlights.every(path => strands.has(path))).toBe(true);
-  const highlight = page.locator('.strip').first();
-  const offset = () => highlight.evaluate((path) => getComputedStyle(path).strokeDashoffset);
-  await expect.poll(offset).not.toBe(await offset());
+  const print = page.locator('.folder__print');
+  await expect(print.locator('.art [data-fold] path[stroke][data-glint]')).toHaveCount(41);
+  const light = print.locator('canvas.flow');
+  await expect(light).toBeVisible();
+  const first = await light.screenshot();
+  await expect.poll(async () => (await light.screenshot()).equals(first)).toBe(false);
+
+  // The phone frames only one folder. Keep the same origin on the print
+  // while dropping the part of the drawing surface beyond the visible crop.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const crop = await light.evaluate(canvas => {
+    const art = canvas.closest('.folder__print')!.getBoundingClientRect();
+    const frame = canvas.closest('.folder')!.getBoundingClientRect();
+    const surface = canvas.getBoundingClientRect();
+    return { start: (surface.left - art.left) / art.width, end: surface.right - frame.right };
+  });
+  expect(crop.start).toBeCloseTo(.25, 3);
+  expect(crop.end).toBeCloseTo(0, 0);
+});
+
+test('motion still works if canvas transfer is unavailable', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLCanvasElement.prototype, 'transferControlToOffscreen', { value: undefined });
+  });
+  await page.goto('/');
+  const canvas = page.locator('canvas.flow');
+  const pixels = () => canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL());
+  await expect.poll(pixels).not.toBe(await pixels());
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(canvas).toHaveAttribute('data-paused');
+  const paused = await pixels();
+  await page.mouse.move(80, 80);
+  expect(await pixels()).toBe(paused);
 });
 
 test('only the hovered folder opens and the flow reverses gently', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const started = page.waitForEvent('worker');
   await page.goto('/');
+  const worker = await started;
   await page.evaluate(() => document.fonts.ready);
   const print = page.locator('.folder__print');
   const initial = await print.boundingBox();
@@ -305,17 +457,26 @@ test('only the hovered folder opens and the flow reverses gently', async ({ page
     await expect(side.locator('.contour')).toHaveAttribute('points', closed!);
   };
 
-  // Measure actual motion, accounting for the dash wrapping every 360 units.
-  const speed = () => print.locator('.strip').first().evaluate(async (strip) => {
-    const frame = () => new Promise<number>(resolve => requestAnimationFrame(resolve));
-    const offset = () => parseFloat(getComputedStyle(strip).strokeDashoffset);
-    const start = await frame();
-    const before = offset();
-    let end = await frame();
-    while (end - start < 50) end = await frame();
-    const moved = (before - offset() + 540) % 360 - 180;
-    return moved * 1000 / (end - start);
-  });
+  // Sample the first painted strand on each frame without adding a test API to the page.
+  const speed = () => worker.evaluate(() => new Promise<number>(resolve => {
+    const proto = OffscreenCanvasRenderingContext2D.prototype;
+    const original = proto.stroke;
+    const samples: { time: number; offset: number }[] = [];
+    let first = true;
+    proto.stroke = function (this: OffscreenCanvasRenderingContext2D, ...args: Parameters<typeof original>) {
+      original.apply(this, args);
+      if (!first) return;
+      first = false;
+      queueMicrotask(() => { first = true; });
+      const time = performance.now();
+      samples.push({ time, offset: this.lineDashOffset });
+      const start = samples[0]!;
+      if (time - start.time < 120) return;
+      proto.stroke = original;
+      const moved = (start.offset - this.lineDashOffset + 540) % 360 - 180;
+      resolve(moved * 1000 / (time - start.time));
+    } as typeof original;
+  }));
 
   await local.locator('.hit').hover();
   await expectOpen(local);
@@ -352,10 +513,11 @@ test('switching to reduced motion stops the strands and pointer movement', async
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(highlights).toBeHidden();
   await expect(cover).toHaveCSS('transform', 'none');
-  await expect.poll(() => highlights.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
+  await expect(highlights).toHaveAttribute('data-paused');
   await expect(image).toBeVisible();
+  await page.locator('.depth').scrollIntoViewIfNeeded();
   await page.mouse.move(100, 100);
-  await expect(page.locator('html')).toHaveCSS('--nx', '0');
+  await expect(page.locator('.depth__plane')).toHaveCSS('--nx', '0');
 });
 
 test('Cloudflare caches fingerprinted assets and serves the current HTML', async ({ page, request }) => {

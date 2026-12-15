@@ -45,10 +45,10 @@
   --target: 2.75rem;
 
   /* motion */
+  --fade-duration: 210ms;
+  --fade-in: none;
+  --fade-out: opacity 100ms ease-in, visibility 100ms;
+  --fade-through: opacity var(--fade-duration) ease-out 50ms;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-settle: cubic-bezier(0.16, 0.84, 0.24, 1);
-
-  /* pointer position from -1 to 1 on each axis, written by scripts/depth.ts */
-  --nx: 0;
-  --ny: 0;
 }

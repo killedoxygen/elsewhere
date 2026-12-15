@@ -3,39 +3,56 @@ import Glyph from '@/components/primitives/Glyph.astro';
 import Keys from '@/components/primitives/Keys.astro';
 import Room from '@/components/primitives/Room.astro';
 import Shot from '@/components/primitives/Shot.astro';
-import Statement from '@/components/primitives/Statement.astro';
 import transfers from '@/assets/shots/transfers.png';
 import { copy } from '@/data/copy';
-import { keys } from '@/data/shortcuts';
+import { commands } from '@/data/shortcuts';
 
-const sizes = '(min-width: 60rem) 100vw, 260vw';
+const sizes = '(min-width: 60rem) 128vw, 200vw';
 ---
 
-<div class="row transit">
-  <Room>
-    <div class="room-body">
-      <div class="room-top soft">
-        <Glyph name="transfers" />
-        <Keys keys={[keys.mod, { kind: 'text', label: 'J' }]} />
-      </div>
-      <Statement as="h2" {...copy.transit} />
+<section class="row transit" aria-label="File transfers">
+  <Room as="div" class="transit__copy">
+    <div class="transit__keys soft">
+      <Glyph name="transfers" />
+      <Keys keys={commands.transfers} />
+    </div>
+    <div>
+      <h2 class="headline">{copy.transit.title}</h2>
+      <p class="description">{copy.transit.body}</p>
+      <p class="description">{copy.transit.progress}</p>
     </div>
   </Room>
-  <Room class="transit__view">
+  <Room as="div" class="transit__view">
     <div
       class="depth"
       role="img"
-      aria-label="A file uploading in Elsewhere. Its progress shows on the row where it will land in the remote folder, and a file that could not be written offers Retry on its own row."
+      aria-label="Atlas.mp4, Atlas.pdf and Atlas.zip uploading at the same time. Each destination row shows its own progress."
     >
-      <div class="depth__plane">
+      <div class="depth__plane" style={`--ratio: ${transfers.width / transfers.height}`}>
         <Shot src={transfers} alt="" sizes={sizes} class="depth__far" />
         <Shot src={transfers} alt="" sizes={sizes} class="depth__near" />
       </div>
     </div>
   </Room>
-</div>
+</section>
 
 <style>
+  :global(.transit__copy) {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: clamp(2rem, 5cqi, 6rem);
+    padding: var(--pad);
+  }
+
+  .transit__keys {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .description { margin-block-start: var(--copy-gap); }
+
   :global(.transit__view) {
     min-block-size: clamp(17rem, 78cqi, 30rem);
   }
@@ -47,12 +64,14 @@ const sizes = '(min-width: 60rem) 100vw, 260vw';
   .depth {
     position: absolute;
     inset: 0;
+    /* Its container reserves the space, even before the blurred plane is needed. */
+    content-visibility: auto;
     container-type: size;
     perspective: 120cqi;
     perspective-origin: 50% 30%;
-    --fx: 0.79;
-    --fy: 0.64;
-    --plane: var(--plane-size, 230cqi);
+    --fx: 0.744;
+    --fy: 0.35;
+    --plane: 118cqi;
   }
 
   .depth::after {
@@ -65,11 +84,13 @@ const sizes = '(min-width: 60rem) 100vw, 260vw';
   }
 
   .depth__plane {
+    --nx: 0;
+    --ny: 0;
     position: absolute;
     inline-size: var(--plane);
-    aspect-ratio: 2480 / 1536;
-    inset-inline-start: calc(52cqi - var(--fx) * var(--plane));
-    inset-block-start: calc(46cqb - var(--fy) * var(--plane) * 1536 / 2480);
+    aspect-ratio: var(--ratio);
+    inset-inline-start: calc(50cqi - var(--fx) * var(--plane));
+    inset-block-start: calc(50cqb - var(--fy) * var(--plane) / var(--ratio));
     transform-origin: calc(var(--fx) * 100%) calc(var(--fy) * 100%);
     transform:
       translate(calc(var(--nx) * -1.4cqi), calc(var(--ny) * -1cqi))
@@ -97,23 +118,13 @@ const sizes = '(min-width: 60rem) 100vw, 260vw';
     mask-image: radial-gradient(30% 24% at calc(var(--fx) * 100%) calc(var(--fy) * 100%), #000 50%, transparent);
   }
 
-  @container wall (min-width: 38rem) {
-    .depth {
-      --plane-size: 150cqi;
-    }
-  }
-
   @container wall (min-width: 60rem) {
     .transit {
-      grid-template-columns: minmax(0, 36fr) minmax(0, 64fr);
+      grid-template-columns: minmax(0, 39fr) minmax(0, 61fr);
     }
 
     :global(.transit__view) {
       min-block-size: clamp(22rem, 40cqi, 40rem);
-    }
-
-    .depth {
-      --plane-size: 165cqi;
     }
   }
 </style>

@@ -135,6 +135,32 @@ button {
   display: none;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  :root { --fade-in: reveal var(--fade-duration) ease-out; }
+  @keyframes reveal { from { opacity: 0; } }
+
+  /* Let the browser keep the closing surface in the top layer for its fade.
+     Focus and the open state still change immediately. */
+  .overlay, .overlay::backdrop {
+    opacity: 0;
+    transition: opacity 140ms ease, display 140ms allow-discrete, overlay 140ms allow-discrete;
+  }
+
+  .overlay:is([open], :popover-open),
+  .overlay:is([open], :popover-open)::backdrop {
+    opacity: 1;
+    transition: opacity var(--fade-duration) ease-out, transform 260ms var(--ease-settle);
+  }
+
+  @starting-style {
+    .overlay:is([open], :popover-open) {
+      opacity: 0;
+      transform: var(--enter-transform);
+    }
+    .overlay:is([open], :popover-open)::backdrop { opacity: 0; }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

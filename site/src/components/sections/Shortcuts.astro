@@ -2,7 +2,6 @@
 import Keyboard from '@/components/Keyboard.astro';
 import Keys from '@/components/primitives/Keys.astro';
 import Room from '@/components/primitives/Room.astro';
-import Statement from '@/components/primitives/Statement.astro';
 import { copy } from '@/data/copy';
 import { shortcuts } from '@/data/shortcuts';
 import { sections } from '@/data/site';
@@ -14,9 +13,9 @@ function keyName(key: KeyCap) {
 }
 ---
 
-<Room class="shortcuts" id={sections.shortcuts} label="Keyboard shortcuts">
+<Room class="shortcuts" id={sections.shortcuts} label={copy.shortcuts}>
   <div class="shortcuts__demo">
-    <Statement as="h2" {...copy.shortcuts} />
+    <h2 class="headline">{copy.shortcuts}</h2>
     <Keyboard />
   </div>
   <div class="shortcuts__list" role="radiogroup" aria-label="Show a shortcut on the keyboard">
@@ -99,9 +98,10 @@ function keyName(key: KeyCap) {
     outline-offset: 3px;
   }
 
+  .shortcuts__row :global(kbd) { transition: color 160ms ease; }
   .shortcuts__row[data-preview] { color: var(--bone); }
   .shortcuts__row[data-preview] :global(kbd) {
-    background: var(--light-keys);
+    --key-light: 1;
     color: var(--ink);
   }
 

@@ -1,36 +1,39 @@
-/**
- * Writes the pointer position to --nx and --ny (each from -1 to 1) so CSS can shift
- * what sits behind the wall. Only for real pointers, and never when motion is unwelcome.
- */
-const fine = window.matchMedia('(hover: hover) and (pointer: fine)');
-const still = window.matchMedia('(prefers-reduced-motion: reduce)');
-const root = document.documentElement;
+import { watchVisibility } from './visibility';
 
+const plane = document.querySelector<HTMLElement>('.depth__plane')!;
+const enabled = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+let visible = false;
+let frame = 0;
 let x = 0;
 let y = 0;
-let queued = false;
 
-function write(): void {
-  queued = false;
-  if (still.matches) return;
-  root.style.setProperty('--nx', x.toFixed(3));
-  root.style.setProperty('--ny', y.toFixed(3));
+function move(event: PointerEvent) {
+  if (event.pointerType === 'touch') return;
+  x = event.clientX;
+  y = event.clientY;
+  if (frame) return;
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    // Inheriting these from the root invalidates the entire hero SVG on every move.
+    plane.style.setProperty('--nx', (x / innerWidth * 2 - 1).toFixed(3));
+    plane.style.setProperty('--ny', (y / innerHeight * 2 - 1).toFixed(3));
+  });
 }
 
-still.addEventListener('change', () => {
-  root.style.removeProperty('--nx');
-  root.style.removeProperty('--ny');
-});
+function sync() {
+  if (visible && enabled.matches) {
+    window.addEventListener('pointermove', move, { passive: true });
+  } else {
+    window.removeEventListener('pointermove', move);
+    cancelAnimationFrame(frame);
+    frame = 0;
+    plane.style.removeProperty('--nx');
+    plane.style.removeProperty('--ny');
+  }
+}
 
-window.addEventListener(
-  'pointermove',
-  (event) => {
-    if (!fine.matches || still.matches || event.pointerType === 'touch') return;
-    x = (event.clientX / window.innerWidth) * 2 - 1;
-    y = (event.clientY / window.innerHeight) * 2 - 1;
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(write);
-  },
-  { passive: true },
-);
+watchVisibility(document.querySelector('.depth')!, onscreen => {
+  visible = onscreen;
+  sync();
+});
+enabled.addEventListener('change', sync);

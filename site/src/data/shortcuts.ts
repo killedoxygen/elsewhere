@@ -11,16 +11,22 @@ export const keys = {
   space: { kind: 'glyph', glyph: 'space', name: 'Space' },
 } as const satisfies Record<string, KeyCap>;
 
-export const send: readonly KeyCap[] = [mod, keys.enter];
+export const commands = {
+  send: [mod, keys.enter],
+  place: [mod, key('T')],
+  compare: [mod, keys.shift, key('S')],
+  edit: [mod, key('E')],
+  transfers: [mod, key('J')],
+} as const satisfies Record<string, readonly KeyCap[]>;
 
 export const shortcuts: readonly Shortcut[] = [
-  { keys: send, action: 'Send the selection to the other pane' },
-  { keys: [mod, key('K')], action: 'Open a host, recent folder or saved pair' },
+  { keys: commands.send, action: 'Send the selection to another pane' },
+  { keys: [mod, key('\\')], action: 'Split the pane to the right' },
   { keys: [keys.tab], action: 'Switch panes' },
   { keys: [mod, key('L')], action: 'Jump straight to a folder' },
   { keys: [keys.space], action: 'Preview text or an image' },
-  { keys: [mod, key('E')], action: 'Edit a remote file in your own editor' },
-  { keys: [mod, keys.shift, key('S')], action: 'Compare folders' },
-  { keys: [mod, key('D')], action: 'Save the folder pair' },
-  { keys: [mod, key('J')], action: 'Show transfers' },
+  { keys: commands.edit, action: 'Edit a file in your own editor' },
+  { keys: commands.compare, action: 'Compare folders' },
+  { keys: [mod, keys.shift, key('D')], action: 'Save the folder pair' },
+  { keys: commands.transfers, action: 'Show transfers' },
 ];

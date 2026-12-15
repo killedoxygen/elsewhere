@@ -1,0 +1,160 @@
+---
+import Detail from '@/components/primitives/Detail.astro';
+import Keys from '@/components/primitives/Keys.astro';
+import Room from '@/components/primitives/Room.astro';
+import split from '@/assets/shots/panes-three.png';
+import splitCompact from '@/assets/shots/panes-three-compact.png';
+import columns from '@/assets/shots/panes-columns.png';
+import columnsCompact from '@/assets/shots/panes-columns-compact.png';
+import grid from '@/assets/shots/panes-grid.png';
+import gridCompact from '@/assets/shots/panes-grid-compact.png';
+import { copy } from '@/data/copy';
+import { commands } from '@/data/shortcuts';
+
+const layouts = [
+  {
+    id: 'columns',
+    title: 'Three columns',
+    src: columns,
+    compact: columnsCompact,
+    alt: 'The local project, studio and archive in three columns.',
+    dividers: 'M11 3v18M19 3v18',
+  },
+  {
+    id: 'split',
+    title: 'Stacked panes',
+    src: split,
+    compact: splitCompact,
+    alt: 'The local Atlas project beside two stacked remote folders on studio and archive.',
+    dividers: 'M15 3v18M15 12h12',
+  },
+  {
+    id: 'grid',
+    title: 'Four panes',
+    src: grid,
+    compact: gridCompact,
+    alt: 'The project, the live site, its assets and an archive arranged in a grid.',
+    dividers: 'M15 3v18M3 12h24',
+  },
+];
+---
+
+<section class="row arrange" aria-label={copy.arrange.title} aria-keyshortcuts="ArrowLeft ArrowRight" tabindex="-1">
+  <Room as="div" class="arrange__copy">
+    <h2 class="headline">{copy.arrange.title}</h2>
+    <p class="description">{copy.arrange.body}</p>
+    <p class="description">
+      {copy.arrange.press} <Keys keys={commands.place} /> {copy.arrange.place}
+    </p>
+    <div class="layouts" role="radiogroup" aria-label="Preview a pane layout">
+      {layouts.map(({ id, title, dividers }, index) => (
+        <label title={title}>
+          <input class="vh" type="radio" name="layout" value={id} checked={index === 0} aria-controls={id} aria-label={title} />
+          <svg viewBox="0 0 30 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <rect x="3" y="3" width="24" height="18" rx="3" />
+            <path d={dividers} />
+          </svg>
+        </label>
+      ))}
+    </div>
+  </Room>
+  <Room as="div" class="arrange__view" tone="open">
+    <div class="frames">
+      {layouts.map(({ id, title, src, compact, alt }) => (
+        <div id={id} class="sample">
+          <Detail {title} {src} {compact} {alt} sizes="(min-width: 60rem) 57vw, 94vw" />
+        </div>
+      ))}
+    </div>
+  </Room>
+</section>
+
+<script>
+  import { enablePaneLayouts } from '@/scripts/pane-layouts';
+
+  enablePaneLayouts(document.querySelector<HTMLElement>('.arrange')!);
+</script>
+
+<style>
+  .arrange:not(:has(:popover-open)) { touch-action: pan-y pinch-zoom; }
+  .arrange :global(.enlarge) { user-select: none; }
+
+  .arrange :global(.arrange__copy) {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--copy-gap);
+    padding: var(--pad);
+  }
+
+  .description :global(.keys) { vertical-align: -0.07em; }
+
+  .layouts {
+    display: flex;
+    gap: 0.5rem;
+    margin-block-start: clamp(0.5rem, 1.7cqi, 2rem);
+  }
+
+  label {
+    display: grid;
+    place-items: center;
+    inline-size: clamp(3.75rem, 5.2cqi, 5.25rem);
+    block-size: clamp(3rem, 4cqi, 4rem);
+    border-radius: 0.8rem;
+    color: #bdb8bb;
+    background: var(--key);
+    cursor: pointer;
+    transition: color 160ms ease, background-color 160ms ease;
+  }
+
+  label svg { inline-size: 49%; }
+  label:hover { color: var(--bone); background-color: #363234; }
+  label:has(:checked) { color: var(--ink); --key-light: 1; }
+  label:has(:focus-visible) { outline: 2px solid var(--bone); outline-offset: 3px; }
+  @media (forced-colors: active) {
+    label:has(:checked) { border: 2px solid Highlight; }
+  }
+
+  .arrange :global(.arrange__view) {
+    display: grid;
+    place-items: center;
+    padding: var(--pad);
+    --face: var(--light-fall);
+  }
+
+  /* Blend the captures with each other, keeping the red surface out of the fade. */
+  .frames {
+    display: grid;
+    inline-size: 100%;
+    min-inline-size: 0;
+    isolation: isolate;
+  }
+
+  .sample {
+    mix-blend-mode: plus-lighter;
+    grid-area: 1 / 1;
+    inline-size: 100%;
+    min-inline-size: 0;
+    pointer-events: none;
+    interactivity: inert;
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity var(--fade-duration) ease, visibility var(--fade-duration);
+  }
+
+  .arrange:has([value="columns"]:checked) #columns,
+  .arrange:has([value="split"]:checked) #split,
+  .arrange:has([value="grid"]:checked) #grid {
+    pointer-events: auto;
+    interactivity: auto;
+    visibility: visible;
+    opacity: 1;
+    /* Accept focus in the same frame the layout changes. */
+    transition-property: opacity;
+  }
+
+  @container wall (width >= 60rem) {
+    .arrange { grid-template-columns: minmax(0, 61fr) minmax(0, 39fr); }
+    .arrange :global(.arrange__copy) { grid-area: 1 / 2; }
+  }
+</style>

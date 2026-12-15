@@ -24,7 +24,7 @@ for (const [width, height] of viewports) {
       const wide = scrollWidth > clientWidth ? ['document'] : [];
       for (const el of document.querySelectorAll('body *')) {
         // The illustration, screenshots and footer lettering are cropped intentionally.
-        if (el.closest('.folder, .depth, .panes__shot, .compare__view, .footer__name')) continue;
+        if (el.closest('.folder, .depth, .panes__shot, .footer__name')) continue;
         const { left, right, width } = el.getBoundingClientRect();
         if (width && (left < -1 || right > clientWidth + 1)) {
           wide.push(`${el.tagName}.${el.getAttribute('class')} ${left}..${right}`);
@@ -35,6 +35,13 @@ for (const [width, height] of viewports) {
 
     expect(errors).toEqual([]);
     expect(overflow).toEqual([]);
+
+    // Check what the browser actually picked for the inline and enlarged views.
+    const workspace = await page.locator('.panes__shot img').evaluateAll(images =>
+      images.map(image => new URL((image as HTMLImageElement).currentSrc).pathname)
+    );
+    const capture = expect.stringContaining(width <= 768 ? '/panes-two-compact.' : '/panes-two.');
+    expect(workspace).toEqual([capture, capture]);
 
     // Measure the entire first screen, including the space below the cards.
     // The download button can fit even when the last row is cut off.
@@ -57,7 +64,7 @@ for (const [width, height] of viewports) {
         };
         return {
           panel: bounds('.hero__local'), art: bounds('.folder'), name: bounds('h1'),
-          summary: bounds('.statement'), download: bounds('.get'),
+          summary: bounds('.tagline'), download: bounds('.get'),
         };
       });
       expect(art.top).toBeGreaterThan(panel.top);
@@ -69,7 +76,23 @@ for (const [width, height] of viewports) {
     }
 
     if ([280, 320, 390, 568, 768, 844, 1024, 1440, 1920, 2560].includes(width)) {
-      await page.screenshot({ path: testInfo.outputPath('page.png'), fullPage: true, animations: 'disabled' });
+      // Scroll the frame, since the angled transfer image extends past the viewport.
+      for (const [frame, image] of [
+        ['.transit__view', '.depth__near'],
+        ['.arrange__view', '.enlarge img'],
+        ['#compare', '.enlarge img'],
+        ['#edit', '.enlarge img'],
+      ] as const) {
+        const view = page.locator(frame);
+        await view.scrollIntoViewIfNeeded();
+        const shot = view.locator(image).first();
+        await expect.poll(() => shot.evaluate(el => el.checkVisibility({ contentVisibilityAuto: true }))).toBe(true);
+      }
+      // Chromium skips offscreen artwork even in a full-page screenshot.
+      await page.screenshot({
+        path: testInfo.outputPath('page.png'), fullPage: true, animations: 'disabled',
+        style: '.depth { content-visibility: visible !important; }',
+      });
     }
   });
 }

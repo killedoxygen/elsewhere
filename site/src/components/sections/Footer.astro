@@ -1,7 +1,6 @@
 ---
 import Glyph from '@/components/primitives/Glyph.astro';
 import Room from '@/components/primitives/Room.astro';
-import Statement from '@/components/primitives/Statement.astro';
 import { copy } from '@/data/copy';
 import { footerLinks, site } from '@/data/site';
 
@@ -15,7 +14,7 @@ const strands = Array.from({ length: 38 }, (_, i) => {
 
 <Room as="footer" class="footer">
   <div class="footer__head">
-    <Statement {...copy.footer} />
+    <p>{copy.footer}</p>
     <nav class="footer__nav" aria-label="Project">
       {footerLinks.map((link) => <a class="link" href={link.href}>{link.label}</a>)}
       <a class="icon-link" href={site.repo} aria-label={`${site.name} on GitHub`}>
@@ -62,6 +61,14 @@ const strands = Array.from({ length: 38 }, (_, i) => {
     gap: 1rem 2.5rem;
     padding-inline: var(--pad);
     z-index: 1;
+  }
+
+  .footer__head p {
+    margin: 0;
+    font-size: var(--step-statement);
+    font-weight: 500;
+    letter-spacing: -0.035em;
+    line-height: 1.08;
   }
 
   .footer__nav {

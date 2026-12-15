@@ -1,5 +1,6 @@
 import { root } from './transfer-geometry';
 import { bands, gradients } from './transfer-ink';
+import { optimize } from 'svgo';
 
 type Point = [number, number];
 type Curve = [Point, Point, Point, Point];
@@ -15,6 +16,22 @@ type Sample = ReturnType<typeof random>;
 
 const round = (x: number) => +x.toFixed(1);
 const xy = ([x, y]: Point) => `${round(x)} ${round(y)}`;
+
+// Shorten the generated coordinates at build time. Keep every curve, ID,
+// animation hook and stroke intact, including the thin tips of the tears.
+function compact(svg: string) {
+  return optimize(svg, {
+    plugins: [{
+      name: 'convertPathData',
+      params: {
+        makeArcs: { threshold: 0, tolerance: 0 },
+        straightCurves: false,
+        convertToQ: false,
+        curveSmoothShorthands: false,
+      },
+    }],
+  }).data;
+}
 
 // Main splits as [height, reach, width] in drawing units. Leave the ruled
 // lines and the changes of material legible between clusters of tears.
@@ -69,7 +86,8 @@ export function tornEdge() {
     const depth = -27 + sample(37) + 36 * sample() ** 7;
     contour.push(xy([x - depth, edge + depth * pitch]));
   }
-  return { clusters, points: `470 0 ${contour.join(' ')} 500 460 620 460 620 0` };
+  const cuts = compact(clusters.map(({ row, path }) => `<path id="fw-cut-${row}" d="${path}"/>`).join(''));
+  return { cuts, rows: clusters.map(c => c.row), points: `470 0 ${contour.join(' ')} 500 460 620 460 620 0` };
 }
 
 function strand(y: number, offset: number) {
@@ -106,8 +124,10 @@ function splinter(curve: Curve, start: number, length: number, width: number, pi
   const cx = 2 * mid[0] - (x + tip[0]) / 2;
   const cy = 2 * mid[1] - (y + tip[1]) / 2;
   const overlap = pitch ? Math.sign(length) * 5 : 0;
-  const base = (side: number) => xy([x - overlap, y + overlap * pitch + (pitch ? side * width * 0.14 : 0)]);
-  const bend = pitch ? width * 0.72 : width;
+  // Wind both ends alike so overlapping fragments can share one filled path.
+  const signedWidth = width * Math.sign(length);
+  const base = (side: number) => xy([x - overlap, y + overlap * pitch + (pitch ? side * signedWidth * 0.14 : 0)]);
+  const bend = pitch ? signedWidth * 0.72 : signedWidth;
   const tail = pitch ? `L${xy([x - 8 * overlap, y + 8 * overlap * pitch])}` : '';
   return `M${base(-1)}Q${xy([cx, cy - bend])} ${xy(tip)}Q${xy([cx, cy + bend])} ${base(1)} ${tail}Z`;
 }
@@ -171,38 +191,49 @@ function* ribbons(sample: Sample) {
   }
 }
 
-/** Both layers use exactly the same paths in the 1800 by 500 viewBox. */
+// Neighbouring fibres share a pivot on the heavy sheets. The exposed page
+// stretches in two directions, so leave those fibres free to move individually.
+function sheetPivot(row: number) {
+  if (row < 81) return 70;
+  if (row < 115) return 99;
+  if (row < 152) return 136;
+  if (row < 250) return 225;
+  if (row < 315) return 285;
+  return 365;
+}
+
+/** The moving ink reads the same paths as the print in the 1800 by 500 viewBox. */
 export function transfer() {
   const sample = random(29);
   const parts: string[] = [];
-  const strips: string[] = [];
+  let previousFold = 0;
   let i = 0;
   for (const { row, size, offset, length, ink } of ribbons(sample)) {
     const peel = strand(row + size / 2, offset);
-    // Each strip, its broken ends and its highlights move as one piece.
-    const fold = `data-fold="${round(row + size / 2)}"`;
     const fan = ink === 'face';
-    if (!fan) parts.push(`<g ${fold}>`);
+    const center = round(row + size / 2);
+    const fold = fan ? 0 : sheetPivot(center);
+    if (previousFold !== fold) {
+      if (previousFold) parts.push('</g>');
+      if (fold) parts.push(`<g class="sheet" data-fold="${fold}">`);
+      previousFold = fold;
+    }
     const ends = ribbon(peel.left, 0, length, size * 0.58, peel.pitch)
       + ribbon(peel.right, 1, -length, size * 0.58, peel.pitch);
-    parts.push(`<path ${fan ? fold : ''} fill="url(#${ink}-solid)" d="${ends}"/>`);
+    parts.push(`<path ${fan ? `data-fold="${center}"` : ''} fill="url(#${ink}-solid)" d="${ends}"/>`);
 
     const count = Math.ceil(size * 0.85);
     for (let j = 0; j < count; j++, i++) {
       const loose = i % 3 === 0;
       const y = row + size * (j + 0.5) / count;
       const { left, right, path, pitch } = strand(y, offset + (sample() - 0.5) * (loose ? 201 : 15));
-      // The paper exposed by opening the flap expands more than any other
-      // sheet. Let its fibres separate individually, without leaving slots.
-      const joint = fan ? `data-fold="${round(y)}"` : fold;
-      if (fan) parts.push(`<g ${joint}>`);
+      if (fan) parts.push(`<g data-fold="${round(y)}">`);
       const color = `${ink}-${sample() < 0.30 ? 'shadow' : 'solid'}`;
       const width = round(0.2 + sample() ** 2.3 * (loose ? 0.49 : 1.6));
       const breaks = loose
         ? [5 + sample(45), 3 + sample(27), 3 + sample(12), 5 + sample(70), 5 + sample(90), 2 + sample(21)]
         : [];
       const pattern = breaks.length ? ` stroke-dasharray="${breaks.map(round).join(' ')}"` : '';
-      parts.push(`<path d="${path}" stroke="url(#${color})" stroke-width="${width}"${pattern}/>`);
 
       const chips = [left, right].map(curve => {
         const span = 0.048 + sample() ** 1.35 * 0.16;
@@ -213,36 +244,34 @@ export function transfer() {
           : splinter(right, 1 - along, -span, thickness);
       });
       const pigment = i % 7 === 0 ? `${ink}-glint` : color;
-      parts.push(`<path fill="url(#${pigment})" d="${chips.join('')}"/>`);
-
+      let roots = '';
       if (!loose) {
         const span = length * 0.68 + sample(0.2);
-        const roots = splinter(left, 0, span, 0.64, pitch) + splinter(right, 1, -span, 0.64, pitch);
-        parts.push(`<path fill="url(#${color})" d="${roots}"/>`);
+        roots = splinter(left, 0, span, 0.64, pitch) + splinter(right, 1, -span, 0.64, pitch);
       }
-
       // Each highlighted strip travels one full dash period per pass.
+      let glint = '';
       if (i % 8 === 1) {
         const dash = Math.floor(8 + sample(56));
         const phase = Math.floor(sample(360));
-        const style = `--phase:${phase}px;--weight:${round(0.58 + sample(1.08))};animation-duration:${6 + i % 5}s`;
-        strips.push(`<path class="strip" ${joint} d="${path}" style="${style}" stroke="url(#moving-${ink}-glint)"` +
-          ` stroke-dasharray="${dash} ${360 - dash}"/>`);
+        const weight = round(0.58 + sample(1.08));
+        const period = 6 + i % 5;
+        glint = ` data-glint="${ink} ${dash} ${phase} ${weight} ${period}"`;
       }
+      parts.push(`<path d="${path}" stroke="url(#${color})" stroke-width="${width}"${pattern}${glint}/>`);
+      if (pigment === color) chips.push(roots);
+      parts.push(`<path fill="url(#${pigment})" d="${chips.join('')}"/>`);
+      if (roots && pigment !== color) parts.push(`<path fill="url(#${color})" d="${roots}"/>`);
       if (fan) parts.push('</g>');
     }
-    if (!fan) parts.push('</g>');
   }
-  return {
-    print: `<defs>${gradients()}
+  parts.push('</g>');
+  return `<defs>${gradients()}
   <linearGradient id="stream" gradientUnits="userSpaceOnUse" x1="365" x2="1435">
     <stop stop-color="#cd192e"/><stop offset=".18" stop-color="#f83046"/>
     <stop offset=".34" stop-color="#ff6862"/><stop offset=".46" stop-color="#ffb28e"/>
     <stop offset=".47" stop-color="#23080c"/><stop offset=".66" stop-color="#0b0909"/>
     <stop offset="1" stop-color="#25080e"/>
   </linearGradient></defs>
-      <g fill="none" stroke-linecap="round">${parts.join('\n')}${offcuts()}</g>`,
-    highlights: `<defs>${gradients(true)}</defs>
-      <g fill="none" stroke-linecap="round">${strips.join('\n')}</g>`,
-  };
+      <g fill="none" stroke-linecap="round">${compact(parts.join('') + offcuts())}</g>`;
 }

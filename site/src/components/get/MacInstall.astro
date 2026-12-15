@@ -2,7 +2,7 @@
 import MacGuide from './MacGuide.astro';
 ---
 
-<dialog id="mac-install" aria-labelledby="install-title" closedby="any">
+<dialog id="mac-install" class="overlay" aria-labelledby="install-title" closedby="any">
   <MacGuide>
     <form method="dialog">
       <button class="icon-link" aria-label="Close install guide">
@@ -26,6 +26,8 @@ import MacGuide from './MacGuide.astro';
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
       if (!guide?.showModal) return;
       if (checks) checks.open = false;
+      // Preserve a classic scrollbar's space without introducing a gutter on overlay scrollbars.
+      guide.toggleAttribute('data-gutter', window.innerWidth > document.documentElement.clientWidth);
       guide.showModal();
       guide.scrollTop = 0;
       guide.querySelector<HTMLElement>('#install-title')?.focus({ preventScroll: true });
@@ -34,9 +36,14 @@ import MacGuide from './MacGuide.astro';
 </script>
 
 <style>
-  :global(html:has(#mac-install[open])) { overflow: hidden; scroll-behavior: auto; }
+  :global(html:has(#mac-install[open])) {
+    overflow: hidden;
+    scroll-behavior: auto;
+  }
+  :global(html:has(#mac-install[open][data-gutter])) { scrollbar-gutter: stable; }
 
   dialog {
+    --enter-transform: translateY(10px) scale(0.985);
     inline-size: min(38rem, 100% - 1.5rem);
     max-inline-size: none;
     max-block-size: calc(100dvh - 1.5rem);
@@ -59,10 +66,4 @@ import MacGuide from './MacGuide.astro';
     background: transparent;
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    dialog[open] { animation: arrive 300ms var(--ease-settle); }
-    dialog[open]::backdrop { animation: dim 200ms ease-out; }
-    @keyframes arrive { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
-    @keyframes dim { from { opacity: 0; } }
-  }
 </style>

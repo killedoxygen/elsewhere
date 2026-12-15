@@ -2,9 +2,10 @@ import type { NavLink } from '@/lib/types';
 
 export const site = {
   name: 'Elsewhere',
-  title: 'Elsewhere: a two-pane SFTP client for macOS, Linux and Windows',
+  title: 'Elsewhere, a file manager for servers and cloud storage',
   description:
-    'Elsewhere is a native two-pane SFTP client. It puts a folder on your machine beside a folder on any host you can reach over SSH, using the keys, agent and config you already have.',
+    'Elsewhere puts local and remote folders side by side so you can drag files between them on macOS, Windows and Linux',
+  imageAlt: 'Elsewhere above two folders joined by strands of paper on a black and red background',
   repo: 'https://github.com/killedoxygen/elsewhere',
 } as const;
 

@@ -1,25 +1,22 @@
 ---
 import drawing from '@/assets/folder-window.svg?raw';
 import { tornEdge, transfer } from '@/lib/transfer';
-import '@/styles/folder-window.css';
 
-const { print, highlights } = transfer();
-const { clusters, points } = tornEdge();
+const print = transfer();
+const { cuts, rows, points } = tornEdge();
 ---
 
 <div class="folder" aria-hidden="true">
   <div class="folder__print">
     <svg class="art" viewBox="0 0 1800 500" preserveAspectRatio="none">
-      <defs>
-        {clusters.map(({ row, path }) => <path id={`fw-cut-${row}`} d={path} />)}
-      </defs>
+      <defs set:html={cuts} />
       <Fragment set:html={drawing} />
       <Fragment set:html={print} />
       {(['local', 'remote'] as const).map(side => (
         <g class={`fw-${side}`} data-folder={side} transform={side === 'remote' ? 'translate(1800 500) rotate(180)' : undefined}>
           <defs>
             <g id={`fw-splits-${side}`}>
-              {clusters.map(({ row }) => <use data-cut={row} href={`#fw-cut-${row}`} />)}
+              {rows.map(row => <use data-cut={row} href={`#fw-cut-${row}`} />)}
             </g>
             <mask id={`fw-erode-${side}`} maskUnits="userSpaceOnUse" x="0" y="0" width="612" height="500">
               <rect width="612" height="500" fill="white" />
@@ -41,14 +38,9 @@ const { clusters, points } = tornEdge();
         </g>
       ))}
     </svg>
-    <svg class="flow" viewBox="0 0 1800 500" preserveAspectRatio="none" set:html={highlights} />
+    <canvas class="flow"></canvas>
   </div>
 </div>
-
-<script>
-  import { animateTransfer } from '@/scripts/transfer';
-  animateTransfer(document.querySelector<HTMLElement>('.folder__print')!);
-</script>
 
 <style>
   .folder {
@@ -82,10 +74,21 @@ const { clusters, points } = tornEdge();
     block-size: 100%;
   }
 
-  .flow { display: none; }
+  /* Moving ink fades out before the outer quarters of the illustration. */
+  .flow {
+    display: none;
+    position: absolute;
+    inset: 0 auto 0 25%;
+    inline-size: 50%;
+    block-size: 100%;
+  }
 
   @media (prefers-reduced-motion: no-preference) {
-    .flow { display: block; will-change: transform; }
+    .flow { display: block; }
+
+    /* Cache the broad sheets only while turning a folder. */
+    .folder__print[data-turning] .art,
+    .folder__print[data-turning] .art :global(.sheet) { will-change: transform; }
   }
 
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
@@ -107,6 +110,9 @@ const { clusters, points } = tornEdge();
       margin-inline-start: 0.4cqi;
     }
 
+    /* Stop the drawing surface at the right edge of the mobile crop. */
+    .flow { inline-size: calc(99.6cqi - 25%); }
+
     /* If there isn't room for a full-bleed crop, centre the local half
        and fade the strands before the second folder enters the frame. */
     @container (aspect-ratio > 2.25) {
@@ -115,6 +121,8 @@ const { clusters, points } = tornEdge();
         margin-inline-start: calc(50cqi - 100cqb);
         mask-image: linear-gradient(to right, #000 33%, transparent 47.8%);
       }
+
+      .flow { inline-size: calc(47.8% - 25%); }
     }
   }
 

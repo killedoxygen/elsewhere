@@ -2,13 +2,14 @@
 import '@/styles/wall.css';
 import MacInstall from '@/components/get/MacInstall.astro';
 import Builds from '@/components/sections/Builds.astro';
-import Compare from '@/components/sections/Compare.astro';
+import Changes from '@/components/sections/Changes.astro';
 import Footer from '@/components/sections/Footer.astro';
 import Hero from '@/components/sections/Hero.astro';
-import Hosts from '@/components/sections/Hosts.astro';
+import PaneLayouts from '@/components/sections/PaneLayouts.astro';
+import Places from '@/components/sections/Places.astro';
 import Shortcuts from '@/components/sections/Shortcuts.astro';
 import Transit from '@/components/sections/Transit.astro';
-import TwoPanes from '@/components/sections/TwoPanes.astro';
+import Workspace from '@/components/sections/Workspace.astro';
 import Page from '@/layouts/Page.astro';
 ---
 
@@ -16,14 +17,20 @@ import Page from '@/layouts/Page.astro';
   <div class="wall">
     <Hero />
     <main class="row">
-      <TwoPanes />
+      <Workspace />
       <Transit />
-      <Compare />
-      <Hosts />
+      <PaneLayouts />
+      <Changes />
+      <Places />
       <Shortcuts />
       <Builds />
     </main>
     <Footer />
   </div>
   <MacInstall />
+  <script>
+    import '@/scripts/depth';
+    import { animateTransfer } from '@/scripts/transfer';
+    animateTransfer(document.querySelector<HTMLElement>('.folder__print')!);
+  </script>
 </Page>

@@ -1,0 +1,94 @@
+---
+import Detail from '@/components/primitives/Detail.astro';
+import Keys from '@/components/primitives/Keys.astro';
+import Room from '@/components/primitives/Room.astro';
+import compare from '@/assets/shots/compare.png';
+import compact from '@/assets/shots/compare-compact.png';
+import editor from '@/assets/shots/editor.png';
+import { copy } from '@/data/copy';
+import { commands } from '@/data/shortcuts';
+
+const examples = [
+  {
+    id: 'compare',
+    title: 'Folder comparison',
+    src: compare,
+    compact,
+    alt: 'In Atlas, cover.webp is newer on this computer and notes.md is only on studio. Both files are checked for transfer in opposite directions.',
+    sizes: '(min-width: 60rem) 57vw, 94vw',
+  },
+  {
+    id: 'edit',
+    title: 'Remote editing',
+    src: editor,
+    alt: 'Elsewhere marks notes.md as saved in your editor and offers to review the changes before uploading.',
+    sizes: '(min-width: 60rem) 35vw, (min-width: 36rem) 30rem, 90vw',
+  },
+] as const;
+---
+
+<div class="row changes">
+  {examples.map(({ id, ...shot }) => (
+    <Room class="example" id={id} label={copy[id].title}>
+      <header>
+        <h2 class="headline">{copy[id].title}</h2>
+        <Keys keys={commands[id]} />
+      </header>
+      <p class="description">{copy[id].body}</p>
+      <div class="example__shot">
+        <Detail {...shot} />
+      </div>
+    </Room>
+  ))}
+</div>
+
+<style>
+  .changes :global(.example) {
+    display: grid;
+    gap: var(--copy-gap);
+    padding: var(--pad);
+    --face: linear-gradient(transparent 35%, var(--red-10) 67%, var(--red-5)), var(--surface);
+  }
+
+  header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  header :global(.keys) { margin-block-start: max(0px, 1.55cqi - 0.9375rem); }
+
+  .example__shot {
+    display: grid;
+    place-items: center;
+    align-self: end;
+    padding-block-start: clamp(0.75rem, 2cqi, 2rem);
+  }
+
+  @container wall (width < 60rem) {
+    .changes :global(#edit .enlarge) { max-inline-size: 30rem; }
+  }
+
+  @container wall (width < 30rem) {
+    header {
+      flex-direction: column-reverse;
+      gap: var(--copy-gap);
+    }
+  }
+
+  @container wall (width >= 60rem) {
+    .headline { font-size: 3.2cqi; }
+
+    /* The proportions follow the two native windows, so the images line up. */
+    .changes {
+      grid-template-columns: minmax(0, 61fr) minmax(0, 39fr);
+    }
+
+    .changes :global(.example) {
+      grid-row: span 3;
+      grid-template-rows: subgrid;
+      --face: radial-gradient(75% 83% at 61% 115%, var(--red-1), var(--red-4) 36%, var(--red-9) 66%, transparent), var(--surface);
+    }
+  }
+</style>
