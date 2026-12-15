@@ -19,9 +19,15 @@ impl Desktop {
                 .glyph(Icon::Transfers, self.palette.accent)
                 .trail(word(jobs.to_string()).text_color(self.palette.accent));
         }
-        m.add(transfers.trail(caps("Ctrl J", self.palette)), |d| {
-            d.view.transfers = true;
-        });
+        m.add(
+            transfers.trail(caps(
+                self.app.preferences.shortcuts.label("Ctrl J"),
+                self.palette,
+            )),
+            |d| {
+                d.view.transfers = true;
+            },
+        );
         if !self.view.shelf {
             self.settings_command(m);
         }

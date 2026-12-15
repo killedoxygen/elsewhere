@@ -31,6 +31,7 @@ struct List {
 
 #[derive(Default)]
 pub(super) struct Page {
+    pub shortcuts: Option<shortcuts::Browser>,
     pub shelf: bool,
     list: List,
     // Keep the settings search, keyboard selection and scroll offset intact.
@@ -81,6 +82,9 @@ impl Page {
     }
 
     pub fn field(&self) -> Option<Field> {
+        if self.shortcuts.is_some() {
+            return None;
+        }
         if self.searching {
             Some(Field::SettingsSearch)
         } else {
@@ -153,12 +157,26 @@ impl Desktop {
             shelf: self.view.shelf,
             ..Page::default()
         });
+        page.shortcuts = None;
         if page.back() {
             self.show_setting(updates::NOTES);
         }
     }
 
     pub(super) fn settings_back_label(&self) -> &'static str {
+        if let Some(keys) = self.shortcuts() {
+            if !keys.browsing() {
+                return "Back to shortcuts";
+            }
+            if keys.from_files {
+                return "Back to files";
+            }
+            return if self.showing_changelog() {
+                "Back to changelog"
+            } else {
+                "Back to settings"
+            };
+        }
         if self.showing_changelog() {
             "Back to settings"
         } else {
@@ -167,6 +185,18 @@ impl Desktop {
     }
 
     pub(super) fn settings_back(&mut self) {
+        if let Some(page) = &mut self.settings
+            && let Some(keys) = &mut page.shortcuts
+        {
+            if !keys.browsing() {
+                keys.browse();
+            } else if keys.from_files {
+                self.leave_settings();
+            } else {
+                page.shortcuts = None;
+            }
+            return;
+        }
         if self.showing_changelog() {
             self.open_settings();
         } else {

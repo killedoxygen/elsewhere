@@ -6,6 +6,7 @@ use std::path::PathBuf;
 #[derive(Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
+    pub shortcuts: super::shortcuts::Bindings,
     pub dark: Option<bool>,
     /// New folders start with folders listed before files.
     pub folders_first: bool,
@@ -44,6 +45,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             dark: None,
+            shortcuts: Default::default(),
             folders_first: true,
             show_hidden: false,
             shelf: false,

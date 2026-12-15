@@ -11,6 +11,7 @@ mod persistence;
 mod preferences;
 mod rows;
 mod sessions;
+pub mod shortcuts;
 mod tabs;
 mod tiles;
 pub use tiles::{Axis, Direction, PaneId, Tile};

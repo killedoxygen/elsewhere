@@ -26,7 +26,6 @@ pub enum Dialog {
     Versions(crate::model::Versions, engine::Side),
     Info(Arc<Selection>),
     Install,
-    Keys,
     Review {
         source: engine::Side,
         both: bool,

@@ -16,6 +16,7 @@ struct Command {
 }
 
 use super::*;
+use crate::model::shortcuts::Bindings;
 use crate::model::{Batch, Place};
 use connect::form::{ServerForm, Service};
 use engine::transfer::Node;
@@ -30,17 +31,24 @@ pub(super) struct MenuList<'a, 'b> {
     pub list: Div,
     cx: &'a Context<'b, Desktop>,
     p: Palette,
+    bindings: &'a Bindings,
     active: Option<navigation::Selection>,
     commands: Vec<Command>,
     rows: usize,
 }
 
 impl<'a, 'b> MenuList<'a, 'b> {
-    pub fn new(cx: &'a Context<'b, Desktop>, p: Palette, navigation: &Navigation) -> Self {
+    pub fn new(
+        cx: &'a Context<'b, Desktop>,
+        p: Palette,
+        navigation: &Navigation,
+        bindings: &'a Bindings,
+    ) -> Self {
         Self {
             list: col(),
             cx,
             p,
+            bindings,
             rows: 0,
             commands: Vec::new(),
             active: navigation.active.clone(),
@@ -93,7 +101,7 @@ impl<'a, 'b> MenuList<'a, 'b> {
         if keys.trim().is_empty() {
             line
         } else {
-            line.trail(caps(&keys, p))
+            line.trail(caps(self.bindings.label(keys.trim()), p))
         }
     }
 
@@ -212,7 +220,7 @@ impl<'a, 'b> MenuList<'a, 'b> {
         let line = if keys.is_empty() {
             line
         } else {
-            line.trail(caps(keys, p))
+            line.trail(caps(self.bindings.label(keys), p))
         };
         self.command(line, Some(on), move |d, _, _| f(d));
     }
@@ -229,10 +237,10 @@ fn width_of(menu: Menu) -> f32 {
 }
 
 impl Desktop {
-    fn menu_items<'a, 'b>(&self, menu: Menu, cx: &'a Context<'b, Self>) -> MenuList<'a, 'b> {
+    fn menu_items<'a, 'b>(&'a self, menu: Menu, cx: &'a Context<'b, Self>) -> MenuList<'a, 'b> {
         let p = self.palette;
         let app = &self.app;
-        let mut m = MenuList::new(cx, p, &self.navigation);
+        let mut m = MenuList::new(cx, p, &self.navigation, &self.app.preferences.shortcuts);
         match menu {
             Menu::Workspace(side) => self.workspace_menu(&mut m, side),
             Menu::Panes(side) => self.pane_menu(&mut m, side),

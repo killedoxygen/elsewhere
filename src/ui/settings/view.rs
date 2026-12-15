@@ -7,6 +7,24 @@ impl Desktop {
     pub(in crate::ui) fn settings_page(&self, page: &Page, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let column = Column::new(self.layout.width, self.layout.shelf);
+        let frame = col()
+            .flex_1()
+            .h_full()
+            .bg(p.surface)
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|d, _, _, cx| {
+                    d.settings_back();
+                    cx.notify();
+                }),
+            )
+            .child(self.settings_rail(&column, cx));
+        if let Some(keys) = &page.shortcuts {
+            return frame.child(Reveal::Inline.show(
+                "keys-page",
+                self.shortcuts_page(keys, column.width, column.inset, cx),
+            ));
+        }
         let Column { width, inset, .. } = column;
         let title = page.title();
         let changelog = page.parent.is_some();
@@ -69,34 +87,22 @@ impl Desktop {
         } else {
             rows = rows.children(contents);
         }
-        col()
-            .flex_1()
-            .h_full()
-            .bg(p.surface)
-            .on_mouse_down(
-                MouseButton::Navigate(NavigationDirection::Back),
-                cx.listener(|d, _, _, cx| {
-                    d.settings_back();
-                    cx.notify();
-                }),
-            )
-            .child(self.settings_rail(&column, cx))
-            .child(
-                Reveal::Inline.show(
-                    if changelog {
-                        "changelog-page"
-                    } else {
-                        "settings-page"
-                    },
-                    col()
-                        .flex_1()
-                        .child(header)
-                        .child(rows)
-                        .id("settings-page-body")
-                        .role(Role::Group)
-                        .aria_label(title),
-                ),
-            )
+        frame.child(
+            Reveal::Inline.show(
+                if changelog {
+                    "changelog-page"
+                } else {
+                    "settings-page"
+                },
+                col()
+                    .flex_1()
+                    .child(header)
+                    .child(rows)
+                    .id("settings-page-body")
+                    .role(Role::Group)
+                    .aria_label(title),
+            ),
+        )
     }
 
     fn preference_rows(&self, page: &Page, width: f32, cx: &Context<Self>) -> Vec<Div> {
@@ -199,7 +205,7 @@ impl Desktop {
                         .hover(move |s| s.bg(p.hover))
                         .child(glyph(Icon::Back, p.ink_2).size(px(19.)))
                         .child(detail(back, p.ink_2))
-                        .tap("settings-back", cx, Self::settings_back)
+                        .tap(back, cx, Self::settings_back)
                         .role(Role::Button)
                         .aria_label(back)
                         .tooltip(hint(format!("{back}   Esc"), p)),
@@ -207,24 +213,24 @@ impl Desktop {
         }
         rail = rail
             .child(window::grip("settings-grip", cx))
-            .child(
-                row()
-                    .flex_none()
-                    .gap(px(7.))
-                    .h(px(metric::CONTROL))
-                    .px(px(7.))
-                    .rounded(px(radius::CONTROL))
-                    .hover(move |s| s.bg(p.hover))
-                    .when(room > 460., |s| {
-                        s.child(detail("Keyboard shortcuts", p.ink_2))
-                    })
-                    .child(kit::cap("?", p))
-                    .tap("keyboard-shortcuts", cx, |d: &mut Self| {
-                        d.ask(Dialog::Keys, "")
-                    })
-                    .role(Role::Button)
-                    .aria_label("Keyboard shortcuts"),
-            )
+            .when(self.shortcuts().is_none(), |s| {
+                s.child(
+                    row()
+                        .flex_none()
+                        .gap(px(7.))
+                        .h(px(metric::CONTROL))
+                        .px(px(7.))
+                        .rounded(px(radius::CONTROL))
+                        .hover(move |s| s.bg(p.hover))
+                        .when(room > 460., |s| {
+                            s.child(detail("Keyboard shortcuts", p.ink_2))
+                        })
+                        .child(kit::cap("?", p))
+                        .tap("keyboard-shortcuts", cx, Self::open_shortcuts)
+                        .role(Role::Button)
+                        .aria_label("Keyboard shortcuts"),
+                )
+            })
             .child(
                 window::grip("settings-trailing", cx)
                     .flex_none()

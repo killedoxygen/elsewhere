@@ -2,7 +2,6 @@
 //! quieter tone, and its button repeats the verb.
 mod info;
 mod install;
-mod keys;
 mod preview;
 mod review;
 mod sites;
@@ -64,7 +63,6 @@ impl Desktop {
                     .child(form.view(p, cx)),
             ),
             Dialog::Install => (396., self.install_sheet(cx)),
-            Dialog::Keys => (872., self.keys_sheet()),
             Dialog::Transfer(id) => (448., self.transfer_details(id, cx)),
             Dialog::Preview(side, node) => (760., self.preview(side, node, cx)),
             Dialog::Versions(files, shown) => (1080., self.versions(files, shown, cx)),

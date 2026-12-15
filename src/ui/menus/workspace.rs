@@ -6,7 +6,10 @@ impl Desktop {
     pub(super) fn settings_command(&self, m: &mut MenuList) {
         let item = self
             .settings_entry(m.item(Icon::Sliders, "Settings", ""))
-            .trail(caps("Ctrl ,", self.palette));
+            .trail(caps(
+                self.app.preferences.shortcuts.label("Ctrl ,"),
+                self.palette,
+            ));
         m.add(item, Desktop::open_settings);
     }
 

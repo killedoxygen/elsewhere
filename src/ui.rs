@@ -10,6 +10,7 @@ mod notices;
 mod placement;
 mod settings;
 mod sheets;
+mod shortcuts;
 mod state;
 mod transfers;
 mod wake;
@@ -583,6 +584,7 @@ impl Render for Desktop {
             .aria_label("Elsewhere")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
+            .on_modifiers_changed(cx.listener(Self::shortcut_modifiers))
             .on_drag_move(cx.listener(Self::drag_pane))
             .on_drop(cx.listener(Self::drop_pane))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {

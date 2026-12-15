@@ -1,7 +1,7 @@
 //! The keyboard. Whatever is on top owns its keys: a question from a host, a menu, a
 //! sheet, a field. Only when none of them is open do keys reach the folder in use.
 use super::*;
-use crate::model::Batch;
+use crate::model::{Batch, shortcuts::Command as Cmd};
 use explorer::{
     Kind,
     folder::{Mode, Nav},
@@ -27,6 +27,11 @@ impl Desktop {
         let active = self.app.folders.active;
         let front = self.app.folders.front(active).id;
         let stage = self.app.stage(front);
+        let cmd = self
+            .app
+            .preferences
+            .shortcuts
+            .resolve(&shortcuts::chord(&e.keystroke), stage == Stage::Asking);
         // An open menu, sheet or text field owns its keys. Never fall through
         // to an operation on the selection behind it.
         if let Some(id) = self.shown_login() {
@@ -49,6 +54,9 @@ impl Desktop {
                 "enter" if !e.is_held && self.login_field.is_some() => self.send_secret(id, cx),
                 _ => return,
             }
+        } else if self.shortcuts().is_some() && self.view.dialog.is_none() && self.menu.is_none() {
+            // Even quit, close, and destructive shortcuts are just answers here.
+            self.shortcut_key(e, cx);
         } else if command && key == "q" {
             self.close(w, cx);
         } else if let Some((menu, _)) = self.menu {
@@ -61,62 +69,62 @@ impl Desktop {
             if !self.sheet_key(dialog, key, m, e.is_held, w, cx) {
                 return;
             }
-        } else if command && key == "," && !e.is_held {
+        } else if cmd == Some(Cmd::Settings) && !e.is_held {
             self.open_settings();
         } else if key == "?" || (m.shift && key == "/") {
             if self.editing.is_some() {
                 return;
             }
-            self.ask(Dialog::Keys, "");
-        } else if command && m.shift && key == "j" && !e.is_held {
+            self.open_shortcuts();
+        } else if cmd == Some(Cmd::Review) && !e.is_held {
             self.review_next();
         } else if self.view.transfers && !self.view.shelf {
-            match key {
-                "escape" => self.view.transfers = false,
-                "j" if command => self.view.transfers = false,
-                "." if command => self.pause_or_carry_on(),
+            match cmd {
+                Some(Cmd::Transfers) => self.view.transfers = false,
+                Some(Cmd::Pause) => self.pause_or_carry_on(),
+                _ if key == "escape" => self.view.transfers = false,
                 _ => return,
             }
-        } else if command && key == "j" {
+        } else if cmd == Some(Cmd::Transfers) {
             self.view.transfers = !self.view.transfers;
-        } else if command && key == "." {
+        } else if cmd == Some(Cmd::Pause) {
             self.pause_or_carry_on();
-        } else if command && key == "b" {
+        } else if cmd == Some(Cmd::Shelf) {
             self.toggle_shelf();
         } else if self.settings.is_some() {
             if !self.settings_key(e, command) {
                 return;
             }
-        } else if command && matches!(key, "\\" | "|") && !e.is_held {
+        } else if matches!(cmd, Some(Cmd::SplitRight | Cmd::SplitDown)) && !e.is_held {
             self.split_pane(
                 active,
-                if m.shift || key == "|" {
+                if cmd == Some(Cmd::SplitDown) {
                     Axis::Rows
                 } else {
                     Axis::Columns
                 },
             );
-        } else if command && m.shift && key == "m" && !e.is_held && self.app.folders.multiple() {
+        } else if cmd == Some(Cmd::Zoom) && !e.is_held && self.app.folders.multiple() {
             self.app.close_comparison();
             self.view.zoom = !self.view.zoom;
-        } else if key == "f10" && !m.shift && stage != Stage::Open {
+        } else if cmd == Some(Cmd::Menus) && stage != Stage::Open {
             self.open_menu(Menu::Panes(active), self.pane_anchor(active));
-        } else if command && key == "t" && !e.is_held {
-            if m.shift {
+        } else if matches!(cmd, Some(Cmd::Place | Cmd::NewTab)) && !e.is_held {
+            if cmd == Some(Cmd::NewTab) {
                 self.close_fields();
                 self.apply(Action::NewTab(active));
             } else {
                 self.placement_shortcut(active);
             }
-        } else if command && key == "k" {
+        } else if cmd == Some(Cmd::OtherTab) {
             if let Some(peer) = self.app.folders.other(active) {
                 self.apply(Action::NewTab(peer));
             } else {
                 self.split_pane(active, Axis::Columns);
             }
-        } else if command && key == "w" && !e.is_held {
+        } else if cmd == Some(Cmd::Close) && !e.is_held {
             self.apply(Action::CloseTab(front));
-        } else if m.alt && key.len() == 1 && matches!(key.as_bytes()[0], b'1'..=b'9') {
+        } else if m.alt && !command && key.len() == 1 && matches!(key.as_bytes()[0], b'1'..=b'9') {
             let n = usize::from(key.as_bytes()[0] - b'1');
             let nth = self.app.folders.stack(active).nth(n).map(|tab| tab.id);
             if let Some(id) = nth {
@@ -157,8 +165,8 @@ impl Desktop {
                     self.open_menu(Menu::Protocols, self.protocol_anchor())
                 }
                 "tab" if !e.is_held => self.cycle_pane(m.shift),
-                "h" if command && m.shift && !e.is_held => self.toggle_aliases(front, false),
-                "i" if command && !e.is_held => self.toggle_aliases(front, true),
+                _ if cmd == Some(Cmd::Aliases) && !e.is_held => self.toggle_aliases(front, false),
+                _ if cmd == Some(Cmd::Addresses) && !e.is_held => self.toggle_aliases(front, true),
                 "escape" if typed => self.reset_address(front, ""),
                 // A question that was only just asked can be taken back.
                 "escape" if self.app.folders.count(active) > 1 => {
@@ -167,7 +175,7 @@ impl Desktop {
                 "up" | "down" => self.choose(front, key == "down"),
                 "enter" if !e.is_held => self.go(front, None, command),
                 "f5" => self.apply(Action::ReloadHosts),
-                "r" if command => self.apply(Action::ReloadHosts),
+                _ if cmd == Some(Cmd::Refresh) => self.apply(Action::ReloadHosts),
                 _ => return,
             }
         } else if let Some(Field::Filter(side)) = self.editing
@@ -186,14 +194,14 @@ impl Desktop {
             }
         } else if key == "tab" {
             self.cycle_pane(m.shift);
-        } else if self.comparing() && command && m.shift && key == "s" {
+        } else if self.comparing() && cmd == Some(Cmd::Compare) {
             self.apply(Action::CloseCompare);
         } else if self.comparing() {
             self.compare_key(key, command);
         } else if self.searching(front) {
             self.match_key(active, key, command);
         } else if stage == Stage::Open {
-            if !self.file_key(e, command, w, cx) {
+            if !self.file_key(e, cmd, w, cx) {
                 return;
             }
         } else {
@@ -241,7 +249,7 @@ impl Desktop {
     fn file_key(
         &mut self,
         e: &KeyDownEvent,
-        command: bool,
+        cmd: Option<Cmd>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -254,8 +262,8 @@ impl Desktop {
         let focus = pane.focus;
         let chosen = pane.selected.len();
         let one = (chosen == 1).then(|| pane.selected.iter().next()).flatten();
-        let action = match key {
-            "f10" if !m.shift => {
+        let action = match cmd {
+            Some(Cmd::Menus) => {
                 self.open_menu(
                     Menu::Workspace(s),
                     point(
@@ -265,11 +273,12 @@ impl Desktop {
                 );
                 return true;
             }
-            "menu" | "f10" if key == "menu" || m.shift => {
+            _ if key == "menu" || matches!(cmd, Some(Cmd::SelectionMenu | Cmd::FolderMenu)) => {
                 if e.is_held {
                     return true;
                 }
-                let menu = match focus.filter(|&i| !command && i < pane.rows()) {
+                let menu = match focus.filter(|&i| cmd != Some(Cmd::FolderMenu) && i < pane.rows())
+                {
                     Some(row) => Menu::File(s, row),
                     None => Menu::Folder(s),
                 };
@@ -285,38 +294,38 @@ impl Desktop {
                 );
                 return true;
             }
-            "v" if command => Action::Paste(s),
-            "insert" if cfg!(windows) && m.shift => Action::Paste(s),
-            "c" if command && m.shift => {
+            Some(Cmd::Paste) => Action::Paste(s),
+            _ if key == "insert" && cfg!(windows) && m.shift => Action::Paste(s),
+            Some(Cmd::CopyPath) => {
                 if let Some(row) = one {
                     cx.write_to_clipboard(ClipboardItem::new_string(pane.location(row).label()));
                 }
                 return true;
             }
-            "c" if command => Action::Copy(s, false),
-            "insert" if cfg!(windows) && m.control => Action::Copy(s, false),
-            "x" if command => Action::Cut(s),
-            "d" if command && m.shift => {
+            Some(Cmd::Copy) => Action::Copy(s, false),
+            _ if key == "insert" && cfg!(windows) && m.control => Action::Copy(s, false),
+            Some(Cmd::Cut) => Action::Cut(s),
+            Some(Cmd::SavePair) => {
                 if let Some(pair) = self.app.pair() {
                     self.ask(Dialog::Pin, pair.name)
                 }
                 return true;
             }
-            "d" if command && chosen > 0 => Action::Duplicate(s),
-            "i" if command => {
+            Some(Cmd::Duplicate) if chosen > 0 => Action::Duplicate(s),
+            Some(Cmd::Info) => {
                 if let Some(items) = self.chosen(s) {
                     self.open_info(items);
                 }
                 return true;
             }
-            "space" if m.shift && chosen == 1 => {
+            Some(Cmd::Both) if chosen == 1 => {
                 self.view_both();
                 return true;
             }
-            "space" if focus.is_some() && self.typing_in(id).is_none() => {
+            Some(Cmd::Preview) if focus.is_some() && self.typing_in(id).is_none() => {
                 Action::Preview(s, focus.unwrap())
             }
-            "e" if command => {
+            Some(Cmd::Edit) => {
                 let Some(row) = one.filter(|&row| pane.at(row).kind == Kind::File) else {
                     return true;
                 };
@@ -325,49 +334,53 @@ impl Desktop {
                     None => return true,
                 }
             }
-            "s" if command && m.shift => Action::Compare,
-            "g" if command && chosen == 1 => {
+            Some(Cmd::Compare) => Action::Compare,
+            Some(Cmd::Twin) if chosen == 1 => {
                 self.find_twin(s);
                 return true;
             }
-            "l" if command => {
+            Some(Cmd::GoTo) => {
                 self.open_path(s);
                 return true;
             }
-            "f" if command && m.shift => {
+            Some(Cmd::Find) => {
                 self.ask(Dialog::Find(s), "");
                 return true;
             }
-            "f" if command => {
+            Some(Cmd::Filter) => {
                 self.filter(s);
                 return true;
             }
-            "h" if command => Action::ToggleHidden(s),
-            "f5" => Action::Refresh(s),
-            "r" if command => {
+            Some(Cmd::Hidden) => Action::ToggleHidden(s),
+            _ if key == "f5" && !m.modified() => Action::Refresh(s),
+            Some(Cmd::Refresh) => {
                 self.apply(Action::ReloadHosts);
                 Action::Refresh(s)
             }
-            "n" if command && m.shift => {
+            Some(Cmd::NewFolder) => {
                 self.name_new(s, Named::Folder);
                 return true;
             }
-            "n" if command => {
+            Some(Cmd::NewFile) => {
                 self.name_new(s, Named::File);
                 return true;
             }
-            "a" if command => Action::SelectAll(s),
-            "1" | "2" | "3" | "4" if command => {
-                let mode = Mode::ALL[usize::from(key.as_bytes()[0] - b'1')];
-                Action::Layout(s, mode)
+            Some(Cmd::SelectAll) => Action::SelectAll(s),
+            Some(Cmd::List) => Action::Layout(s, Mode::List),
+            Some(Cmd::Icons) => Action::Layout(s, Mode::Icons),
+            Some(Cmd::Tree) => Action::Layout(s, Mode::Tree),
+            Some(Cmd::Columns) => Action::Layout(s, Mode::Columns),
+            _ if key == "[" && m.platform => Action::History(s, Nav::Back),
+            _ if key == "]" && m.platform => Action::History(s, Nav::Forward),
+            Some(Cmd::Back) => Action::History(s, Nav::Back),
+            Some(Cmd::Forward) => Action::History(s, Nav::Forward),
+            _ if cmd == Some(Cmd::Parent) || key == "up" && m.secondary(cx) => {
+                Action::History(s, Nav::Go)
             }
-            "[" if m.platform => Action::History(s, Nav::Back),
-            "]" if m.platform => Action::History(s, Nav::Forward),
-            "left" if m.alt => Action::History(s, Nav::Back),
-            "right" if m.alt => Action::History(s, Nav::Forward),
-            "up" if m.alt || command => Action::History(s, Nav::Go),
-            "down" if command && !e.is_held && focus.is_some() => Action::Open(s, focus.unwrap()),
-            "down" if m.alt => {
+            _ if key == "down" && m.secondary(cx) && !e.is_held && focus.is_some() => {
+                Action::Open(s, focus.unwrap())
+            }
+            Some(Cmd::Beside) => {
                 let steps = words::crumbs::trail(&pane.path, &pane.home).len();
                 let at = point(
                     px(self.layout.left_of(s) + 60.),
@@ -376,38 +389,37 @@ impl Desktop {
                 self.open_beside(s, steps.saturating_sub(1), at);
                 return true;
             }
-            "backspace" if self.typing_in(id).is_none() => Action::History(s, Nav::Go),
-            "escape" if self.view.filter == Some(s) => {
+            _ if key == "backspace" && self.typing_in(id).is_none() => Action::History(s, Nav::Go),
+            _ if key == "escape" && self.view.filter == Some(s) => {
                 self.clear_filter(s);
                 return true;
             }
-            "escape" if !self.app.cut_files().is_empty() => {
+            _ if key == "escape" && !self.app.cut_files().is_empty() => {
                 self.app.cancel_cut();
                 return true;
             }
-            "escape" => Action::Deselect(s),
-            "enter" if command => Action::Send(s),
-            "f2" if chosen > 1 => {
+            _ if key == "escape" => Action::Deselect(s),
+            Some(Cmd::Send) => Action::Send(s),
+            Some(Cmd::Rename) if chosen > 1 => {
                 if let Some(items) = self.chosen(s) {
                     self.ask(Dialog::Rename(items), "");
                 }
                 return true;
             }
-            "f2" => {
+            Some(Cmd::Rename) => {
                 if let Some(row) = one {
                     self.rename(s, row);
                 }
                 return true;
             }
-            "delete" if chosen > 0 => {
+            Some(Cmd::Delete) if chosen > 0 && !e.is_held => {
                 if let Some(items) = self.chosen(s) {
                     self.remove(items);
                 }
                 return true;
             }
             // Everything else moves through the folder, in whichever layout it is in.
-            _ if !command => return explorer::view::key(self, id, e, w, cx),
-            _ => return false,
+            _ => return explorer::view::key(self, id, e, w, cx),
         };
         self.apply(action);
         true

@@ -20,7 +20,7 @@ for scale in 1 1.5; do
 done
 run workspace &
 pids+=("$!")
-(run desktop && run tiling) &
+(run desktop && run tiling && run shortcuts) &
 pids+=("$!")
 (run accessibility && run builtin) &
 pids+=("$!")

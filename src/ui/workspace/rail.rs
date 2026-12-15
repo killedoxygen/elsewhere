@@ -426,12 +426,14 @@ impl Desktop {
 
     /// A tooltip's words followed by the keys that do the same thing.
     pub(in crate::ui) fn keys(&self, what: &str, key: &str) -> String {
-        let command = if cfg!(target_os = "macos") {
-            "⌘"
+        let bindings = &self.app.preferences.shortcuts;
+        let default = format!("Ctrl {key}");
+        let keys = if key == "I" {
+            bindings.keys(crate::model::shortcuts::Command::Addresses)
         } else {
-            "Ctrl"
+            bindings.label(&default)
         };
-        format!("{what}    {command} {key}")
+        format!("{what}    {}", shortcuts::display(keys))
     }
 }
 

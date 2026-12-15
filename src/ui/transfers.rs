@@ -199,7 +199,7 @@ impl Desktop {
             let line = if self.view.shelf {
                 line
             } else {
-                line.trail(caps("Ctrl .", p))
+                line.trail(caps(self.app.preferences.shortcuts.label("Ctrl ."), p))
             };
             body = body.child(
                 line.into_row()
