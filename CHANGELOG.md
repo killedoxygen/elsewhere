@@ -1,5 +1,11 @@
 # Elsewhere changelog
 
+## 0.0.1-dev.10 (2026-12-15)
+
+### Updates at a glance
+
+When an update is available, the right edge of Settings lights up in coral. Hover over Settings to slide the update button into view. With the sidebar open, the update action appears just above Settings. Toolbar hints now stay centered on their buttons.
+
 ## 0.0.1-dev.9 (2026-12-15)
 
 ### Practice and customize your shortcuts
