@@ -6,6 +6,9 @@ const downloads = `${site.repo}/releases/download/v${release.version}`;
 
 export const releasePage = `${site.repo}/releases/tag/v${release.version}`;
 export const checksumsUrl = `${downloads}/SHA256SUMS`;
+export const packageLabel: Record<PackageFormat, string> = {
+  dmg: 'DMG', zip: 'ZIP', AppImage: 'AppImage', deb: '.deb', rpm: '.rpm', 'tar.gz': '.tar.gz',
+};
 
 export function fileName(build: Build): string {
   return `elsewhere-${release.version}-${build.platform}-${build.arch}.${build.format}`;

@@ -12,7 +12,13 @@ const arch = archName(platform, build.arch);
 const detail = `${platform.name} ${arch} ${build.format}, ${formatSize(build.bytes)}`;
 ---
 
-<a class="builds__file" href={downloadUrl(build)} aria-label={`Download ${detail}`} title={detail}>{arch}</a>
+<a
+  class="builds__file"
+  href={downloadUrl(build)}
+  aria-label={`Download ${detail}`}
+  title={detail}
+  data-mac-download={platform.id === 'macos' || undefined}
+>{arch}</a>
 
 <style>
   .builds__file {

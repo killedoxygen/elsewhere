@@ -1,0 +1,49 @@
+---
+import MacGuide from '@/components/get/MacGuide.astro';
+import Page from '@/layouts/Page.astro';
+import { downloadUrl, platformById, primaryBuild } from '@/lib/release';
+
+const build = primaryBuild(platformById('macos'));
+---
+
+<Page title="Opening Elsewhere on macOS" description="Install Elsewhere on a Mac with Apple silicon and open it for the first time.">
+  <main>
+    <nav>
+      <a class="link" href="/">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M14 8H2m5.5-5.5L2 8l5.5 5.5" />
+        </svg>
+        Elsewhere
+      </a>
+      <a class="link" href={downloadUrl(build)}>
+        Download {build.format.toUpperCase()}
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M8 1v13m-5.5-5.5L8 14l5.5-5.5" />
+        </svg>
+      </a>
+    </nav>
+    <MacGuide heading="h1" />
+  </main>
+</Page>
+
+<style>
+  main {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    inline-size: min(38rem, 100% - 1.5rem);
+    min-block-size: 100svh;
+    margin-inline: auto;
+    padding-block: max(0.5rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-bottom));
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 0.5rem;
+    margin-block-end: 0.75rem;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  nav a:last-child { color: var(--red-1); }
+</style>

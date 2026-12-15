@@ -4,7 +4,7 @@ import Room from '@/components/primitives/Room.astro';
 import { copy } from '@/data/copy';
 import { platforms } from '@/data/release';
 import { sections } from '@/data/site';
-import { archName, downloadUrl, formatSize, primaryBuild } from '@/lib/release';
+import { archName, downloadUrl, formatSize, packageLabel, primaryBuild } from '@/lib/release';
 ---
 
 <Room tone="open" class="get" id="get" label="Download">
@@ -14,7 +14,12 @@ import { archName, downloadUrl, formatSize, primaryBuild } from '@/lib/release';
       platforms.map((platform) => {
         const build = primaryBuild(platform);
         return (
-          <a class="get__link" href={downloadUrl(build)} data-os-show={platform.id}>
+          <a
+            class="get__link"
+            href={downloadUrl(build)}
+            data-os-show={platform.id}
+            data-mac-download={platform.id === 'macos' || undefined}
+          >
             <span class="get__button">
               <Glyph name={platform.glyph} />
               Download for {platform.name}
@@ -24,7 +29,7 @@ import { archName, downloadUrl, formatSize, primaryBuild } from '@/lib/release';
             </span>
             <span class="get__facts">
               {archName(platform, build.arch)}
-              <span>{build.format === 'zip' ? 'ZIP' : build.format}</span>
+              <span>{packageLabel[build.format]}</span>
               {formatSize(build.bytes)}
             </span>
           </a>

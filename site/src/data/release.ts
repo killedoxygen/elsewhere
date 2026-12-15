@@ -1,11 +1,16 @@
-import type { Platform, Release } from '@/lib/types';
+import type { Build, Platform, Release } from '@/lib/types';
+
+/** When the release includes a DMG, list it here. The ZIP stays on GitHub for updates. */
+export const macInstaller = {
+  platform: 'macos', arch: 'arm64', format: 'zip', bytes: 14_844_647,
+} as const satisfies Build;
 
 /** The release this page offers. Sizes are the published asset sizes in bytes. */
 export const release: Release = {
   version: '0.0.1-dev.4',
   prerelease: true,
   builds: [
-    { platform: 'macos', arch: 'arm64', format: 'zip', bytes: 14_844_647 },
+    macInstaller,
     { platform: 'windows', arch: 'x86_64', format: 'zip', bytes: 16_267_330 },
     { platform: 'windows', arch: 'arm64', format: 'zip', bytes: 15_478_010 },
     { platform: 'linux', arch: 'x86_64', format: 'AppImage', bytes: 23_149_048 },
@@ -25,7 +30,7 @@ export const platforms: readonly Platform[] = [
     name: 'macOS',
     glyph: 'apple',
     archNames: { arm64: 'Apple silicon' },
-    primary: { arch: 'arm64', format: 'zip' },
+    primary: macInstaller,
   },
   {
     id: 'linux',

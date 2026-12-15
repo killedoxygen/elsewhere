@@ -2,7 +2,7 @@ import type { GlyphName } from '@/data/glyphs';
 
 export type PlatformId = 'macos' | 'linux' | 'windows';
 export type Arch = 'arm64' | 'x86_64';
-export type PackageFormat = 'zip' | 'AppImage' | 'deb' | 'rpm' | 'tar.gz';
+export type PackageFormat = 'dmg' | 'zip' | 'AppImage' | 'deb' | 'rpm' | 'tar.gz';
 
 /** One downloadable file of a release. */
 export interface Build {

@@ -1,12 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { release } from '../src/data/release';
+import { macInstaller, release } from '../src/data/release';
+
+const privacyPane = 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension';
 
 for (const [platform, userAgent, asset, modifier] of [
-  ['macOS', 'Macintosh; Intel Mac OS X 10_15_7', 'macos-arm64.zip', 'Command'],
+  ['macOS', 'Macintosh; Intel Mac OS X 10_15_7', `macos-arm64.${macInstaller.format}`, 'Command'],
   ['Windows', 'Windows NT 10.0; Win64; x64', 'windows-x86_64.zip', 'Ctrl'],
   ['Linux', 'X11; Linux x86_64', 'linux-x86_64.AppImage', 'Ctrl'],
 ] as const) {
-  test(`the ${platform} button downloads directly and keeps system shortcuts`, async ({ browser }) => {
+  test(`the ${platform} button downloads directly and keeps system shortcuts`, async ({ browser }, testInfo) => {
     const page = await browser.newPage({ userAgent: `Mozilla/5.0 (${userAgent})`, reducedMotion: 'reduce' });
     await page.goto('/');
     const link = page.locator('.get__link:visible');
@@ -22,6 +24,17 @@ for (const [platform, userAgent, asset, modifier] of [
     const request = page.waitForRequest(url);
     await button.click();
     await request;
+    const guide = page.getByRole('dialog');
+    if (platform === 'macOS') {
+      await expect(guide).toBeVisible();
+      await expect(guide.getByRole('heading', { name: 'Opening Elsewhere' })).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(guide.getByRole('link', { name: 'Open Privacy & Security' })).toBeFocused();
+      await page.screenshot({ path: testInfo.outputPath('mac-keyboard.png') });
+      await page.keyboard.press('Escape');
+      await expect(link).toBeFocused();
+    }
+    await expect(guide).toBeHidden();
     await page.getByRole('link', { name: 'Ubuntu downloads' }).click();
     await expect(page.locator('.panes kbd:visible').first()).toHaveText(modifier);
     await expect(link).toHaveAttribute('href', url);
@@ -34,7 +47,7 @@ test('platform shortcuts take visitors to the matching package choices', async (
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Downloads by platform' });
   const choices = [
-    { names: ['macOS'], suffix: /macos-arm64\.zip$/, count: 1 },
+    { names: ['macOS'], suffix: /macos-arm64\.(zip|dmg)$/, count: 1 },
     { names: ['Windows'], suffix: /windows-.*\.zip$/, count: 2 },
     { names: ['Ubuntu', 'Debian', 'Linux Mint', 'Pop!_OS', 'Kali Linux'], suffix: /linux-.*\.deb$/, count: 2 },
     { names: ['Fedora', 'Red Hat'], suffix: /linux-.*\.rpm$/, count: 2 },
@@ -75,7 +88,7 @@ test('switching packages in place keeps the controls steady and the choice share
   await expect(files.first()).toHaveAttribute('href', /windows-x86_64\.zip$/);
   await systems.getByText('macOS').click();
   await expect(files).toHaveText(['Apple silicon']);
-  await expect(files).toHaveAttribute('href', /macos-arm64\.zip$/);
+  await expect(files).toHaveAttribute('href', /macos-arm64\.(zip|dmg)$/);
   await systems.getByText('Linux').click();
   await formats.getByText('.rpm').click();
   expect(await systems.boundingBox()).toEqual(before);
@@ -109,7 +122,7 @@ test('all builds remain reachable without scripts', async ({ browser }) => {
   expect(new Set(files).size).toBe(release.builds.length);
   for (const file of files) expect(file).toContain('/releases/download/v');
   const reached = new Set<string>();
-  for (const option of await page.locator('.builds__head a').all()) {
+  for (const option of await page.locator('.builds__head nav a').all()) {
     await option.click();
     const visible = page.locator('.builds__file:visible');
     await expect(visible).toHaveCount(await page.locator(':target .builds__file').count());
@@ -120,6 +133,67 @@ test('all builds remain reachable without scripts', async ({ browser }) => {
   }
   expect(reached).toEqual(new Set(files));
   await expect(page.getByRole('link', { name: 'Checksums' })).toHaveAttribute('href', /\/SHA256SUMS$/);
+  await page.getByRole('link', { name: 'Mac install guide' }).click();
+  await expect(page.getByText('Opening Elsewhere')).toBeVisible();
+  await expect(page.getByText('Open Anyway', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open Privacy & Security' })).toHaveAttribute('href', privacyPane);
+});
+
+test('the Mac guide accompanies the download and works independently', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/#builds-macos');
+  const file = page.locator('#builds-macos .builds__file');
+  const url = await file.evaluate((link: HTMLAnchorElement) => link.href);
+  await page.route(url, route => route.fulfill({
+    headers: { 'Content-Disposition': 'attachment; filename="elsewhere-test"' },
+    body: 'test',
+  }));
+  const download = page.waitForEvent('download');
+  await file.press('Enter');
+  expect((await download).url()).toBe(url);
+  const guide = page.getByRole('dialog', { name: 'Opening Elsewhere' });
+  const firstStep = { zip: 'Open the ZIP', dmg: 'Open the disk image' };
+  await expect(guide).toContainText(firstStep[macInstaller.format]);
+  await expect(guide).toContainText('Applications');
+  await expect(guide).toContainText('Apple Developer ID');
+  await expect(guide.getByText('Open Anyway', { exact: true })).toBeVisible();
+  const settings = guide.getByRole('link', { name: 'Open Privacy & Security' });
+  await expect(settings).toHaveAttribute('href', privacyPane);
+  await expect(guide.locator('li')).toHaveCount(3);
+  await expect(guide).toContainText('System Settings');
+  await expect(guide).toContainText('damage or malware');
+  await page.evaluate(() => document.fonts.ready);
+  const checks = guide.getByText('Check your download');
+  await expect(checks).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath('mac-guide.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 375, height: 667 });
+  await expect(checks).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(settings).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath('mac-phone.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await checks.click();
+  await expect(guide.getByText(/Compare the result/)).toBeInViewport({ ratio: 1 });
+  expect(await guide.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
+  await expect(guide.getByText('SHA256SUMS')).toHaveAttribute('href', `https://github.com/killedoxygen/elsewhere/releases/download/v${release.version}/SHA256SUMS`);
+  const close = guide.getByRole('button', { name: 'Close install guide' });
+  for (const [width, height] of [[390, 844], [280, 480], [844, 320]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(guide).toBeInViewport({ ratio: 1 });
+    expect(await guide.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await guide.getByText('SHA256SUMS').scrollIntoViewIfNeeded();
+    await expect(guide.getByText('SHA256SUMS')).toBeInViewport();
+    await expect(close).toBeInViewport({ ratio: 1 });
+  }
+  await close.click();
+  await expect(file).toBeFocused();
+  await file.press('Enter');
+  await expect(guide.getByText('SHA256SUMS')).toBeHidden();
+  await expect(guide.getByRole('heading', { name: 'Opening Elsewhere' })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Install guide' }).click();
+  await expect(page).toHaveURL(/\/install\/macos\/?$/);
+  await expect(page.getByRole('link', { name: /^Download / })).toHaveAttribute('href', url);
 });
 
 test('the hero keeps the name whole and both actions in view on a laptop', async ({ page }) => {

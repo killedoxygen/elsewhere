@@ -1,0 +1,79 @@
+---
+import icon from '../../../../assets/elsewhere.svg?url';
+
+// The two ends use the same print, turned half a turn like the mark.
+// Leave the middle clear for a single, unambiguous drag direction.
+const strands = Array.from({ length: 20 }, (_, i) => {
+  const y = (base: number, span: number) => Math.round(base + span * i / 19);
+  return `M-6 ${y(118, -83)} C56 ${y(52, -84)} 86 ${y(6, 146)} 202 ${y(48, 42)}`;
+});
+const arrow = Array.from({ length: 13 }, (_, i) => {
+  const y = (base: number, span: number) => Math.round(base + span * i / 12);
+  return `M210 ${y(40, 54)} C264 ${y(53, 80)} 260 72 332 72 H356`;
+});
+---
+
+<svg class="transfer" viewBox="0 0 640 144" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="move-light" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="188" y2="0">
+      <stop stop-color="#920d2a" />
+      <stop offset=".44" stop-color="#ff2744" />
+      <stop offset=".8" stop-color="#ff876e" />
+      <stop offset="1" stop-color="#ffe4ab" />
+    </linearGradient>
+    <linearGradient id="move-point">
+      <stop stop-color="#ff2e48" />
+      <stop offset=".76" stop-color="#ffdab4" />
+    </linearGradient>
+    <g id="move-stream" stroke="url(#move-light)">
+      {strands.map((d, i) => <path d={d} stroke-width={i % 6 === 0 ? 1.5 : 0.85} />)}
+    </g>
+    <linearGradient id="move-back" x2="0.2" y2="1">
+      <stop stop-color="#ff745e" />
+      <stop offset=".38" stop-color="#ae142c" />
+      <stop offset="1" stop-color="#420616" />
+    </linearGradient>
+    <linearGradient id="move-face" x2="0.13" y2="1">
+      <stop stop-color="#ff826e" />
+      <stop offset=".18" stop-color="#ff504c" />
+      <stop offset=".7" stop-color="#ed203c" />
+      <stop offset="1" stop-color="#cb0b2d" />
+    </linearGradient>
+    <linearGradient id="move-lip" x2="0" y2="1">
+      <stop stop-color="#ffc89e" />
+      <stop offset=".14" stop-color="#ff8073" />
+      <stop offset=".92" stop-color="#e42038" />
+      <stop offset="1" stop-color="#ff5864" />
+    </linearGradient>
+    <path id="move-apps" d="M37 68 39 64M44 55l11-19m-6 0 18 32M34 59h20m10 0h6" />
+  </defs>
+
+  <use href="#move-stream" />
+  <use href="#move-stream" transform="rotate(180 320 72)" />
+  <g stroke="url(#move-point)">{arrow.map((d) => <path d={d} />)}</g>
+  <path d="M340 55 357 72 340 89" stroke="#ffdab4" stroke-width="3" />
+  <image class="object" href={icon} width="104" height="104" x="146" y="20" />
+
+  <g class="object" transform="translate(390 30)">
+    <path d="M1 71V10Q1 1 11 1H31Q35 1 38 4L43 9Q45 11 49 11H93Q103 11 103 21V71Q103 81 93 81H11Q1 81 1 71Z"
+      fill="url(#move-back)" stroke="url(#move-lip)" stroke-width="1.25" />
+    <rect x="5" y="16" width="94" height="53" rx="6" fill="#ffb28e" />
+    <rect x="5" y="18" width="94" height="53" rx="6" fill="#ffe1ba" />
+    <rect x="0" y="22" width="104" height="63" rx="10" fill="#870822" />
+    <rect x="0.75" y="21" width="102.5" height="62" rx="9" fill="url(#move-face)" stroke="url(#move-lip)" stroke-width="1.5" />
+    <g stroke-width="4.8" stroke-linecap="round">
+      <use href="#move-apps" y="1" stroke="#ff9d87" opacity=".65" />
+      <use href="#move-apps" stroke="#8f0722" />
+    </g>
+  </g>
+</svg>
+
+<style>
+  .transfer {
+    inline-size: max(100%, min(126cqi, 35rem));
+    max-inline-size: none;
+    margin-inline-start: 50%;
+    transform: translateX(-50%);
+  }
+  .object { filter: drop-shadow(0 5px 6px #06030585); }
+</style>

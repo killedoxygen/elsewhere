@@ -1,0 +1,201 @@
+---
+import Glyph from '@/components/primitives/Glyph.astro';
+import { release } from '@/data/release';
+import { checksumsUrl, platformById, primaryBuild, releasePage } from '@/lib/release';
+import FirstOpen from './FirstOpen.astro';
+
+interface Props {
+  heading?: 'h1' | 'h2';
+}
+
+const { heading: Heading = 'h2' } = Astro.props;
+const SectionHeading = Heading === 'h1' ? 'h2' : 'h3';
+const disk = primaryBuild(platformById('macos')).format === 'dmg';
+const settings = 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension';
+---
+
+<div class="install">
+  <article class="guide" aria-labelledby="install-title">
+    <header>
+      <Glyph name="apple" /> macOS
+      <span>v{release.version}</span>
+      <slot />
+    </header>
+    <div class="intro">
+      <FirstOpen />
+      <Heading id="install-title" tabindex="-1">Opening Elsewhere</Heading>
+      <p>Open the {disk ? 'disk image' : 'ZIP'}. Drag Elsewhere to <strong>Applications</strong>, then open it there.</p>
+    </div>
+
+    <section aria-labelledby="mac-blocked">
+      <SectionHeading id="mac-blocked">If macOS can’t verify the app</SectionHeading>
+      <p>This build isn’t signed with an Apple Developer ID or notarized.</p>
+      <ol role="list">
+        <li>Click <strong>Done</strong> in the macOS alert.</li>
+        <li>
+          <a class="settings" href={settings}>
+            Open Privacy &amp; Security
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M2 14 14 2M3 2h11v11" />
+            </svg>
+          </a> <span>in System Settings.</span>
+        </li>
+        <li>
+          Under Security, click <strong>Open Anyway</strong> for Elsewhere and confirm.
+          <span class="retry">If the button is missing, try opening the app again.</span>
+        </li>
+      </ol>
+      <p class="trust">Only proceed if you trust the download. Stop if macOS reports damage or malware.</p>
+    </section>
+
+    <footer>
+      <details>
+        <summary>
+          <Glyph name="checksum" /> Check your download
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="m3 6 5 5 5-5" />
+          </svg>
+        </summary>
+        <p>In Terminal, type <code>shasum -a 256</code> and a space. Drag in the {disk ? 'DMG' : 'ZIP'} and press Return.</p>
+        <p>Compare the result with your file’s entry in <a href={checksumsUrl}>SHA256SUMS</a> on the <a href={releasePage}>official release</a>. If they differ, discard the download.</p>
+      </details>
+      <a class="link" href="https://support.apple.com/en-us/102445">
+        Apple’s guide
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M2 14 14 2M3 2h11v11" />
+        </svg>
+      </a>
+    </footer>
+  </article>
+</div>
+
+<style>
+  .install { container: install / inline-size; }
+  .guide {
+    --edge: clamp(1.25rem, 6cqi, 2.5rem);
+    --muted: #aba7a8;
+    --paper: #181618;
+    color: #cbc7c7;
+    background: var(--paper);
+    border-radius: 1.25rem;
+    font: 400 clamp(0.9375rem, 2.8cqi, 1rem) / 1.45 var(--font-sans);
+    letter-spacing: -0.015em;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+  header {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.5rem 0.625rem 0 max(1rem, 4cqi);
+    min-block-size: 3.25rem;
+    background: var(--paper);
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+    color: var(--bone);
+    font-size: var(--step-small);
+    font-weight: 500;
+    --glyph-size: 1.15rem;
+  }
+  header span {
+    margin-inline: 0.35rem auto;
+    font-weight: 400;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .intro {
+    overflow: clip;
+    padding-block-end: clamp(2rem, 7cqi, 2.75rem);
+    text-align: center;
+    text-wrap: balance;
+    background: radial-gradient(62% 4rem at 50% 27%, #96223444, transparent);
+  }
+  #install-title {
+    margin: 0.5rem 0 0.65rem;
+    color: var(--bone);
+    font-size: clamp(1.6rem, 7.8cqi, 2.6rem);
+    line-height: 1.05;
+    font-weight: 550;
+    letter-spacing: -0.055em;
+    outline: none;
+  }
+  p { margin: 0; }
+  .intro p { padding-inline: var(--edge); }
+  strong { color: var(--bone); font-weight: 550; }
+  section, footer { margin-inline: var(--edge); }
+  section { padding-block-end: 1rem; }
+  #mac-blocked {
+    margin: 0 0 0.35rem;
+    font-size: clamp(1.2rem, 4.1cqi, 1.5rem);
+    font-weight: 530;
+    letter-spacing: -0.038em;
+    line-height: 1.18;
+    color: var(--bone);
+  }
+  #mac-blocked + p { color: var(--muted); }
+  ol { padding: 0; list-style: none; margin-block: 1.25rem; }
+  li { position: relative; padding-inline-start: 2rem; text-wrap: balance; }
+  li + li { margin-block-start: 0.75rem; }
+  li strong, .settings + span { white-space: nowrap; }
+  li::before {
+    content: counter(list-item);
+    position: absolute;
+    inset-inline-start: 0;
+    color: var(--red-2);
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
+  }
+  .settings {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--target);
+    margin-block: calc((1.45em - var(--target)) / 2);
+    gap: 0.35rem;
+    font-weight: 540;
+    color: var(--red-1);
+  }
+  .settings svg { flex: none; transition: transform 240ms var(--ease-out); }
+  .settings:hover svg { transform: translate(2px, -2px); }
+  .trust, footer { color: var(--muted); font-size: var(--step-small); }
+  footer { position: relative; padding-block-end: 0.5rem; }
+  details { scroll-margin-block-end: 1.5rem; }
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    cursor: pointer;
+    width: fit-content;
+    min-block-size: var(--target);
+    list-style: none;
+    --glyph-size: 1.1rem;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary svg { transition: transform 240ms var(--ease-out); }
+  details[open] summary svg { transform: rotate(180deg); }
+  summary:hover, a:hover { color: var(--bone); }
+  details p { margin-block: 0.5rem 0.9rem; }
+  details a { color: var(--red-1); text-decoration: underline; text-underline-offset: 0.2em; }
+  a.link { position: absolute; inset: 0 0 auto auto; }
+
+  @media (height < 48rem) {
+    .guide:has(details[open]) .intro { padding-block-end: 1.75rem; }
+    .guide:has(details[open]) ol { margin-block: 0.875rem; }
+  }
+  @container install (width >= 34rem) {
+    .retry { display: block; }
+  }
+  @container install (width < 32rem) {
+    li { padding-inline-start: 1.45rem; }
+    ol { margin-block: 1rem; }
+  }
+  @container install (width < 21rem) {
+    summary { gap: 0.25rem; }
+    summary :global(.glyph) { display: none; }
+  }
+  @container install (width < 19rem) {
+    a.link { position: relative; inset: auto; }
+  }
+</style>

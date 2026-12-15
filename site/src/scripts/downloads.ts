@@ -22,7 +22,7 @@ function reflectPackage() {
 
 // Keep the picker in place. External shortcuts still use native fragment
 // navigation so the next Tab lands on the requested file.
-for (const link of document.querySelectorAll<HTMLAnchorElement>('.builds__head a')) {
+for (const link of [...systems, ...formats]) {
   link.addEventListener('click', (event) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
