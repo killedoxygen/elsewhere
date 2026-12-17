@@ -1,5 +1,13 @@
 # Elsewhere changelog
 
+## 0.0.1-rc.1 (2026-12-17)
+
+### Drag files into other apps and preview large PDFs
+
+Drag local or remote files and folders into another app, including a browser upload field. Elsewhere downloads remote files automatically. On Wayland with FUSE 3, you can release the mouse right away.
+
+Open large PDFs on either side and jump to a page without waiting for the whole file to download. You can also read password-protected PDFs and compare documents side by side.
+
 ## 0.0.1-dev.11 (2026-12-15)
 
 ### Clearer shortcuts and safer transfer controls
