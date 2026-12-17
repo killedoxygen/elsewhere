@@ -9,12 +9,38 @@ publish = false
 [features]
 default = ["view"]
 # The GPUI views. Without it the crate is only the model: entries, locations and open folders.
-view = ["dep:gpui", "dep:kit"]
+view = [
+    "dep:gpui", "dep:kit", "dep:anyhow", "dep:raw-window-handle", "dep:url",
+    "dep:x11rb", "dep:windows",
+    "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation",
+]
 
 [dependencies]
 gpui = { workspace = true, optional = true }
 kit = { workspace = true, optional = true }
 serde = { workspace = true }
+raw-window-handle = { version = "0.6", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", optional = true }
+objc2-app-kit = { version = "0.3", optional = true, default-features = false, features = [
+    "NSApplication", "NSDragging", "NSDraggingItem", "NSEvent", "NSImage", "NSPasteboard",
+    "NSResponder", "NSView", "NSWindow", "NSWorkspace", "objc2-core-foundation",
+] }
+objc2-foundation = { version = "0.3", optional = true, default-features = false, features = [
+    "std", "NSArray", "NSGeometry", "NSString", "NSURL",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+anyhow = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+x11rb = { version = "0.13", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", optional = true, features = [
+    "Win32_System_Com", "Win32_System_Ole", "Win32_UI_Shell_Common",
+    "Win32_UI_Input_KeyboardAndMouse",
+] }
 
 [dev-dependencies]
 fastrand = { workspace = true }

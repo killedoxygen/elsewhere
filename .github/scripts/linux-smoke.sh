@@ -22,7 +22,7 @@ run workspace &
 pids+=("$!")
 (run desktop && run tiling && run shortcuts) &
 pids+=("$!")
-(run accessibility && run builtin) &
+(run accessibility && run builtin && run drag-out) &
 pids+=("$!")
 
 status=0

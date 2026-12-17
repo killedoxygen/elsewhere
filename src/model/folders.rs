@@ -2,6 +2,11 @@
 mod browse;
 mod change;
 mod clipboard;
+mod export;
+#[cfg(target_os = "linux")]
+mod wayland;
+#[cfg(target_os = "linux")]
+pub(super) use wayland::Wayland;
 mod find;
 mod permissions;
 mod pictures;
@@ -13,7 +18,8 @@ mod tests;
 pub use stacks::Folders;
 
 pub use change::{BatchEdit, Selection};
-pub(super) use clipboard::{Clipboard, Export};
+pub(super) use clipboard::Clipboard;
+pub(super) use export::Export;
 pub use find::Search;
 pub use pictures::{Picture, PictureId, Pictures};
 pub use preview::{Preview, Versions};

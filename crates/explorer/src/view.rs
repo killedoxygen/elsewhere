@@ -34,7 +34,7 @@ mod list;
 mod object;
 mod row;
 
-pub use drag::{Destination, Dropped, receive};
+pub use drag::{Destination, DownloadedFiles, DragDownload, Dropped, RemoteDrag, receive};
 pub use empty::{Empty, Mend};
 pub use headings::headings;
 pub use headings::summary;
@@ -219,6 +219,8 @@ pub enum Intent {
 #[derive(Default)]
 pub struct State {
     pub widths: Widths,
+    #[cfg(target_os = "linux")]
+    outgoing: drag::x11::Release,
     pub(crate) list: UniformListScrollHandle,
     /// How many tiles the icon layout fits across, as last drawn.
     pub(crate) across: Cell<usize>,
@@ -268,6 +270,15 @@ pub trait Host: Sized + 'static {
     fn folder(&self, key: Key) -> Option<&Folder>;
     fn look(&self, key: Key) -> Look;
     fn state(&self, key: Key) -> &State;
+    /// Local paths for a native handoff, or a cancellable download when
+    /// the platform can negotiate the transfer asynchronously.
+    fn remote_drag_paths(
+        &mut self,
+        _key: Key,
+        _items: &[(Location, crate::Kind)],
+    ) -> Option<RemoteDrag> {
+        None
+    }
     /// What to say about a listed row beyond what the listing says.
     fn mark(&self, _key: Key, _row: usize, _entry: &Entry) -> Mark {
         Mark::default()
@@ -404,6 +415,8 @@ pub fn folder<H: Host>(host: &mut H, key: Key, cx: &Context<H>) -> AnyElement {
                 cx.notify()
             }),
         );
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    let area = drag::track(area, key, cx);
     area.when(!look.stale, |area| {
         receive(
             area,

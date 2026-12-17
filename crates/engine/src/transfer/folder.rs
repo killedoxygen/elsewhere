@@ -168,9 +168,12 @@ impl Transfer {
         progress.check()?;
         // Only independent operations overlap. Always settle an outstanding
         // mkdir, even if the source listing fails.
-        let original = if progress.movement.get().is_some() {
+        let original = if progress.movement.get().is_some() || progress.require_listed_types {
             let stamp = from.stamp(pool).await?.context("Folder disappeared")?;
-            ensure!(stamp.kind == Kind::Folder, "Folder changed during the move");
+            ensure!(
+                stamp.kind == Kind::Folder,
+                "Folder changed during the transfer"
+            );
             Some(stamp)
         } else {
             None

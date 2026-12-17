@@ -38,6 +38,10 @@ sleep .8
 key ctrl+n
 xdotool type --delay 40 zzz-local
 key Return
+for _ in {1..50}; do
+    if [[ -f "$local_dir/zzz-local" || -f "$root/archive/zzz-local" ]]; then break; fi
+    sleep .1
+done
 [[ -f "$local_dir/zzz-local" && ! -e "$root/archive/zzz-local" ]]
 key ctrl+shift+m
 key ctrl+shift+m

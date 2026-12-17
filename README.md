@@ -11,7 +11,7 @@ A native file manager for folders here and elsewhere, with built-in SFTP, FTP, e
 
 Download a [desktop release](https://github.com/killedoxygen/elsewhere/releases) or run `cargo run --release --locked` with Rust 1.100 or newer. On a Mac, [install Elsewhere in Applications](#install-on-macos) before the first launch. Direct connections work without installing OpenSSH.
 
-The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, install `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig1 libvulkan1` and your graphics driver. For a software renderer, install `mesa-vulkan-drivers`.
+The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, install `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig1 libvulkan1` and your graphics driver. For a software renderer, install `mesa-vulkan-drivers`. For one-step remote drops on Wayland, install `fuse3` and make sure your session can use `/dev/fuse`.
 
 A window opens with a folder on this computer on the left and a question on the right: **Where to?** Enter an alias, `user@host:port`, `studio:~/sites/atlas` or `sftp://user@host:2222/srv/data`, or pick one of the places listed under the field. A folder on this computer is as good an answer as a host. For separate fields, choose **Enter details** or press Shift+Tab, pick a protocol and choose **Connect**.
 
@@ -136,7 +136,13 @@ Use Command in place of Ctrl on macOS.
 | Ctrl+, | Settings |
 | ? | Every key |
 
-You can also drop desktop files onto any folder. For the reverse trip, choose **Copy for the file manager** and keep Elsewhere open until you paste.
+You can drop desktop files onto any folder, or drag local and remote files and folders straight into another app, including a browser’s upload area. Elsewhere downloads remote items automatically and hands them over together when every file is ready. This leaves your clipboard alone.
+
+On Linux, release the mouse as soon as you reach the target. On Wayland, Elsewhere uses a private, read-only FUSE mount. The receiving app gets the filenames immediately. Its first access starts the download and waits until the whole selection is ready. Some apps inspect files while you hover. Unopened offers expire after two minutes. If FUSE is unavailable, Elsewhere downloads the selection and prompts you to drag it again within two minutes.
+
+On macOS and Windows, hold the mouse button outside Elsewhere until the file icon appears, then drop. Keep Elsewhere open until the upload or copy finishes. Elsewhere removes temporary downloads on normal quit.
+
+To paste remote files instead, right-click the selection, choose **Copy for the file manager** and wait for the files to be ready.
 
 Follow progress in the destination folder. Open **More → Transfers** (Ctrl+J) for the queue and completed transfers. When the shelf is closed, unfinished work shows a count at the top right or a small dot on **More** when space is tight. A notification collects conflicts, failed transfers and saved edits. Choose **Review** to see what needs your attention. Dismissing the notification leaves every decision available in **Transfers**.
 
@@ -205,7 +211,7 @@ The packager installs pinned Python wheels in a temporary environment. The DMG i
 
 `cargo test --locked` runs an encrypted client and server over memory streams with synthetic keys and files. On Linux, run `cargo build --locked` and `tests/builtin-smoke.sh` to drive the desktop against a temporary loopback server with an empty executable search path. This needs Xvfb, xauth, xdotool and Python 3. With the optional OpenSSH test tools installed, `cargo test --locked openssh_ -- --ignored` also exercises an independent server over local pipes.
 
-On Linux, `tests/tiling-smoke.sh` checks grouped SSH aliases, sending to a specific pane and reopening from an empty window. `tests/layout-smoke.sh` checks native layouts with ImageMagick and Pillow at two display scales. `tests/accessibility-smoke.sh` checks focus and checkbox state on a private AT-SPI bus using the system Python and PyGObject. `tests/disk-full.sh` fills a disposable 4 MiB memory filesystem and checks that a replacement can resume. It requires user and mount namespaces.
+On Linux, `tests/tiling-smoke.sh` checks grouped SSH aliases, sending to a specific pane and reopening from an empty window. `tests/layout-smoke.sh` checks native layouts with ImageMagick and Pillow at two display scales. `tests/accessibility-smoke.sh` checks focus and checkbox state on a private AT-SPI bus using the system Python and PyGObject. `tests/drag-out-smoke.sh` drops files into a separate GTK 3 window under Xvfb with PyGObject and `gir1.2-gtk-3.0`. `tests/wayland-drag-smoke.sh` needs Sway, Chromium, Xvfb, xdotool, the OpenSSH SFTP server and a working FUSE 3 setup. It releases a file before the download completes and verifies the checksum in a local browser upload field. Run `cargo test --locked shared_readers_never_see_a_partial_batch -- --ignored` to test concurrent readers against a live mount. `tests/disk-full.sh` fills a disposable 4 MiB memory filesystem and checks that a replacement can resume. It requires user and mount namespaces.
 
 Run `python3 tests/automation.py` after a debug build for headless automation and interrupted-copy tests. On Linux, `tests/keychain.sh` uses a disposable D-Bus session and GNOME Keyring. The independent loopback servers in `python3 tests/protocols.py` need `pyftpdlib`, `pyOpenSSL`, `wsgidav`, `cheroot` and `moto[server]` in a Python environment. The test creates a short-lived certificate authority and trusts it only inside its test processes.
 

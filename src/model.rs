@@ -85,6 +85,10 @@ pub struct Model {
     /// Bounded thumbnail cache for the folders in view.
     pub pictures: folders::Pictures,
     clipboard: folders::Clipboard,
+    /// Browsers may wait until form submission to open dropped files.
+    dropped_files: Vec<tempfile::TempDir>,
+    #[cfg(target_os = "linux")]
+    wayland: folders::Wayland,
     pub edits: BTreeMap<u64, EditSession>,
     pub linked: Option<Pair>,
     pub jobs: Jobs,
@@ -145,6 +149,9 @@ impl Model {
             search: None,
             pictures: Default::default(),
             clipboard: Default::default(),
+            dropped_files: Vec::new(),
+            #[cfg(target_os = "linux")]
+            wayland: Default::default(),
             edits: BTreeMap::new(),
             linked: None,
             restoring: Default::default(),

@@ -461,7 +461,7 @@ impl Folder {
 
     /// A selected folder already includes its descendants. Use the actual
     /// tree links so a large selection never scans every folder for every file.
-    pub(crate) fn selected_roots(&self) -> impl Iterator<Item = usize> + '_ {
+    pub fn selected_roots(&self) -> impl Iterator<Item = usize> + '_ {
         self.selected.iter().filter(|&i| {
             let mut parent = self.parent_row(i);
             while let Some(p) = parent {
