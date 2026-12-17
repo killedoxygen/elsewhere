@@ -48,6 +48,38 @@ impl Parts {
         format!("{:x}", Sha256::digest(key.as_bytes()))
     }
 
+    pub(super) async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(&str, &str)],
+        body: Vec<u8>,
+        headers: http::HeaderMap,
+    ) -> Result<Response> {
+        let mut url = self.endpoint.clone();
+        url.path_segments_mut()
+            .unwrap()
+            .extend(path.trim_start_matches('/').split('/'));
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        let request = Request::builder().method(method).uri(url.as_str()).header(
+            "x-amz-content-sha256",
+            format!("{:x}", Sha256::digest(&body)),
+        );
+        let (mut parts, ()) = request.body(())?.into_parts();
+        parts.headers.extend(headers);
+        self.signer.sign(&mut parts, None).await?;
+        Ok(self
+            .client
+            .request(parts.method, parts.uri.to_string())
+            .headers(parts.headers)
+            .body(body)
+            .send()
+            .await
+            .map_err(reqwest::Error::without_url)?)
+    }
+
     async fn request(
         &self,
         method: Method,
@@ -56,30 +88,17 @@ impl Parts {
         body: Vec<u8>,
         finish: bool,
     ) -> Result<Response> {
-        let mut url = self.endpoint.clone();
-        url.path_segments_mut()
-            .unwrap()
-            .extend(path.trim_start_matches('/').split('/'));
-        url.query_pairs_mut().extend_pairs(query);
-        let mut request = Request::builder().method(method).uri(url.as_str()).header(
-            "x-amz-content-sha256",
-            format!("{:x}", Sha256::digest(&body)),
-        );
+        let mut headers = http::HeaderMap::new();
         if finish {
-            request = request
-                .header("If-None-Match", "*")
-                .header("Content-Type", "application/xml");
+            headers.insert("If-None-Match", http::HeaderValue::from_static("*"));
+            headers.insert(
+                "Content-Type",
+                http::HeaderValue::from_static("application/xml"),
+            );
         }
-        let (mut parts, ()) = request.body(())?.into_parts();
-        self.signer.sign(&mut parts, None).await?;
         let res = self
-            .client
-            .request(parts.method, parts.uri.to_string())
-            .headers(parts.headers)
-            .body(body)
-            .send()
+            .send(method, path, query, body, headers)
             .await
-            .map_err(reqwest::Error::without_url)
             .context("S3 did not confirm the upload. Resume to check the saved parts.")?;
         if res.status() == http::StatusCode::NOT_FOUND {
             bail!(RestartRequired(

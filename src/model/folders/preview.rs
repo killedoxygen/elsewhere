@@ -1,4 +1,5 @@
 //! Reading a bounded piece of a file to show it.
+mod pdf;
 use crate::model::{Event, Model};
 use anyhow::Result;
 use engine::{
@@ -7,6 +8,7 @@ use engine::{
     transfer::{Guard, Node, Policy, Stamp, Transfer},
 };
 use explorer::{Entry, Kind};
+use pdf::Pdf;
 use std::sync::Arc;
 
 /// A comparison is bound to the exact paths that were opened, including
@@ -34,6 +36,8 @@ pub enum Preview {
     Loading(u64, tokio::task::JoinHandle<()>),
     Text(u64, Arc<preview::Lines>, bool),
     Picture(Arc<gpui::RenderImage>),
+    Pdf(Box<Pdf>),
+    LockedPdf(u64, Box<preview::pdf::Document>, bool),
     Details(String),
 }
 
@@ -127,6 +131,22 @@ impl Model {
         }
     }
 
+    pub fn unlock_pdf(&mut self, token: u64, password: zeroize::Zeroizing<String>) {
+        let Some(index) = self
+            .preview
+            .iter()
+            .position(|p| matches!(p, Preview::LockedPdf(id, ..) if *id == token))
+        else {
+            return;
+        };
+        let Preview::LockedPdf(_, document, _) = std::mem::take(&mut self.preview[index]) else {
+            unreachable!()
+        };
+        let work =
+            self.dispatch(async move { Event::Preview(token, document.unlock(password).await) });
+        self.preview[index] = Preview::Loading(token, work);
+    }
+
     pub(in crate::model) fn ready(&mut self, token: u64, result: Result<Content>) {
         let Some(slot) = self
             .preview
@@ -137,6 +157,13 @@ impl Model {
         };
         *slot = match result {
             Ok(Content::Picture(img)) => Preview::Picture(kit::image_frame(img)),
+            Ok(Content::LockedPdf(document, failed)) => Preview::LockedPdf(token, document, failed),
+            Ok(Content::Pdf(document)) => Preview::Pdf(Pdf::start(
+                token,
+                document,
+                &self.runtime,
+                self.send.clone(),
+            )),
             Ok(Content::Text(words, more)) => Preview::Text(token, Arc::new(words.into()), more),
             Ok(Content::Details(text)) => Preview::Details(text),
             Err(error) => Preview::Details(format!("Couldn’t open preview. {error}")),

@@ -42,7 +42,12 @@ trash = { workspace = true }
 tokio-util = { workspace = true }
 url = { workspace = true }
 whoami = { workspace = true }
+wasmtime = { version = "51", default-features = false, features = ["anyhow", "async", "std"] }
 zeroize = { workspace = true }
+
+[build-dependencies]
+leptos-pdf-pdfium-bundle = "=0.1.0"
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "parallel-compilation"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true }

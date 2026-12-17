@@ -179,6 +179,9 @@ impl Dav {
             response.bytes_stream().map_err(std::io::Error::other),
         )))
     }
+    pub async fn range(&self, path: &str, headers: http::HeaderMap) -> Result<reqwest::Response> {
+        Ok(self.request("GET", path)?.headers(headers).send().await?)
+    }
     pub async fn fill(
         &self,
         path: &str,

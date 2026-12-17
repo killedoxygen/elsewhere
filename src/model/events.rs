@@ -34,6 +34,7 @@ pub(super) enum Event {
     },
     Compared(u64, Compared),
     Preview(u64, Result<engine::preview::Content>),
+    PdfPage(u64, u32, Result<image::Frame>),
     OpenedEditor(Result<engine::editor::WorkingCopy>),
     Saved(u64, engine::transfer::Fingerprint),
     Exported(u64, Result<folders::Export>),
@@ -105,6 +106,7 @@ impl Model {
                 }
                 Event::Lost(host, session) => self.lost(host, session),
                 Event::Preview(id, result) => self.ready(id, result),
+                Event::PdfPage(id, page, result) => self.pdf_ready(id, page, result),
                 Event::OpenedEditor(result) => self.opened_editor(result),
                 Event::Saved(id, hash) => self.saved(id, hash),
                 Event::Exported(serial, result) => self.exported(serial, result),

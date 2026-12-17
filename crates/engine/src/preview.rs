@@ -1,3 +1,5 @@
+pub mod pdf;
+
 use crate::transfer::{Node, Pool};
 use anyhow::Result;
 use explorer::Kind;
@@ -10,6 +12,8 @@ const IMAGE_LIMIT: u64 = 16 * 1024 * 1024;
 pub enum Content {
     Text(String, bool),
     Picture(RgbaImage),
+    Pdf(Box<pdf::Document>),
+    LockedPdf(Box<pdf::Document>, bool),
     Details(String),
 }
 
@@ -27,6 +31,13 @@ pub async fn read(file: Node, pool: Pool) -> Result<Content> {
             .into(),
         ));
     }
+    if file
+        .name()
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pdf"))
+    {
+        return pdf::Document::open(file, pool, meta.size).await;
+    }
     let image = is_picture(file.name());
     if image && meta.size > IMAGE_LIMIT {
         return Ok(Content::Details(
@@ -39,6 +50,9 @@ pub async fn read(file: Node, pool: Pool) -> Result<Content> {
         .take(if image { IMAGE_LIMIT } else { TEXT_LIMIT + 1 })
         .read_to_end(&mut data)
         .await?;
+    if data.starts_with(b"%PDF-") {
+        return pdf::Document::open(file, pool, meta.size).await;
+    }
     if image {
         return tokio::task::spawn_blocking(move || decode(data, 1800, 1800).map(Content::Picture))
             .await?;

@@ -9,19 +9,9 @@ impl Dav {
     pub async fn revision(&self, path: &str) -> Result<String> {
         let res = self.request("HEAD", path)?.send().await?;
         ensure!(res.status() == StatusCode::OK, "{CHANGED}");
-        let tag = res
-            .headers()
-            .get("ETag")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default();
-        ensure!(
-            tag.len() >= 2
-                && tag.starts_with('"')
-                && tag.ends_with('"')
-                && !tag[1..tag.len() - 1].contains('"'),
-            "This server did not supply a strong revision. Choose Keep both."
-        );
-        Ok(tag.to_owned())
+        strong_etag(res.headers())
+            .context("This server did not supply a strong revision. Choose Keep both.")
+            .map(str::to_owned)
     }
 
     async fn lock(&self, path: &str, tag: &str) -> Result<String> {

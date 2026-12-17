@@ -1,4 +1,5 @@
 //! Looking at a file without opening it, and at two files of one name side by side.
+mod pdf;
 use super::*;
 use crate::model::Preview;
 use engine::transfer::Node;
@@ -15,7 +16,7 @@ fn viewport(height: f32, count: usize, more: bool) -> f32 {
 
 impl Desktop {
     /// What one side's reading of a file turned out to be, in a box of this height.
-    fn read(&self, side: Side, height: f32, key: &'static str) -> Div {
+    fn read(&self, side: Side, height: f32, key: &'static str, cx: &Context<Self>) -> Div {
         let p = self.palette;
         match &self.app.preview[side as usize] {
             Preview::Text(token, lines, more) => {
@@ -71,6 +72,8 @@ impl Desktop {
                         s.child(caption("The file goes on from here.", p).mt(px(8.)))
                     })
             }
+            Preview::Pdf(_) => self.pdf_view(side, height, key, cx),
+            Preview::LockedPdf(token, _, failed) => self.locked_pdf(side, *token, *failed, cx),
             Preview::Picture(image) => {
                 let native = image.size(0);
                 col()
@@ -190,11 +193,16 @@ impl Desktop {
                 .button_label("Close preview")
                 .hint("Close preview (Esc)", p),
         );
-        let height = (self.layout.height - 150.).clamp(60., 540.);
+        let max_height = if matches!(self.app.preview[0], Preview::Pdf(_)) {
+            1080.
+        } else {
+            540.
+        };
+        let height = (self.layout.height - 150.).clamp(60., max_height);
         col()
             .gap(px(12.))
             .child(head)
-            .child(self.read(Side::Left, height, "preview"))
+            .child(self.read(Side::Left, height, "preview", cx))
     }
 
     /// The same name on both sides, each with what it is and which is newer said in words.
@@ -213,7 +221,15 @@ impl Desktop {
             (Some(a), Some(b)) if b > a => Some(Side::Right),
             _ => None,
         };
-        let height = (self.layout.height - 230.).clamp(56., 520.);
+        let mut height = (self.layout.height - 230.).clamp(56., 520.);
+        if self
+            .app
+            .preview
+            .iter()
+            .any(|slot| matches!(slot, Preview::Pdf(_)))
+        {
+            height = (self.layout.height - if compact { 270. } else { 230. }).clamp(100., 1000.);
+        }
         let mut tabs = row().gap(px(4.));
         let mut panes = row().items_start().gap(px(14.)).min_h_0();
         for side in [Side::Left, Side::Right] {
@@ -259,6 +275,7 @@ impl Desktop {
                         } else {
                             "version-right"
                         },
+                        cx,
                     ))
                     .child(
                         col()
@@ -274,11 +291,11 @@ impl Desktop {
             "Replace left file"
         };
         let copy = files.clone();
-        let ready = self
-            .app
-            .preview
-            .iter()
-            .all(|p| matches!(p, Preview::Text(..) | Preview::Picture(_)));
+        let ready = self.app.preview.iter().all(|p| match p {
+            Preview::Text(..) | Preview::Picture(_) => true,
+            Preview::Pdf(pdf) => pdf.image().is_some(),
+            _ => false,
+        });
         col()
             .gap(px(12.))
             .child(

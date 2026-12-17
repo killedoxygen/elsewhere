@@ -41,6 +41,51 @@ async fn protocol_round_trip() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let source = temp.path().join("input");
         let output = temp.path().join("output");
+        // The trailer and page tree are beyond the first cached block.
+        // Exercise both HTTP ranges and the sequential FTP fallback.
+        crate::preview::pdf::tests::fixture(&source, 2, 1024 * 1024)?;
+        let book = folder.child("report #1.pdf")?;
+        Transfer::new(Node::Local(source.clone()), book.clone(), Kind::File)
+            .run(engine.clone(), Arc::default())
+            .await?;
+        let crate::preview::Content::Pdf(mut pdf) =
+            crate::preview::read(book.clone(), engine.pool.clone()).await?
+        else {
+            panic!("expected PDF");
+        };
+        assert_eq!(
+            pdf.render(1).await?.buffer()[(100, 100)].0,
+            [255, 0, 0, 255]
+        );
+        drop(pdf);
+        if matches!(a.protocol, Protocol::WebDav | Protocol::S3) {
+            use tokio::io::AsyncReadExt;
+            let client = client_for(&engine)?;
+            let path = "/data set/report #1.pdf";
+            let size = std::fs::metadata(&source)?.len();
+            let mut revision = None;
+            let mut header = [0; 5];
+            let RangeRead::Block(mut reader) =
+                client.range(path, 0..5, size, &mut revision).await?
+            else {
+                panic!("expected conditional range support");
+            };
+            reader.read_exact(&mut header).await?;
+            assert_eq!(&header, b"%PDF-");
+            let original = revision.clone().context("Missing ETag")?;
+            std::fs::write(&source, vec![b'x'; size as usize])?;
+            let mut change = Transfer::new(Node::Local(source.clone()), book.clone(), Kind::File);
+            change.policy = Policy::Replace;
+            change.run(engine.clone(), Arc::default()).await?;
+            assert!(
+                client
+                    .range(path, 5..10, size, &mut revision)
+                    .await
+                    .is_err()
+            );
+            assert_eq!(revision, Some(original));
+        }
+        book.remove_file(&engine.pool).await?;
         let kib = if a.protocol == Protocol::S3 {
             9 * 1024
         } else {
@@ -131,4 +176,47 @@ fn client_for(engine: &Engine) -> Result<&Storage> {
         .next()
         .and_then(|s| s.storage())
         .context("Missing protocol fixture")
+}
+
+#[test]
+fn ranges_require_one_consistent_strong_revision() -> Result<()> {
+    let reply = |status: u16, tag: Option<&str>, span: &str| {
+        let mut builder = http::Response::builder()
+            .status(status)
+            .header("Content-Range", span);
+        if let Some(tag) = tag {
+            builder = builder.header("ETag", tag);
+        }
+        reqwest::Response::from(builder.body(Vec::<u8>::new()).unwrap())
+    };
+    let span = "bytes 0-4/10";
+    let mut revision = None;
+    assert!(matches!(
+        range_response(reply(200, None, span), "0-4", 10, &mut revision)?,
+        RangeRead::Full(_)
+    ));
+    for tag in [None, Some(r#"W/"abc""#), Some("*"), Some(r#""a", "b""#)] {
+        assert!(matches!(
+            range_response(reply(206, tag, span), "0-4", 10, &mut revision)?,
+            RangeRead::Unsupported
+        ));
+        assert!(revision.is_none());
+    }
+    let original = Some(r#""abc""#);
+    assert!(matches!(
+        range_response(reply(206, original, span), "0-4", 10, &mut revision)?,
+        RangeRead::Block(_)
+    ));
+    for response in [
+        reply(206, None, span),
+        reply(206, Some(r#""changed""#), span),
+        reply(206, original, "bytes 1-5/10"),
+        reply(206, original, "bytes 0-4/11"),
+        reply(200, original, span),
+        reply(412, None, span),
+    ] {
+        assert!(range_response(response, "0-4", 10, &mut revision).is_err());
+        assert_eq!(revision.as_deref(), original);
+    }
+    Ok(())
 }

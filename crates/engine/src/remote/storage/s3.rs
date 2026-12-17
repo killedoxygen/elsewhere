@@ -72,6 +72,11 @@ impl Bucket {
             .await?;
         Ok(Box::new(r.compat()))
     }
+    pub async fn range(&self, path: &str, headers: http::HeaderMap) -> Result<reqwest::Response> {
+        self.1
+            .send(http::Method::GET, path, &[], Vec::new(), headers)
+            .await
+    }
     pub async fn fill(
         &self,
         path: &str,

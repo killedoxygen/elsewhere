@@ -47,6 +47,64 @@ macro_rules! dispatch {
     };
 }
 
+pub(crate) enum RangeRead {
+    Block(Reader),
+    Full(Reader),
+    Unsupported,
+}
+
+fn strong_etag(headers: &http::HeaderMap) -> Option<&str> {
+    let mut tags = headers.get_all(http::header::ETAG).iter();
+    let tag = tags.next()?.to_str().ok()?;
+    if tags.next().is_some() {
+        return None;
+    }
+    let value = tag.strip_prefix('"')?.strip_suffix('"')?;
+    (!value.contains(['"', ' ', '\t'])).then_some(tag)
+}
+
+fn range_response(
+    response: reqwest::Response,
+    span: &str,
+    size: u64,
+    revision: &mut Option<String>,
+) -> Result<RangeRead> {
+    use futures_util::TryStreamExt;
+    use http::{StatusCode, header};
+    use tokio_util::io::StreamReader;
+    let reader = |res: reqwest::Response| -> Reader {
+        Box::new(StreamReader::new(
+            res.bytes_stream().map_err(std::io::Error::other),
+        ))
+    };
+
+    // Some servers ignore Range. Reuse that response only before any
+    // ranges have been cached, avoiding a second GET for a large file.
+    if revision.is_none() && response.status() == StatusCode::OK {
+        return Ok(RangeRead::Full(reader(response)));
+    }
+    let tag = strong_etag(response.headers());
+    if let Some(expected) = revision.as_deref() {
+        ensure!(
+            tag == Some(expected),
+            "The PDF changed. Reopen the preview."
+        );
+    }
+    ensure!(
+        response.status() == StatusCode::PARTIAL_CONTENT
+            && response
+                .headers()
+                .get(header::CONTENT_RANGE)
+                .is_some_and(|h| *h == format!("bytes {span}/{size}")),
+        "The server returned an unexpected file range."
+    );
+    let Some(tag) = tag else {
+        return Ok(RangeRead::Unsupported);
+    };
+    revision.get_or_insert_with(|| tag.to_owned());
+    Ok(RangeRead::Block(reader(response)))
+}
+
 pub fn canonical(path: &str) -> Result<String> {
     ensure!(
         !path.chars().any(char::is_control),
@@ -148,6 +206,34 @@ impl Storage {
     pub async fn reader(&self, path: &str) -> Result<Reader> {
         let path = canonical(path)?;
         dispatch!(self.provider, reader(&path))
+    }
+    /// Keep a strong ETag for the lifetime of the block cache. Only the
+    /// first request may fall back to a single sequential download.
+    pub(crate) async fn range(
+        &self,
+        path: &str,
+        bytes: std::ops::Range<u64>,
+        size: u64,
+        revision: &mut Option<String>,
+    ) -> Result<RangeRead> {
+        use http::{HeaderMap, header};
+        let path = canonical(path)?;
+        ensure!(
+            bytes.start < bytes.end && bytes.end <= size,
+            "Invalid file range."
+        );
+        let span = format!("{}-{}", bytes.start, bytes.end - 1);
+        let mut headers = HeaderMap::new();
+        headers.insert(header::RANGE, format!("bytes={span}").parse()?);
+        if let Some(tag) = revision.as_ref() {
+            headers.insert(header::IF_MATCH, tag.parse()?);
+        }
+        let response = match &self.provider {
+            Provider::Ftp(_) => return Ok(RangeRead::Unsupported),
+            Provider::Dav(dav) => dav.range(&path, headers).await?,
+            Provider::S3(bucket) => bucket.range(&path, headers).await?,
+        };
+        range_response(response, &span, size, revision)
     }
     pub async fn mkdir(&self, path: &str) -> Result<()> {
         let path = canonical(path)?;

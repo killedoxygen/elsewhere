@@ -24,7 +24,7 @@ export const shortcuts: readonly Shortcut[] = [
   { keys: [mod, key('\\')], action: 'Split the pane to the right' },
   { keys: [keys.tab], action: 'Switch panes' },
   { keys: [mod, key('L')], action: 'Jump straight to a folder' },
-  { keys: [keys.space], action: 'Preview text or an image' },
+  { keys: [keys.space], action: 'Preview text, images and PDFs' },
   { keys: commands.edit, action: 'Edit a file in your own editor' },
   { keys: commands.compare, action: 'Compare folders' },
   { keys: [mod, keys.shift, key('D')], action: 'Save the folder pair' },

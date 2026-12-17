@@ -387,6 +387,31 @@ impl Desktop {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let preview = match &dialog {
+            Dialog::Preview(..) => Some(Side::Left),
+            Dialog::Versions(_, side) => Some(*side),
+            _ => None,
+        };
+        if let Some((_, field)) = &self.pdf_password {
+            if field.read(cx).composing() {
+                return false;
+            }
+            match key {
+                "enter" if !held => {
+                    self.unlock_pdf(cx);
+                    return true;
+                }
+                "escape" | "tab" => {}
+                _ => return false,
+            }
+        }
+        if let Some(side) = preview
+            && !m.modified()
+            && let crate::model::Preview::Pdf(pdf) = &mut self.app.preview[side as usize]
+            && pdf.key(key)
+        {
+            return true;
+        }
         match (key, dialog) {
             ("tab" | "escape" | "enter", Dialog::Server(form)) if !held => {
                 form.key(key, m.shift, w, cx, self)

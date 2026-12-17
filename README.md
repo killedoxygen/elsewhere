@@ -83,6 +83,10 @@ Open **Settings** with the sliders at the bottom left. Press Ctrl+F to find a se
 
 Double-click or press Enter to enter a folder, open a local file in its default app or preview a remote file. Opening a remote file never writes to the other pane. Use **Edit** to work on text, or choose **Download** to save a copy. Space opens a preview on either side. Scroll with the wheel, Up and Down, Page Up and Page Down, Home or End. Left and Right step between files.
 
+In a PDF, type a page number and press **Enter** to jump there. **Home** and **End** take you to the first and last pages. Choose **Fit width** to enlarge the page and scroll within it, or **Fit page** to turn pages with the wheel. **Shift+Space** lets you page through two versions independently. Enter a document password in the masked field if prompted. Elsewhere discards the password after unlocking and renders protected pages only when you request them.
+
+Elsewhere renders PDFs locally in an isolated WebAssembly instance with no access to the network or other files. The preview displays static pages and does not run document scripts, follow links or open attachments. Local files and SFTP supply just the parts the renderer requests. For S3 and WebDAV, Elsewhere checks each range against the same strong ETag to avoid combining different file versions. FTP and servers without ranges or a strong ETag require a temporary download, limited to 256 MiB. The renderer accepts files smaller than 4 GiB. Memory, time and read limits can stop a particularly complex page.
+
 Drag files to any pane, onto a subfolder, or straight onto a tab. You can start a download while an upload is running. Each drop copies only to the destination under the pointer. Esc cancels the drag and keeps your selection. When space runs out, the focused pane fills the window. Use Tab or the layout menu to switch panes. The arrangement returns when the window grows.
 
 To copy to several folders at once, right-click a background tab in the destination pane and choose **Add as extra destination**. Use Ctrl+Enter to send to the open folder and any checked tabs in its pane. With more than two panes, choose the destination first.
@@ -112,7 +116,7 @@ Use Command in place of Ctrl on macOS.
 | Ctrl+G | Find the selected name in the previous pane |
 | Ctrl+H | Toggle hidden files |
 | Letters | Jump to the name they spell |
-| Space | Preview text and images |
+| Space | Preview text, images and PDFs |
 | Shift+Space | See both versions of a file that is on both sides |
 | Ctrl+E | Edit a text file in your preferred editor |
 | Ctrl+Enter | Send the selection to another pane |
@@ -212,6 +216,10 @@ On macOS, set `SFTP_SERVER=/usr/libexec/sftp-server` for the OpenSSH tests. The 
 See the [product roadmap](docs/product-roadmap.md) for remaining work and acceptance checks.
 
 ## Performance checks
+
+Run `cargo test --locked -p engine large_pdf_random_access -- --nocapture` to time the first and last pages of a synthetic 5,000-page PDF. The test checks the pixels and limits the bytes fetched into the preview cache. With the standalone OpenSSH SFTP server installed, run `cargo test --locked -p engine openssh_pdf_random_access -- --ignored --nocapture` for the same check over local pipes.
+
+For heavier workloads, run `cargo test --locked -p engine pdf_workload -- --ignored --nocapture` with 4 GiB of temporary space available. It builds two synthetic 2,000-page files, one containing full-page 2400 × 3200 JPEG scans and one containing vector floor plans. Each page has a separate copy of the same stream. The test reports time to the first page, time to jump to the last page, bytes fetched and WebAssembly memory. Timings exclude fixture creation and use the local filesystem.
 
 On Linux with OpenSSH and `sshd` installed, run the encrypted workload with
 

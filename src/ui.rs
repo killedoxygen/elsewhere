@@ -47,6 +47,7 @@ pub struct Desktop {
     remember_login: Option<u64>,
     login_choice: Option<(u64, connect::Choice)>,
     login_field: Option<(u64, Entity<Input>)>,
+    pdf_password: Option<(u64, Entity<Input>)>,
     editing: Option<Field>,
     palette: Palette,
     dark: bool,
@@ -199,6 +200,7 @@ impl Desktop {
             remember_login: None,
             login_choice: None,
             login_field: None,
+            pdf_password: None,
             editing: None,
             palette,
             dark,
@@ -305,6 +307,7 @@ impl Desktop {
             self.view.dialog,
             Some(Dialog::Preview(..) | Dialog::Versions(..))
         ) {
+            self.pdf_password = None;
             self.app.close_preview();
         }
         self.view.dialog = None;
@@ -539,11 +542,16 @@ impl Render for Desktop {
                 .follow(&mut self.app.folders.front_mut(side).folder, ghosts);
         }
         match self.shown_login() {
-            Some(id) => self.sync_login(id, w, cx),
+            Some(id) => {
+                self.pdf_password = None;
+                self.sync_login(id, w, cx);
+            }
             None => {
                 self.login_field = None;
                 self.login_choice = None;
-                self.sync_input(w, cx);
+                if !self.sync_pdf_password(w, cx) {
+                    self.sync_input(w, cx);
+                }
             }
         }
         // Rows are drawn after this returns, so what they wanted is collected once the
