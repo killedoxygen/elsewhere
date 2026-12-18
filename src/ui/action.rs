@@ -475,10 +475,16 @@ impl Desktop {
         self.view.naming = None;
     }
 
-    /// The shelf prefers the active local pane. A transfer uses the first
+    /// The shelf prefers the active tab on the same device. A transfer uses the first
     /// compatible pane in layout order and reveals its file when possible.
     pub(super) fn go_to_folder(&mut self, folder: Node, reveal: Option<String>) {
+        self.close_fields();
         let folders = &self.app.folders;
+        // A sidebar click answers the new tab's question, even if another
+        // tab already shows that folder.
+        if reveal.is_none() && self.app.stage(folders.front(folders.active).id) == Stage::Asking {
+            return self.apply(Action::open_folder(folders.active, folder));
+        }
         if let Some(id) = folders.showing(&folder).map(|tab| tab.id) {
             self.apply(Action::Bring(id));
             if let Some(name) = reveal {
@@ -489,6 +495,15 @@ impl Desktop {
                 ));
             }
             return;
+        }
+        if reveal.is_none()
+            && let Some(host) = folder.host()
+        {
+            if let Some(id) = folders.host_tab(host) {
+                self.apply(Action::Bring(id));
+                return self.apply(Action::Navigate(self.app.folders.active, folder.location()));
+            }
+            return self.apply(Action::open_folder(folders.connection_pane(), folder));
         }
         let side = if reveal.is_none() {
             folders

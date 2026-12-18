@@ -25,11 +25,8 @@ impl Desktop {
             .folders
             .tab(tab)
             .map_or("", |tab| tab.ask.address.as_str());
-        let devices = match &self.app.devices {
-            Devices::Ready(list) if self.view.tailnet => Some(list.as_slice()),
-            _ => None,
-        };
-        let mut rows = picker::with_places(&self.app.book, &self.app.hosts, devices, typed);
+        let mut rows =
+            picker::with_places(&self.app.book, &self.app.hosts, Some(self.devices()), typed);
         if let Some(row) = rows.iter_mut().find(|r| r.source == Source::Typed)
             && let Ok(request) = Request::parse(&row.destination)
         {

@@ -96,18 +96,10 @@ impl Desktop {
             Place::Here => (Icon::Laptop, self.tab_name(tab), None),
             Place::Asking => (Icon::Host, self.tab_name(tab), None),
             Place::Host(host) => {
-                let icon = if self.app.book.production_site(host).is_some() {
-                    Icon::Warning
-                } else if self.app.catalog.entry(host).is_some_and(|e| e.tailnet)
-                    || crate::model::catalog::tailnet_name(host).is_some()
-                {
-                    Icon::Devices
-                } else {
-                    Icon::Host
-                };
+                let (icon, name) = self.device(host);
                 (
                     icon,
-                    words::paths::host_label(&self.app.book, host),
+                    name,
                     (pane.path != pane.home).then(|| folder_name(tab)),
                 )
             }

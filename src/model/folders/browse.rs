@@ -1,7 +1,7 @@
 //! Reading folders: going somewhere, coming back, opening what is listed.
 use super::{Stage, TabId};
 use crate::model::PaneId;
-use crate::model::{Event, Model};
+use crate::model::{Event, Model, sessions::home_folders};
 use anyhow::Context;
 use engine::{files, transfer::Node};
 use explorer::{Folder, Kind, Location, folder::Nav};
@@ -50,10 +50,13 @@ impl Model {
         let generation = pane.generation;
         pane.loading = true;
         let prepare = pane.prepare(nav);
+        let home = conn.is_some().then(|| pane.home.clone());
         self.dispatch(async move {
             let result = async {
                 let (path, entries) = files::list(&dest, conn.as_deref()).await?;
-                files::prepare(prepare, path, entries).await
+                let shortcuts = (home.as_ref() == Some(&path)).then(|| home_folders(&entries));
+                let (path, listing) = files::prepare(prepare, path, entries).await?;
+                anyhow::Ok((path, listing, shortcuts))
             }
             .await
             .with_context(|| format!("Could not open {}", dest.label()));

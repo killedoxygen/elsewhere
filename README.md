@@ -15,6 +15,8 @@ The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, i
 
 A window opens with a folder on this computer on the left and a question on the right: **Where to?** Enter an alias, `user@host:port`, `studio:~/sites/atlas` or `sftp://user@host:2222/srv/data`, or pick one of the places listed under the field. A folder on this computer is as good an answer as a host. For separate fields, choose **Enter details** or press Shift+Tab, pick a protocol and choose **Connect**.
 
+Under **Elsewhere**, click a device name to open it or its arrow to show shortcuts. Expanding a disconnected device shows Home, Filesystem and your pins without connecting. Once connected, the sidebar, tab menu and new tab picker also show up to five folders from that device’s Home. Open Home to see them all.
+
 Press **Command+T** on a Mac or **Ctrl+T** elsewhere to preview a new pane. It opens automatically after 1.5 seconds. Use an arrow key to take control of placement and stop the timer. With one pane open, **Right** then **Up** places the new pane across the top. If a folder is already open on the right, the same keys put the new pane above that folder. Type or paste a destination, or press **Enter** to open immediately. **Backspace** undoes a direction and **Esc** cancels. Right-click the preview or press **F10** for more options.
 
 Each pane has its own tabs. Click **+** for a new tab. Drag it to an edge of any pane to split that pane. Release in the center to cancel. Right-click **+** or choose **More → Pane layout** in that pane to split it, rotate the nearest split, balance the dividers or merge the panes back into tabs. Drag a divider to resize it, or double-click it to center it. Click the folder mark to move a tab to another pane or split it off into a new one. Closing the last tab in a pane returns its space to its neighbor. Closing the last tab in the window brings back **Where to?**
@@ -77,7 +79,7 @@ Simple SSH aliases with a literal `HostName` and optional `User` and `Port` can 
 
 Use **Up** to the left of the tabs to go to the parent folder. Elsewhere highlights the folder you left. The tab chevron opens Back, Forward, Copy path and the full trail up to the root. Click the tab name to edit its path.
 
-On the right, **View** switches between List, Icons, Tree and Columns. Choose **More → Both folders** to compare, pair or swap the two most recently focused panes. Right-click the folder background for local actions such as **Keep on the shelf**.
+On the right, **View** switches between List, Icons, Tree and Columns. Choose **More → Both folders** to compare, pair or swap the two most recently focused panes. Right-click a folder or its background and choose **Pin to sidebar** to keep it under **Here** or its remote device.
 
 Open **Settings** with the sliders at the bottom left. Press Ctrl+F to find a setting. With the shelf closed, the sliders turn into a back arrow. Click it to return to the same tabs and selection.
 

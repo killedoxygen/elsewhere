@@ -14,10 +14,9 @@ export XDG_RUNTIME_DIR="$root/run" XDG_DATA_HOME="$root/data"
 mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME"
 gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
     --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>'
-start_workspace "$local_dir" 'studio:~/sites/Atlas'
-
 accessible() {
-    timeout 10s /usr/bin/python3 - "$@" <<'PY'
+    timeout 10s /usr/bin/python3 - "$win" "$@" <<'PY'
+import subprocess
 import sys
 import time
 
@@ -26,7 +25,10 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, GLib
 
 Atspi.init()
-role, name, *states = sys.argv[1:]
+window, role, name, *states = sys.argv[1:]
+click = role == "click"
+if click:
+    role = "button"
 
 
 def descendants(parent):
@@ -49,6 +51,12 @@ def check_tree():
             if matches and " ".join((node.get_name() or "").split()) == name:
                 actual = node.get_state_set()
                 if all(actual.contains(getattr(Atspi.StateType, s)) for s in states):
+                    if click:
+                        bounds = node.get_component_iface().get_extents(Atspi.CoordType.WINDOW)
+                        assert bounds.width >= 24 and bounds.height >= 24, (name, bounds)
+                        subprocess.run(["xdotool", "mousemove", "--window", window,
+                                        str(bounds.x + bounds.width // 2),
+                                        str(bounds.y + bounds.height // 2), "click", "1"], check=True)
                     return True
     return False
 
@@ -72,6 +80,29 @@ focus() {
     accessible "$@" FOCUSED
 }
 
+press() {
+    accessible click "$1"
+    sleep .3
+}
+
+mkdir -p "$root/studio/Documents"
+start_workspace "$local_dir" 'studio:~/sites/Atlas'
+key ctrl+b
+accessible button "Atlas on studio" SELECTED
+press "Show folders on archive"
+accessible button "Home on archive"
+test ! -e "$root/archive.pid"
+press "Hide folders on archive"
+press "Hide folders on studio"
+accessible button "studio" SELECTED
+press "Show folders on studio"
+press "Documents on studio"
+accessible button "Edit path studio $root/studio/Documents"
+accessible button "Edit path $local_dir"
+key alt+Left
+accessible button "Atlas on studio" SELECTED
+key ctrl+b
+sleep .3
 accessible "button" "Up one folder"
 accessible "button" "View, List"
 accessible "button" "More actions"

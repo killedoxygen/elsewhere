@@ -1,10 +1,8 @@
 //! The shelf: places here, hosts elsewhere, saved pairs, and at its foot transfers and
 //! settings. It can be put away; everything on it is also reachable from a tab.
 use super::*;
-use crate::model::Place;
-use engine::address::Request;
-use explorer::Location;
 use kit::heading;
+use words::places::add_folder;
 
 pub(super) const FOOT: f32 = 9.;
 
@@ -81,113 +79,100 @@ impl Desktop {
         )
     }
 
-    /// Go to a host from the shelf: to the tab already showing it, or in a new one.
-    fn go_there(&mut self, host: String) {
-        let showing = self.app.folders.on_host(&host).next().map(|tab| tab.id);
-        if let Some(id) = showing {
-            return self.apply(Action::Bring(id));
+    fn shelf_folders(&self, host: Option<&str>, cx: &Context<Self>) -> Stateful<Div> {
+        let p = self.palette;
+        let mut places = self.places_on(host);
+        let fronts = self.app.folders.fronts().filter_map(|(_, tab)| tab.node());
+        let shown: Vec<_> = fronts.filter(|node| node.host() == host).collect();
+        for node in &shown {
+            add_folder(&mut places, node.clone(), Icon::Folder);
         }
-        let side = self.app.folders.connection_pane();
-        self.apply(Action::OpenIn(side, Request::new(host, None)));
+        let mut list = col()
+            .id(format!("folders-{}", host.unwrap_or_default()))
+            .flex_none()
+            .when(host.is_some(), |list| list.pl(px(kit::line::INDENT)));
+        for place in places {
+            let current = self.settings.is_none() && shown.contains(&place.node);
+            let label = place.label();
+            let hint = place.node.label();
+            list = list.child(
+                entry(place.icon, place.name, current, p)
+                    .into_row()
+                    .tap(hint.clone(), cx, move |d: &mut Self| {
+                        d.go_to_folder(place.node.clone(), None)
+                    })
+                    .button_label(label)
+                    .aria_selected(current)
+                    .hint(hint, p),
+            );
+        }
+        list
     }
 
     fn places(&self, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.palette;
-        let app = &self.app;
-        let fronts: Vec<_> = app.folders.fronts().map(|(_, tab)| tab).collect();
         let browsing = self.settings.is_none();
         let mut list = col()
             .id("places")
             .overflow_y_scroll()
             .flex_1()
-            .child(heading("Here", p));
-        for (i, place) in self.view.places.iter().enumerate() {
-            let dest = engine::transfer::Node::Local(place.path.clone());
-            let current = browsing && fronts.iter().any(|tab| tab.shows(&dest));
-            list = list.child(
-                entry(place.icon, place.name.clone(), current, p)
-                    .into_row()
-                    .tap(("place", i), cx, move |d: &mut Self| {
-                        d.go_to_folder(dest.clone(), None)
-                    }),
-            );
-        }
-        // A folder in front that is none of the usual places is listed as itself.
-        for (i, tab) in fronts.iter().enumerate() {
-            let at = &tab.folder.path;
-            if tab.is_here()
-                && let Location::Local(path) = at
-                && !self.view.places.iter().any(|place| &place.path == path)
-            {
-                list = list.child(
-                    entry(Icon::Laptop, at.leaf().to_owned(), browsing, p)
-                        .into_row()
-                        .action(("here", i), cx, Action::Bring(tab.id)),
-                );
-            }
-        }
+            .min_h_0()
+            .child(heading("Here", p))
+            .child(self.shelf_folders(None, cx))
+            .child(heading("Elsewhere", p).mt(px(10.)));
 
-        list = list.child(heading("Elsewhere", p).mt(px(10.)));
-        // Hosts with a session first, then the ones with a tab that lost theirs, then
-        // a few that were open recently.
-        let mut hosts: Vec<String> = app.pool.keys().cloned().collect();
-        for tab in app.folders.iter() {
-            if let Place::Host(host) = &tab.place
-                && !hosts.contains(host)
-            {
-                hosts.push(host.clone());
-            }
-        }
-        let open = hosts.len();
-        for pair in &app.book.recent {
-            if hosts.len() >= open + 4 {
-                break;
-            }
-            if !hosts.contains(&pair.host) {
-                hosts.push(pair.host.clone())
-            }
-        }
-        for (i, host) in hosts.into_iter().enumerate() {
-            let front = browsing && fronts.iter().any(|tab| tab.host() == Some(host.as_str()));
-            let reachable = i < open;
-            let arriving = app
+        for request in self.shelf_hosts() {
+            let host = &request.host;
+            let connected = self.app.pool.contains_key(host);
+            let tab = self.app.folders.host_tab(host);
+            let front = tab.is_some_and(|id| self.app.folders.is_front(id));
+            let expandable = connected || tab.is_none();
+            let expanded = expandable && self.view.expanded.get(host).copied().unwrap_or(front);
+            let current = browsing && front && !expanded;
+            let (icon, name) = self.device(host);
+            let mut item = entry(icon, name.clone(), current, p)
+                .strong(connected)
+                .quiet(!connected);
+            if let Some(share) = self
+                .app
                 .folders
-                .on_host(&host)
-                .filter_map(|tab| words::jobs::arriving(&app.jobs, &tab.node()?))
-                .reduce(f32::max);
-            let mut item = entry(
-                if app.catalog.entry(&host).is_some_and(|e| e.tailnet)
-                    || crate::model::catalog::tailnet_name(&host).is_some()
-                {
-                    Icon::Devices
-                } else {
-                    Icon::Host
-                },
-                words::paths::host_label(&app.book, &host),
-                front,
-                p,
-            )
-            .quiet(!reachable);
-            if let Some(share) = arriving {
+                .on_host(host)
+                .filter_map(|tab| words::jobs::arriving(&self.app.jobs, &tab.node()?))
+                .reduce(f32::max)
+            {
                 item = item.trail(word(format!("{}%", (share * 100.) as u32)).text_color(p.accent));
             }
-            let to = host.clone();
-            list = list.child(
-                item.into_row()
-                    .tap(("host", i), cx, move |d: &mut Self| d.go_there(to.clone()))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |d, e: &MouseDownEvent, _, cx| {
-                            let showing = d.app.folders.on_host(&host).next().map(|t| t.id);
-                            if let Some(id) = showing {
-                                d.open_menu(Menu::Tab(id), e.position);
-                                cx.notify()
-                            }
-                        }),
-                    ),
-            );
+            if expandable {
+                let key = host.clone();
+                let action = if expanded { "Hide" } else { "Show" };
+                item = item.trail(
+                    kit::control_face(kit::opener(expanded, p.ink_2), p)
+                        .tap("disclose", cx, move |d: &mut Self| {
+                            d.view.expanded.insert(key.clone(), !expanded);
+                        })
+                        .button_label(format!("{action} folders on {name}"))
+                        .aria_expanded(expanded),
+                );
+            }
+            let hint = request.address();
+            let children = expanded.then(|| self.shelf_folders(Some(host), cx));
+            let open = match tab {
+                Some(id) => Action::Bring(id),
+                None => Action::OpenIn(self.app.folders.connection_pane(), request),
+            };
+            list = list
+                .child(
+                    item.into_row()
+                        .action(format!("host-{hint}"), cx, open)
+                        .button_label(name)
+                        .aria_selected(current)
+                        .when_some(tab, |row, id| row.context_menu(Menu::Tab(id), cx))
+                        .hint(hint, p),
+                )
+                .children(children);
         }
 
+        let app = &self.app;
         if !app.book.pairs.is_empty() {
             let current = app.pair();
             list = list.child(heading("Pairs", p).mt(px(10.)));
@@ -201,13 +186,7 @@ impl Desktop {
                     )
                     .into_row()
                     .action(("saved", i), cx, Action::OpenPair(pair.clone(), true))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                            this.open_menu(Menu::RemovePair(i), e.position);
-                            cx.notify()
-                        }),
-                    ),
+                    .context_menu(Menu::RemovePair(i), cx),
                 );
             }
         }

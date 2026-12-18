@@ -278,6 +278,13 @@ impl Folders {
         self.tabs.iter().filter(move |tab| tab.host() == Some(host))
     }
 
+    pub fn host_tab(&self, host: &str) -> Option<TabId> {
+        let active = self.front(self.active).id;
+        self.on_host(host)
+            .min_by_key(|t| (t.id != active, !self.is_front(t.id)))
+            .map(|t| t.id)
+    }
+
     pub fn open(&mut self, pane: PaneId, place: Place) -> TabId {
         let id = self.next;
         self.next += 1;

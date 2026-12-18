@@ -206,20 +206,24 @@ impl Desktop {
                 m.run(Icon::Folder, "Choose a folder…", move |d| {
                     d.pending_browse = Some(side)
                 });
-                for place in &self.view.places {
-                    let location = Location::Local(place.path.clone());
-                    let here = location == tab.folder.path;
-                    let mut item = m.item(place.icon, place.name.clone());
-                    if here {
-                        item = item.trail(glyph(Icon::Check, self.palette.ink_2).size(px(17.)))
-                    }
-                    m.add(item, move |d| {
-                        d.apply(Action::Bring(id));
-                        d.apply(Action::Navigate(side, location.clone()))
-                    })
-                }
             }
             Place::Asking => (),
+        }
+        if app.stage(id) == Stage::Open {
+            if !tab.is_here() {
+                m.gap();
+            }
+            for place in self.places_on(tab.host()) {
+                let location = place.node.location();
+                let mut item = m.item(place.icon, place.name);
+                if location == tab.folder.path {
+                    item = item.trail(glyph(Icon::Check, self.palette.ink_2).size(px(17.)))
+                }
+                m.add(item, move |d| {
+                    d.apply(Action::Bring(id));
+                    d.apply(Action::Navigate(side, location.clone()))
+                })
+            }
         }
         m.gap();
         m.pane_layout(side);

@@ -5,6 +5,7 @@ mod recovery;
 
 use super::*;
 use engine::remote::native::{Answer as LoginAnswer, Challenge, LoginStopped};
+use std::{cell::Cell, sync::OnceLock};
 use tokio::task::JoinHandle;
 
 pub(super) struct Attempt {
@@ -18,7 +19,38 @@ pub(super) struct Attempt {
 
 pub(super) struct Opened {
     session: Arc<Remote>,
-    home: Location,
+    home: String,
+}
+
+/// One small set of shortcuts per session, shared by every tab on the host.
+pub(super) struct Home {
+    path: String,
+    requested: Cell<bool>,
+    pub(super) folders: Arc<OnceLock<Vec<String>>>,
+}
+
+impl Home {
+    fn location(&self) -> Location {
+        Location::Remote(self.path.clone())
+    }
+}
+
+pub(super) fn home_folders(entries: &[explorer::Entry]) -> Vec<String> {
+    let usual = ["Desktop", "Documents", "Downloads", "Pictures"];
+    let mut names = std::collections::BTreeSet::new();
+    for entry in entries {
+        if entry.kind == Kind::Folder && !entry.hidden && entry.details.readable != Some(false) {
+            let priority = usual
+                .iter()
+                .position(|&n| n == entry.name)
+                .unwrap_or(usual.len());
+            names.insert((priority, &entry.name));
+            if names.len() > 5 {
+                names.pop_last();
+            }
+        }
+    }
+    names.into_iter().map(|(_, name)| name.clone()).collect()
 }
 
 pub(super) struct Retry {
@@ -27,6 +59,31 @@ pub(super) struct Retry {
 }
 
 impl Model {
+    /// A deep link can skip Home entirely. Read it once when its shortcuts
+    /// are needed, without delaying the requested folder or opening a session.
+    pub fn home_places(&self, host: &str) -> Option<(&str, &[String])> {
+        let home = self.homes.get(host)?;
+        let path = &home.path;
+        if let Some(names) = home.folders.get() {
+            return Some((path, names));
+        }
+        let session = self.pool.get(host)?;
+        if !home.requested.get() && !self.folders.on_host(host).any(|t| t.folder.loading) {
+            home.requested.set(true);
+            let session = session.clone();
+            let folders = home.folders.clone();
+            let wake = self.send.wake.clone();
+            let path = path.clone();
+            self.runtime.spawn(async move {
+                if let Ok(entries) = engine::files::read_remote(&session, &path).await {
+                    let _ = folders.set(home_folders(&entries));
+                    let _ = wake.try_send(());
+                }
+            });
+        }
+        Some((path, &[]))
+    }
+
     /// What a tab shows in place of files, or that it shows files.
     pub fn stage(&self, id: TabId) -> Stage {
         let Some(tab) = self.folders.tab(id) else {
@@ -156,7 +213,7 @@ impl Model {
     /// Turn a tab that was asking into one that lists.
     fn settle(&mut self, id: TabId, place: Place) {
         let home = match &place {
-            Place::Host(host) => self.homes.get(host).cloned(),
+            Place::Host(host) => self.homes.get(host).map(Home::location),
             _ => dirs::home_dir().map(Location::Local),
         };
         let hidden = self.preferences.show_hidden;
@@ -236,7 +293,7 @@ impl Model {
                         tx.send(Event::Lost(key, weak));
                     }
                 });
-                let home = Location::Remote(session.home().await?);
+                let home = session.home().await?;
                 if let Err(e) = session.confirm_login().await {
                     send.send(Event::Notice(e.to_string()));
                 }
@@ -280,7 +337,7 @@ impl Model {
     /// A tab reaches a host whose session is open.
     fn arrive(&mut self, id: TabId, host: &str, path: Option<&str>) {
         self.settle(id, Place::Host(host.to_owned()));
-        let Some(home) = self.homes.get(host).cloned() else {
+        let Some(home) = self.homes.get(host).map(Home::location) else {
             return;
         };
         // With nowhere asked for, a host opens where it was last left.
@@ -457,7 +514,14 @@ impl Model {
         self.retries.remove(&host);
         self.catalog.outcome(&self.hosts, &host, None);
         self.pool.insert(host.clone(), opened.session);
-        self.homes.insert(host.clone(), opened.home);
+        self.homes.insert(
+            host.clone(),
+            Home {
+                path: opened.home,
+                folders: Default::default(),
+                requested: Cell::new(false),
+            },
+        );
         // The user may already be typing in a different pane. Completing a
         // connection (including a restored tab) never moves keyboard focus.
         for tab in &attempt.tabs {
@@ -466,10 +530,34 @@ impl Model {
         }
         for id in back {
             if let Some(tab) = self.folders.tab_mut(id) {
+                tab.folder.home = self.homes[&host].location();
                 tab.ask.error = None;
             }
             self.refresh_tab(id);
         }
         self.start_next();
     }
+}
+
+#[test]
+fn home_shortcuts_prefer_familiar_folders_and_skip_unavailable_entries() {
+    use explorer::Entry;
+    let names = [
+        "0",
+        "Pictures",
+        "Downloads",
+        ".cache",
+        "A",
+        "B",
+        "Desktop",
+        "A",
+        "Z",
+    ];
+    let mut entries = names.map(|name| Entry::new(name, Kind::Folder)).to_vec();
+    entries.push(Entry::new("Documents", Kind::File));
+    entries[0].details.readable = Some(false);
+    assert_eq!(
+        home_folders(&entries),
+        ["Desktop", "Downloads", "Pictures", "A", "B"]
+    );
 }

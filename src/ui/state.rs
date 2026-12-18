@@ -192,6 +192,8 @@ pub struct View {
     /// Show the focused pane alone without changing the saved splits.
     pub zoom: bool,
     pub places: Vec<places::Place>,
+    /// Explicit disclosure choices, keyed by connection address.
+    pub expanded: std::collections::HashMap<String, bool>,
     /// The shelf is on show this frame.
     pub shelf: bool,
     pub corner_hovered: bool,

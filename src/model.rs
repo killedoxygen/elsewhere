@@ -72,7 +72,7 @@ pub struct Model {
     /// Every open session, by the name it was asked for.
     pub pool: Pool,
     /// Where each open session starts.
-    homes: BTreeMap<String, Location>,
+    homes: BTreeMap<String, sessions::Home>,
     /// The folder last shown on each host, so a tab that returns to one starts there.
     visited: BTreeMap<String, Location>,
     attempts: BTreeMap<String, Attempt>,

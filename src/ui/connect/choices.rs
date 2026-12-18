@@ -127,7 +127,7 @@ impl Desktop {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll();
-        let group = |title: &'static str, first: bool| {
+        let group = |title: &str, first: bool| {
             row()
                 .h(px(metric::SECTION))
                 .flex_none()
@@ -135,7 +135,11 @@ impl Desktop {
                 .pl(px(10.))
                 .pr(px(4.))
                 .gap(px(5.))
-                .child(detail(title, p.ink_2).font_weight(STRONG).flex_1())
+                .child(
+                    detail(title.to_owned(), p.ink_2)
+                        .font_weight(STRONG)
+                        .flex_1(),
+                )
         };
         let mut last = None;
         let mut tailnet = false;
@@ -272,16 +276,22 @@ impl Desktop {
                     ),
             );
         }
-        // Folders on this computer are as good an answer as any host.
         if !typed {
-            list = list.child(group("On this computer", last.is_none() && !ssh_header));
-            for (i, place) in self.view.places.iter().enumerate() {
-                let path = &place.path;
-                let address = words::paths::local(&path.display().to_string());
-                list = list.child(
-                    self.picker_option(place.icon, place.name.clone(), address)
-                        .action(("local", i), cx, Action::OpenHere(side, path.clone())),
-                );
+            let hosts = self.app.pool.keys().map(|h| Some(h.as_str()));
+            for host in std::iter::once(None).chain(hosts) {
+                let title = host.map(|h| format!("On {}", self.device(h).1));
+                let first = host.is_none() && last.is_none() && !ssh_header;
+                list = list.child(group(title.as_deref().unwrap_or("On this computer"), first));
+                for place in self.places_on(host) {
+                    let address = words::paths::of(&self.app, &place.node);
+                    let label = format!("Open {}", place.label());
+                    let id = format!("open-{}", place.node.label());
+                    list = list.child(
+                        self.picker_option(place.icon, place.name, address.path)
+                            .action(id, cx, Action::open_folder(side, place.node))
+                            .button_label(label),
+                    );
+                }
             }
             list = list.child(group("More options", false));
             let protocols = if width < 440. {

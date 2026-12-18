@@ -16,6 +16,7 @@ pub struct Preferences {
     pub shelf: bool,
     /// Folders on this computer the user asked to keep on the shelf.
     pub kept: Vec<PathBuf>,
+    pub remote_pins: Vec<super::Node>,
     /// Lists show what kind of thing each entry is.
     pub kind_column: bool,
     /// Lists show who may do what with each entry.
@@ -50,6 +51,7 @@ impl Default for Preferences {
             show_hidden: false,
             shelf: false,
             kept: Vec::new(),
+            remote_pins: Vec::new(),
             kind_column: false,
             permissions_column: false,
             trash: true,

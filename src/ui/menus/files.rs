@@ -50,19 +50,34 @@ impl Desktop {
                 "Show in the file manager",
                 Action::ShowInSystem(path.clone()),
             );
-            self.bookmark_command(m, path);
+        }
+        if let Some(node) = self.app.node(side) {
+            self.bookmark_command(m, node);
         }
     }
 
-    fn bookmark_command(&self, m: &mut MenuList, path: &std::path::Path) {
-        let kept = self.app.preferences.kept.iter().any(|p| p == path);
-        let title = if kept {
-            "Take off the shelf"
-        } else {
-            "Keep on the shelf"
+    fn bookmark_command(&self, m: &mut MenuList, node: Node) {
+        let prefs = &self.app.preferences;
+        let kept = match &node {
+            Node::Local(path) => prefs.kept.contains(path),
+            Node::Remote(..) => prefs.remote_pins.contains(&node),
         };
-        let path = path.to_owned();
-        m.run(Icon::Bookmark, title, move |d| d.keep(path.clone(), !kept));
+        let title = if kept {
+            "Unpin from sidebar"
+        } else {
+            "Pin to sidebar"
+        };
+        m.run(Icon::Bookmark, title, move |d| {
+            let prefs = &mut d.app.preferences;
+            match &node {
+                Node::Local(path) => {
+                    toggle_pin(&mut prefs.kept, path);
+                    d.view.places = words::places::all(&prefs.kept);
+                }
+                Node::Remote(..) => toggle_pin(&mut prefs.remote_pins, &node),
+            }
+            prefs.save();
+        });
     }
 
     fn folder_commands(&self, m: &mut MenuList, side: PaneId) {
@@ -245,10 +260,8 @@ impl Desktop {
         }
         if !several {
             m.copy("Copy path", Some(Cmd::CopyPath), pane.location(row).label());
-            if entry.kind == Kind::Folder
-                && let Node::Local(path) = &node
-            {
-                self.bookmark_command(m, path);
+            if entry.kind == Kind::Folder {
+                self.bookmark_command(m, node);
             }
         }
         m.gap();
@@ -277,17 +290,6 @@ impl Desktop {
         }
     }
 
-    /// Keep a folder of this computer on the shelf, or take it off.
-    fn keep(&mut self, path: std::path::PathBuf, on: bool) {
-        let prefs = &mut self.app.preferences;
-        prefs.kept.retain(|kept| kept != &path);
-        if on {
-            prefs.kept.push(path);
-        }
-        prefs.save();
-        self.view.places = words::places::all(&self.app.preferences.kept);
-    }
-
     /// Turn a side's tab into its filter field.
     pub(in crate::ui) fn filter(&mut self, side: PaneId) {
         if let Some((other, RailField::Filter)) = self.view.rail
@@ -309,5 +311,13 @@ impl Desktop {
         } else {
             self.ask(Dialog::Delete(items), "");
         }
+    }
+}
+
+fn toggle_pin<T: Clone + Eq>(pins: &mut Vec<T>, item: &T) {
+    if let Some(index) = pins.iter().position(|pin| pin == item) {
+        pins.remove(index);
+    } else {
+        pins.push(item.clone());
     }
 }

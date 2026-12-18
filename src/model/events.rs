@@ -3,7 +3,7 @@ use super::*;
 use sessions::Opened;
 
 type Compared = Result<Box<(engine::compare::Plan, Table)>>;
-type Listed = Result<(Location, Option<Box<Listing>>)>;
+type Listed = Result<(Location, Option<Box<Listing>>, Option<Vec<String>>)>;
 
 pub(super) enum Event {
     CheckUpdates,
@@ -193,9 +193,15 @@ impl Model {
         let reveal = pane.reveal.take();
         let dirty = std::mem::take(&mut pane.dirty);
         match result {
-            Ok((path, entries)) => {
+            Ok((path, entries, shortcuts)) => {
                 let changed = pane.path != path && !matches!(nav, Nav::Refresh);
                 pane.install(nav, path, entries);
+                if let (Some(names), Place::Host(host)) = (shortcuts, &tab.place)
+                    && let Some(home) = self.homes.get_mut(host)
+                {
+                    // Supersede any background read that is still in flight.
+                    home.folders = Arc::new(std::sync::OnceLock::from(names));
+                }
                 if let Some((request, name)) = reveal
                     && request == generation
                     && let Some(i) = pane.find(&name)
