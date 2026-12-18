@@ -15,7 +15,6 @@ mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME"
 gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
     --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>'
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
-click 270 116
 
 accessible() {
     timeout 10s /usr/bin/python3 - "$@" <<'PY'
@@ -77,6 +76,12 @@ accessible "button" "Up one folder"
 accessible "button" "View, List"
 accessible "button" "More actions"
 accessible "button" "New tab"
+# A visible window can still be loading. Wait for both listings so the
+# click hits a row and the remote connection's Close tab can't match below.
+accessible "list item" "server.txt"
+accessible "list item" "Home.txt"
+click 270 116
+focus "list item" "Home.txt" SELECTED
 # Only the untouched placement shortcut accepts its default. Steering
 # keeps the preview open past the same deadline, even after undo.
 key ctrl+t
