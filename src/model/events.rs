@@ -38,6 +38,7 @@ pub(super) enum Event {
     OpenedEditor(Result<engine::editor::WorkingCopy>),
     Saved(u64, engine::transfer::Fingerprint),
     Exported(u64, Result<folders::Export>),
+    DroppedFiles(tempfile::TempDir),
     Notice(String),
     #[cfg(windows)]
     Distributions(Vec<String>),
@@ -110,6 +111,7 @@ impl Model {
                 Event::OpenedEditor(result) => self.opened_editor(result),
                 Event::Saved(id, hash) => self.saved(id, hash),
                 Event::Exported(serial, result) => self.exported(serial, result),
+                Event::DroppedFiles(directory) => self.dropped_files.push(directory),
                 Event::Notice(message) => self.notice(message),
                 Event::Compared(token, result) => self.compared(token, result),
                 #[cfg(windows)]

@@ -139,11 +139,12 @@ open_location_field() {
 # Each compact history row should open its own destination. Navigate away
 # first, then create a folder to verify both the new path and the focused pane.
 check_history_row() {
-    local pane_x=$1 away=$2 row_y=$3 folder=$4 expected=$5
+    local pane_x=$1 row_y=$2 folder=$3 expected=$4
     xdotool mousemove --window "$win" "$pane_x" 464 click 1
     sleep 0.3
     open_location_field
-    xdotool type --delay 25 "$away"
+    # Keep path completion from falling behind the click on software renderers.
+    xdotool type --delay 70 away
     xdotool key --delay 70 Return
     sleep 0.4
     xdotool mousemove --window "$win" 98 "$row_y" click 1 mousemove --window "$win" 173 465
@@ -164,14 +165,14 @@ check_history_row() {
     exit 1
 }
 sleep 0.4
-mkdir "$root/remote/away"
+mkdir "$root/remote/away" "$HOME/away"
 # Transfers live at the foot of the shelf; bring the shelf out first.
 xdotool mousemove --window "$win" 24 23 click 1
 sleep 0.35
 xdotool mousemove --window "$win" 82 717 click 1
 sleep 0.35
-check_history_row 840 "$root/remote/away" 114 "From upload" "$root/remote"
-check_history_row 398 "$root/remote" 86 "From history" "$HOME"
+check_history_row 840 114 "From upload" "$root/remote"
+check_history_row 398 86 "From history" "$HOME"
 echo "Upload, download and transfer history verified through the GUI"
 
 if [[ ${ELSEWHERE_STRESS:-0} == 1 ]]; then

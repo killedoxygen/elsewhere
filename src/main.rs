@@ -16,6 +16,8 @@ fn main() -> anyhow::Result<()> {
     if let Some(result) = cli::run_if_requested() {
         return result;
     }
+    #[cfg(target_os = "linux")]
+    launch::pin_fuse_helper();
     let start = launch::Launch::read(std::env::args_os().skip(1));
     let (wake, updates) = async_channel::bounded(1);
     let model = model::Model::new(start, wake)?;

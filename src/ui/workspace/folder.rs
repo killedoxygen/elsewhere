@@ -3,7 +3,7 @@
 use super::*;
 use crate::model::Selection;
 use explorer::{
-    Entry, Folder, Kind,
+    Entry, Folder, Kind, Location,
     view::{Details, Empty, Ghost, Host, Intent, Key, Look, Mark, Mend, State},
 };
 use std::sync::Arc;
@@ -157,6 +157,26 @@ impl Host for Desktop {
 
     fn state(&self, key: Key) -> &State {
         self.states.get(&key).unwrap_or(&self.blank)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn drag_report(&self) -> impl Fn(String) + Send + 'static + use<> {
+        self.app.drag_report()
+    }
+
+    fn remote_drag_paths(
+        &mut self,
+        key: Key,
+        items: &[(Location, Kind)],
+    ) -> Option<explorer::view::RemoteDrag> {
+        use explorer::view::RemoteDrag;
+        #[cfg(target_os = "linux")]
+        if self.wayland {
+            return self.app.wayland_paths(key, items).map(RemoteDrag::Paths);
+        }
+        Some(RemoteDrag::Download(
+            self.app.remote_drag_paths(key, items)?,
+        ))
     }
 
     fn look(&self, key: Key) -> Look {

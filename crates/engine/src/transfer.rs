@@ -35,6 +35,7 @@ use tokio::sync::Semaphore;
 #[derive(Default)]
 pub struct Progress {
     pub bytes: AtomicU64,
+    require_listed_types: bool,
     verify: AtomicBool,
     files: OnceLock<Arc<FileLimit>>,
     preserve_modified: AtomicBool,
@@ -56,6 +57,15 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// A desktop export promises the listed kinds to another application.
+    /// A changed file must never turn into an unexpected recursive copy.
+    pub fn for_export() -> Self {
+        Self {
+            require_listed_types: true,
+            ..Self::default()
+        }
+    }
+
     /// Only persist provider state when the caller can recover the parent job.
     pub fn enable_checkpoints(&self) {
         self.checkpoints.store(true, Relaxed);
@@ -249,6 +259,12 @@ impl Transfer {
                 RestartRequired(
                     "The source changed while the transfer was interrupted. Choose Start over to copy the new version."
                 )
+            );
+        }
+        if progress.require_listed_types {
+            ensure!(
+                meta.kind == self.kind,
+                "The source type changed since it was listed."
             );
         }
         let _ = progress.source.set(meta.clone());

@@ -61,6 +61,8 @@ pub struct Desktop {
     states: HashMap<TabId, explorer::view::State>,
     /// For a folder that has no state yet.
     blank: explorer::view::State,
+    #[cfg(target_os = "linux")]
+    wayland: bool,
     /// What is on its way into the folders in front, worked out once a frame.
     landing: HashMap<TabId, workspace::Landing>,
     /// Picture files a layout wanted to draw this frame and had no picture of yet.
@@ -212,6 +214,8 @@ impl Desktop {
             settings: None,
             states: HashMap::new(),
             blank: Default::default(),
+            #[cfg(target_os = "linux")]
+            wayland: cx.compositor_name() == "Wayland",
             landing: HashMap::new(),
             pictures_wanted: Default::default(),
             text_lists: Default::default(),

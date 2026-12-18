@@ -35,7 +35,7 @@ packages=(
     libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libxcursor1 libxi6 libxrandr2
 )
 case "$1" in
-    checks) packages+=(imagemagick python3-pil dbus at-spi2-core gir1.2-atspi-2.0 python3-gi libglib2.0-bin) ;;
+    checks) packages+=(imagemagick python3-pil dbus at-spi2-core gir1.2-atspi-2.0 gir1.2-gtk-3.0 python3-gi libglib2.0-bin) ;;
     package) packages+=(desktop-file-utils rpm patchelf imagemagick) ;;
     *) exit 1 ;;
 esac

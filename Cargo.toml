@@ -1,6 +1,6 @@
 [package]
 name = "elsewhere"
-version = "0.0.1-dev.11"
+version = "0.0.1-rc.1"
 edition = "2024"
 rust-version = "1.100"
 description = "Native two-pane file manager with built-in SFTP"
@@ -61,6 +61,9 @@ http = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+fuser = "0.20"
 
 [target.'cfg(windows)'.dependencies]
 self-replace = "1.5"

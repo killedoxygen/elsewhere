@@ -1,19 +1,11 @@
 //! Copying files to paste somewhere else: another folder here, or the desktop.
+use super::export::Export;
 use crate::model::PaneId;
 use crate::model::{Event, Model};
 use anyhow::{Context, Result, ensure};
-use engine::transfer::{Node, Progress, Transfer};
+use engine::transfer::Node;
 use explorer::Kind;
-use std::{
-    collections::HashSet,
-    path::PathBuf,
-    sync::{Arc, atomic::Ordering::Relaxed},
-};
-
-pub struct Export {
-    pub _directory: tempfile::TempDir,
-    pub paths: Vec<PathBuf>,
-}
+use std::{collections::HashSet, path::PathBuf};
 
 #[derive(Default)]
 pub struct Clipboard {
@@ -115,37 +107,14 @@ impl Model {
             self.clipboard_notice("Copied. Paste into a folder here or on another connected host.");
             return;
         }
-        let engine = self.engine();
+        let export = self.desktop_export(items);
         let serial = self.clipboard.serial;
         self.notice("Preparing files for your desktop…");
         self.dispatch(async move {
-            let result = async {
-                let directory = tempfile::Builder::new()
-                    .prefix("elsewhere-copy-")
-                    .tempdir()?;
-                let folder = Node::Local(directory.path().to_owned());
-                let mut paths = Vec::new();
-                for (src, kind) in items {
-                    let dest = folder.child(src.name())?;
-                    if let Node::Local(file) = &dest {
-                        paths.push(file.clone());
-                    }
-                    let meter = Arc::new(Progress::default());
-                    Transfer::new(src, dest, kind)
-                        .run(engine.clone(), meter.clone())
-                        .await?;
-                    ensure!(
-                        meter.skipped.load(Relaxed) == 0,
-                        "Some files can’t be copied to the clipboard."
-                    );
-                }
-                Ok(Export {
-                    _directory: directory,
-                    paths,
-                })
-            }
-            .await;
-            Event::Exported(serial, result)
+            Event::Exported(
+                serial,
+                export.run("elsewhere-copy-", std::future::pending()).await,
+            )
         });
     }
     pub(in crate::model) fn exported(&mut self, serial: u64, result: Result<Export>) {

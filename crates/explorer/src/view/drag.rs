@@ -1,12 +1,20 @@
 //! A drag owns the files that were picked up. A background refresh can reorder
 //! a listing before mouse-up, so neither the selection nor row indices travel.
+#![cfg_attr(target_os = "linux", forbid(unsafe_code))]
 use super::{Host, Intent, Key, Look};
 use crate::{Folder, Kind, Location};
 use gpui::{prelude::*, *};
 use kit::{Icon, PLAIN, Palette, glyph, label, measure, surface};
-use std::{cell::Cell, path::PathBuf};
+use std::{cell::RefCell, path::PathBuf, pin::Pin};
 
-#[derive(Clone, Debug)]
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
+#[cfg(target_os = "linux")]
+pub(super) mod x11;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dropped {
     Rows {
         from: Key,
@@ -43,10 +51,204 @@ impl Pickup {
     }
 }
 
+/// Requesting paths on hover is common. Keep the temporary directory
+/// only if the user goes on to drop the files.
+pub struct DownloadedFiles {
+    pub paths: Vec<PathBuf>,
+    pub keep: Box<dyn FnOnce() + Send>,
+}
+
+pub type DragDownload = Pin<Box<dyn Future<Output = Option<DownloadedFiles>> + Send>>;
+
+struct ReadyFiles {
+    paths: FileDragPaths,
+    keep: Option<Box<dyn FnOnce() + Send>>,
+}
+
+pub enum RemoteDrag {
+    Paths(Vec<PathBuf>),
+    Download(DragDownload),
+}
+
+enum Outgoing {
+    Ready(FileDragPaths),
+    Remote(DragDownload, Vec<bool>),
+}
+
+impl Outgoing {
+    async fn resolve(self) -> Option<ReadyFiles> {
+        match self {
+            Self::Ready(paths) => Some(ReadyFiles { paths, keep: None }),
+            Self::Remote(download, folders) => {
+                let DownloadedFiles { paths, keep } = download.await?;
+                if paths.len() != folders.len() || paths.iter().any(|p| !p.is_absolute()) {
+                    return None;
+                }
+                Some(ReadyFiles {
+                    paths: FileDragPaths::new(paths.into_iter().zip(folders)),
+                    keep: Some(keep),
+                })
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn uris(paths: FileDragPaths) -> anyhow::Result<String> {
+    let mut uris = String::new();
+    for (path, _) in paths.entries() {
+        let url =
+            url::Url::from_file_path(path).map_err(|_| anyhow::anyhow!("Invalid file path"))?;
+        uris.push_str(url.as_str());
+        uris.push_str("\r\n");
+    }
+    Ok(uris)
+}
+
 struct Dragged {
     owner: EntityId,
     from: Key,
-    files: Cell<Option<Dropped>>,
+    files: RefCell<Option<Dropped>>,
+    #[cfg(target_os = "linux")]
+    source: RefCell<Option<x11::Source>>,
+    #[cfg(any(windows, target_os = "macos"))]
+    scheduled: RefCell<Option<Task<()>>>,
+}
+
+impl Dragged {
+    fn new(owner: EntityId, from: Key) -> Self {
+        Self {
+            owner,
+            from,
+            files: RefCell::default(),
+            #[cfg(target_os = "linux")]
+            source: RefCell::default(),
+            #[cfg(any(windows, target_os = "macos"))]
+            scheduled: RefCell::default(),
+        }
+    }
+
+    // Borrow the pickup. GPUI may restore the very same drag if the pointer
+    // comes back into this window, where the original rows still matter.
+    fn paths<H: Host>(&self, host: &mut H) -> Option<Outgoing> {
+        let files = self.files.borrow();
+        let Dropped::Rows { root, items, .. } = files.as_ref()? else {
+            return None;
+        };
+        if items.is_empty() || host.folder(self.from)?.path != *root {
+            return None;
+        }
+        match root {
+            Location::Local(_) => {
+                let paths = items
+                    .iter()
+                    .map(|(at, kind)| match at {
+                        Location::Local(path) if path.is_absolute() => {
+                            Some((path.clone(), *kind == Kind::Folder))
+                        }
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                Some(Outgoing::Ready(FileDragPaths::new(paths)))
+            }
+            Location::Remote(_) => {
+                let folders = items.iter().map(|(_, kind)| *kind == Kind::Folder);
+                match host.remote_drag_paths(self.from, items)? {
+                    RemoteDrag::Paths(paths)
+                        if paths.len() == items.len() && paths.iter().all(|p| p.is_absolute()) =>
+                    {
+                        Some(Outgoing::Ready(FileDragPaths::new(
+                            paths.into_iter().zip(folders),
+                        )))
+                    }
+                    RemoteDrag::Paths(_) => None,
+                    RemoteDrag::Download(download) => {
+                        Some(Outgoing::Remote(download, folders.collect()))
+                    }
+                }
+            }
+        }
+    }
+
+    // Windows and AppKit need local paths at the start of the system drag.
+    // Keep the task on this gesture so returning or releasing cancels it.
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    fn motion<H: Host>(&self, host: &mut H, w: &mut Window, cx: &mut Context<H>) {
+        #[cfg(target_os = "linux")]
+        if cx.compositor_name() != "X11" {
+            return;
+        }
+        if inside(w, w.mouse_position()) {
+            #[cfg(target_os = "linux")]
+            self.source.take();
+            #[cfg(any(windows, target_os = "macos"))]
+            self.scheduled.take();
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(source) = self.source.borrow().as_ref() {
+            source.moved(w);
+            return;
+        }
+        #[cfg(any(windows, target_os = "macos"))]
+        if self.scheduled.borrow().is_some() {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if !matches!(
+            &*self.files.borrow(),
+            Some(Dropped::Rows {
+                root: Location::Remote(_),
+                ..
+            })
+        ) {
+            return;
+        }
+        let paths = self.paths(host);
+        cx.notify();
+        #[cfg(target_os = "linux")]
+        self.source.replace(Some(x11::Source::start(
+            paths,
+            w,
+            &host.state(self.from).outgoing,
+            host.drag_report(),
+        )));
+        #[cfg(target_os = "macos")]
+        if let Some(paths) = paths {
+            self.scheduled.replace(macos::start(paths, w, cx));
+        }
+        #[cfg(windows)]
+        if let Some(paths) = paths {
+            self.scheduled.replace(Some(windows::start(paths, w, cx)));
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+fn inside(w: &Window, at: Point<Pixels>) -> bool {
+    Bounds::new(Point::default(), w.viewport_size()).contains(&at)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+pub(super) fn track<H: Host>(area: Stateful<Div>, key: Key, cx: &Context<H>) -> Stateful<Div> {
+    let area = area.on_drag_move(cx.listener(move |host, e: &DragMoveEvent<Dragged>, w, cx| {
+        let Some(drag) = e.dragged_item().downcast_ref::<Dragged>() else {
+            return;
+        };
+        if drag.from == key && drag.owner == cx.entity_id() && e.event.dragging() {
+            drag.motion(host, w, cx);
+        }
+    }));
+    #[cfg(target_os = "linux")]
+    let area = area.on_mouse_up_out(
+        MouseButton::Left,
+        cx.listener(move |host, e: &MouseUpEvent, w, _| {
+            if !inside(w, e.position) {
+                host.state(key).outgoing.finish(w);
+            }
+        }),
+    );
+    area
 }
 
 pub(super) fn draggable<H: Host>(
@@ -60,16 +262,13 @@ pub(super) fn draggable<H: Host>(
         return line;
     }
     let entity = cx.weak_entity();
+    let exporter = entity.clone();
     let palette = look.palette;
     line.on_drag(
-        Dragged {
-            owner: cx.entity_id(),
-            from: key,
-            files: Cell::new(None),
-        },
+        Dragged::new(cx.entity_id(), key),
         move |dragged, offset, w, cx| {
             let payload = entity
-                .read_with(cx, |host, _| {
+                .update(cx, |host, _cx| {
                     let folder = host.folder(key)?;
                     let items = pickup.items(folder);
                     let name = match items.as_slice() {
@@ -77,11 +276,16 @@ pub(super) fn draggable<H: Host>(
                         [(file, _)] => file.leaf(),
                         _ => format!("{} items", items.len()),
                     };
-                    dragged.files.set(Some(Dropped::Rows {
+                    dragged.files.replace(Some(Dropped::Rows {
                         from: key,
                         root: folder.path.clone(),
                         items,
                     }));
+                    // A fast first motion can cross the edge before a drag-move event.
+                    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+                    if !inside(w, w.mouse_position()) {
+                        dragged.motion(host, w, _cx);
+                    }
                     Some(name)
                 })
                 .ok()
@@ -96,6 +300,23 @@ pub(super) fn draggable<H: Host>(
             })
         },
     )
+    .external_drag_payload(move |drag: &Dragged, _w, cx| {
+        #[cfg(any(windows, target_os = "macos"))]
+        if drag.scheduled.borrow().is_some() {
+            return None;
+        }
+        exporter
+            .update(cx, |host, cx| {
+                let paths = drag.paths(host);
+                cx.notify();
+                match paths? {
+                    Outgoing::Ready(paths) => Some(ExternalDragPayload::Files(paths)),
+                    Outgoing::Remote(..) => None,
+                }
+            })
+            .ok()
+            .flatten()
+    })
 }
 
 /// A subfolder must stand out from both the surrounding pane and its
@@ -202,3 +423,6 @@ impl Render for Preview {
         )
     }
 }
+
+#[cfg(test)]
+mod tests;

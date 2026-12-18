@@ -5,6 +5,7 @@ Summary: Two-pane file manager with built-in SFTP
 License: NOASSERTION
 URL: https://github.com/killedoxygen/elsewhere
 Suggests: openssh-clients
+Recommends: fuse3
 Requires: libxkbcommon-x11, libX11, libXcursor, libXi, libXrandr
 Requires: fontconfig, vulkan-loader, libglvnd-glx, libglvnd-egl, wayland-libs, xdg-utils
 
