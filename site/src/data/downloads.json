@@ -1,17 +1,17 @@
 {
-  "version": "0.0.1-dev.11",
+  "version": "0.0.1-rc.1",
   "prerelease": true,
   "sizes": {
-    "macos-arm64.dmg": 15669248,
-    "windows-x86_64.zip": 17059459,
-    "windows-arm64.zip": 16109626,
-    "linux-x86_64.AppImage": 23816696,
-    "linux-x86_64.deb": 18651100,
-    "linux-x86_64.rpm": 21359400,
-    "linux-x86_64.tar.gz": 25090673,
-    "linux-arm64.AppImage": 22358536,
-    "linux-arm64.deb": 16432580,
-    "linux-arm64.rpm": 20324945,
-    "linux-arm64.tar.gz": 23500573
+    "macos-arm64.dmg": 21335552,
+    "windows-x86_64.zip": 23112211,
+    "windows-arm64.zip": 21654767,
+    "linux-x86_64.AppImage": 29755896,
+    "linux-x86_64.deb": 23994380,
+    "linux-x86_64.rpm": 27243597,
+    "linux-x86_64.tar.gz": 31588591,
+    "linux-arm64.AppImage": 27978248,
+    "linux-arm64.deb": 21178796,
+    "linux-arm64.rpm": 26033161,
+    "linux-arm64.tar.gz": 29693135
   }
 }
