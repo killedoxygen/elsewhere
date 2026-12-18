@@ -81,19 +81,6 @@ impl Model {
             .remote_export(key, items)
             .map_err(|e| self.notice(e.to_string()))
             .ok()?;
-        if self.wayland.mount.is_none() && self.wayland.fallback.is_none() {
-            match Mount::new() {
-                Ok(mount) => self.wayland.mount = Some(mount),
-                Err(error) => eprintln!("Automatic Wayland file delivery unavailable: {error:#}"),
-            }
-        }
-        if let Some(mount) = &self.wayland.mount {
-            return mount
-                .offer(export, self.runtime.handle(), self.send.clone())
-                .map_err(|e| self.notice(e.to_string()))
-                .ok();
-        }
-
         // Sandboxes may disable FUSE. Prepare the exact selection for the
         // next gesture without changing the clipboard or exposing a partial.
         let (_, session) = export.session.as_ref()?;
@@ -115,6 +102,22 @@ impl Model {
                 _ => {}
             }
         }
+        // A failed, expired or superseded download must not disable FUSE
+        // for the rest of the session. Dropping its receiver cancels it.
+        self.wayland.fallback = None;
+        if self.wayland.mount.is_none() {
+            match Mount::new() {
+                Ok(mount) => self.wayland.mount = Some(mount),
+                Err(error) => eprintln!("Automatic Wayland file delivery unavailable: {error:#}"),
+            }
+        }
+        if let Some(mount) = &self.wayland.mount {
+            return mount
+                .offer(export, self.runtime.handle(), self.send.clone())
+                .map_err(|e| self.notice(e.to_string()))
+                .ok();
+        }
+
         let (tx, result) = async_channel::bounded(1);
         self.wayland.fallback = Some(Fallback {
             key,
@@ -146,17 +149,12 @@ impl Model {
     }
 }
 
-// fuser uses FUSERMOUNT_PATH or searches PATH. Avoid invoking a helper
-// supplied by a working directory or a user-writable tools directory.
+// fuser resolves the helper again on unmount. Require an absolute system
+// override for the lifetime of the mount, even when PATH looks safe now.
 fn system_helper() -> bool {
-    let candidate = std::env::var_os("FUSERMOUNT_PATH")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::split_paths(&std::env::var_os("PATH")?)
-                .map(|dir| dir.join("fusermount3"))
-                .find(|path| path.exists())
-        });
-    let Some(path) = candidate else { return false };
+    let Some(path) = std::env::var_os("FUSERMOUNT_PATH").map(PathBuf::from) else {
+        return false;
+    };
     matches!(
         path.to_str(),
         Some("/bin/fusermount3" | "/usr/bin/fusermount3")

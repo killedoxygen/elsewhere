@@ -159,6 +159,11 @@ impl Host for Desktop {
         self.states.get(&key).unwrap_or(&self.blank)
     }
 
+    #[cfg(target_os = "linux")]
+    fn drag_report(&self) -> impl Fn(String) + Send + 'static + use<> {
+        self.app.drag_report()
+    }
+
     fn remote_drag_paths(
         &mut self,
         key: Key,

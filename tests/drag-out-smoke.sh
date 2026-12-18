@@ -11,7 +11,7 @@ source "$(dirname "$0")/drag-fixture.sh"
 export TMPDIR="$root"
 
 mkdir -p "$XDG_CONFIG_HOME/elsewhere"
-printf '{"system_ssh":true,"bandwidth_kib":12}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
+printf '{"system_ssh":true}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
 echo nested > "$remote/assets/child.txt"
 echo special > "$local_dir/Z café #1.txt"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
@@ -35,7 +35,8 @@ window.drag_dest_add_uri_targets()
 def receive(widget, context, x, y, data, info, time):
     paths = [Gio.File.new_for_uri(uri).get_path() for uri in data.get_uris()]
     assert paths and all(Path(path).exists() for path in paths)
-    (root / "received").write_text("".join(path + "\n" for path in paths))
+    with (root / "received").open("a") as received:
+        received.writelines(path + "\n" for path in paths)
 
 window.connect("drag-data-received", receive)
 window.show_all()
@@ -43,7 +44,12 @@ Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text("untouched", -1)
 Gtk.main()
 PY
 receiver=$!
-trap 'kill "$receiver" 2>/dev/null || true; cleanup' EXIT
+finish() {
+    if [[ -n ${paused:-} ]]; then kill -CONT "$paused" 2>/dev/null || true; fi
+    kill "$receiver" 2>/dev/null || true
+    cleanup
+}
+trap finish EXIT
 timeout 10s xdotool search --sync --onlyvisible --name '^Drop target$' >/dev/null
 xdotool windowfocus "$win"
 
@@ -79,8 +85,14 @@ xdotool mouseup 1
 sleep .3
 test ! -e "$root/received"
 if compgen -G "$root/elsewhere-drag-*" >/dev/null; then exit 1; fi
+paused=$(cat "$root/studio.pid")
+kill -STOP "$paused"
 drag_file 810 116 1400 200
-sleep .2
+for _ in {1..100}; do
+    if compgen -G "$root/elsewhere-drag-*" >/dev/null; then break; fi
+    sleep .05
+done
+compgen -G "$root/elsewhere-drag-*" >/dev/null
 test ! -e "$root/received"
 # A second drag must not take XdndSelection away from the pending drop.
 pick_up 150 116
@@ -88,6 +100,8 @@ drag_to 1400 200
 key Escape
 xdotool mouseup 1
 test ! -e "$root/received"
+kill -CONT "$paused"
+paused=
 expect_file "$root/received"
 download=$(cat "$root/received")
 cmp "$download" "$remote/elsewhere.png"

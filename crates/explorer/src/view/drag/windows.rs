@@ -24,25 +24,22 @@ pub(super) fn start(paths: Outgoing, w: &Window, cx: &App) -> Task<()> {
         let Some(paths) = paths.resolve().await else {
             return;
         };
-        let started = window.update(cx, |_, w, cx| {
-            // SAFETY: this reads the button state on the window's UI thread.
-            unsafe { GetKeyState(VK_LBUTTON.0.into()) < 0 && cx.stop_active_drag(w) }
+        let result = drag(paths.paths, || {
+            window
+                .update(cx, |_, w, cx| {
+                    // SAFETY: this reads the button state on the window's UI thread.
+                    unsafe { GetKeyState(VK_LBUTTON.0.into()) < 0 && cx.stop_active_drag(w) }
+                })
+                .unwrap_or(false)
         });
-        if matches!(started, Ok(true)) {
-            // SAFETY: GPUI captured the mouse on button down. OLE needs
-            // to take its own capture and will handle release or Escape.
-            unsafe {
-                let _ = ReleaseCapture();
-            }
-            match drag(paths.paths) {
-                Ok(true) => {
-                    if let Some(keep) = paths.keep {
-                        keep();
-                    }
+        match result {
+            Ok(true) => {
+                if let Some(keep) = paths.keep {
+                    keep();
                 }
-                Ok(false) => {}
-                Err(error) => eprintln!("Could not start file drag: {error}"),
             }
+            Ok(false) => {}
+            Err(error) => eprintln!("Could not start file drag: {error}"),
         }
     })
 }
@@ -59,7 +56,7 @@ impl Drop for Ids {
     }
 }
 
-fn drag(paths: FileDragPaths) -> Result<bool> {
+fn drag(paths: FileDragPaths, handoff: impl FnOnce() -> bool) -> Result<bool> {
     let mut ids = Ids::default();
     // SAFETY: the paths are NUL-terminated UTF-16. Keep all parsed IDs and
     // COM objects alive until the synchronous Shell operation returns.
@@ -71,6 +68,12 @@ fn drag(paths: FileDragPaths) -> Result<bool> {
         }
         let items = SHCreateShellItemArrayFromIDLists(&ids.0)?;
         let data: IDataObject = items.BindToHandler(None, &BHID_DataObject)?;
+        // A vanished item can fail Shell preparation. Leave GPUI in control
+        // until the whole batch is ready, then let OLE take mouse capture.
+        if !handoff() {
+            return Ok(false);
+        }
+        let _ = ReleaseCapture();
         Ok(SHDoDragDrop(None, &data, None, DROPEFFECT_COPY)? == DROPEFFECT_COPY)
     }
 }

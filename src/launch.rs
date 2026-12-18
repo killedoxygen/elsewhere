@@ -2,6 +2,26 @@
 use engine::address::Request;
 use std::{ffi::OsString, path::PathBuf};
 
+// fuser takes its helper path from the environment, including at teardown.
+// Re-exec the same image once on Wayland to supply it without mutating the
+// running process's environment. If exec fails the two-drag fallback works.
+#[cfg(target_os = "linux")]
+pub fn pin_fuse_helper() {
+    use std::{env, os::unix::process::CommandExt, process::Command};
+    if env::var_os("FUSERMOUNT_PATH").is_some()
+        || (env::var_os("WAYLAND_DISPLAY").is_none() && env::var_os("WAYLAND_SOCKET").is_none())
+    {
+        return;
+    }
+    let mut args = env::args_os();
+    let error = Command::new("/proc/self/exe")
+        .arg0(args.next().unwrap_or_default())
+        .args(args)
+        .env("FUSERMOUNT_PATH", "/usr/bin/fusermount3")
+        .exec();
+    eprintln!("Could not pin the FUSE helper: {error}");
+}
+
 #[derive(Default)]
 pub struct Launch {
     pub folder: Option<PathBuf>,

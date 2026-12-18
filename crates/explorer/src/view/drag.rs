@@ -211,6 +211,7 @@ impl Dragged {
             paths,
             w,
             &host.state(self.from).outgoing,
+            host.drag_report(),
         )));
         #[cfg(target_os = "macos")]
         if let Some(paths) = paths {

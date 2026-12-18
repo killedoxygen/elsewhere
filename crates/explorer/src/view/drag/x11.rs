@@ -54,7 +54,12 @@ impl Release {
 }
 
 impl Source {
-    pub(super) fn start(paths: Option<Outgoing>, w: &GpuiWindow, release: &Release) -> Self {
+    pub(super) fn start(
+        paths: Option<Outgoing>,
+        w: &GpuiWindow,
+        release: &Release,
+        report: impl Fn(String) + Send + 'static,
+    ) -> Self {
         let (Some(paths), Ok(handle)) = (paths, HasWindowHandle::window_handle(w)) else {
             return Self(None);
         };
@@ -69,7 +74,7 @@ impl Source {
         source.moved(w);
         std::thread::spawn(move || {
             if let Err(error) = Session::new(origin).and_then(|session| session.run(rx, paths)) {
-                eprintln!("Could not drag files over X11: {error}");
+                report(format!("Couldn’t drop files: {error}"));
             }
         });
         source
@@ -187,6 +192,23 @@ impl Session {
         Ok(())
     }
 
+    fn is_receiver(&self, target: Target, requestor: Window) -> bool {
+        if requestor == target.window || requestor == target.proxy {
+            return true;
+        }
+        // Toolkits use hidden requestor windows. Only accept those on the
+        // same X connection as the negotiated destination or its proxy.
+        let clients = x11rb::protocol::res::query_clients(&self.x)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok());
+        clients.is_some_and(|reply| {
+            reply.clients.iter().any(|client| {
+                let owns = |id| id & !client.resource_mask == client.resource_base;
+                owns(requestor) && (owns(target.window) || owns(target.proxy))
+            })
+        })
+    }
+
     fn serve(&self, r: SelectionRequestEvent, uris: Option<&str>) -> Result<()> {
         let mut property = if r.property == NONE {
             r.target
@@ -238,14 +260,23 @@ impl Session {
         static SELECTION: Mutex<()> = Mutex::new(());
         let mut first = None;
         let mut queued = None;
+        let mut deadline = None;
+        let tick = Duration::from_millis(16);
         let _selection = loop {
             match SELECTION.try_lock() {
                 Ok(guard) => break guard,
                 Err(TryLockError::Poisoned(e)) => break e.into_inner(),
                 Err(TryLockError::WouldBlock) => {}
             }
+            if let Some(until) = deadline {
+                if Instant::now() >= until {
+                    anyhow::bail!("Another drop is in progress. Try again when it finishes.");
+                }
+                std::thread::sleep(tick);
+                continue;
+            }
             // Coalesce motion and still honor Escape or reentry immediately.
-            let event = match rx.recv_timeout(Duration::from_millis(16)) {
+            let event = match rx.recv_timeout(tick) {
                 Ok(event) => rx.try_iter().last().unwrap_or(event),
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => return Ok(()),
@@ -258,7 +289,7 @@ impl Session {
                     return Ok(());
                 };
                 queued = Some((target, point));
-                break SELECTION.lock().unwrap_or_else(|e| e.into_inner());
+                deadline = Some(Instant::now() + Duration::from_millis(500));
             }
         };
         self.drag(rx, paths, first, queued)
@@ -298,25 +329,37 @@ impl Session {
         let mut released = None;
         let mut dropped = false;
         let tick = Duration::from_millis(8);
-        loop {
+        'session: loop {
             while let Some(event) = self.x.poll_for_event()? {
                 match event {
                     Event::PropertyNotify(e) => time = e.time,
+                    Event::SelectionClear(_) if dropped => break 'session,
                     Event::SelectionClear(_) => return Ok(()),
                     Event::SelectionRequest(r)
-                        if r.selection == a.XdndSelection && target.is_some() =>
+                        if r.selection == a.XdndSelection && r.owner == self.owner =>
                     {
-                        if r.target == a.UriList && uris.is_none() {
+                        if r.target == a.UriList
+                            && !target.is_some_and(|t| self.is_receiver(t, r.requestor))
+                        {
+                            self.serve(r, None)?;
+                        } else if r.target == a.UriList && uris.is_none() {
                             requests.push(r);
                         } else {
                             self.serve(r, uris.as_deref())?;
                         }
                     }
                     Event::ClientMessage(e)
-                        if target.is_some_and(|t| t.window == e.data.as_data32()[0]) =>
+                        if e.window == self.owner
+                            && e.format == 32
+                            && target.is_some_and(|t| t.window == e.data.as_data32()[0]) =>
                     {
                         if e.type_ == a.XdndFinished && dropped {
-                            return Ok(());
+                            if target.is_some_and(|t| t.version >= 5)
+                                && e.data.as_data32()[1] & 1 == 0
+                            {
+                                return Ok(());
+                            }
+                            break 'session;
                         }
                         if e.type_ == a.XdndStatus && accepted.is_none() {
                             if let (Some(t), Some(point)) = (target, pending.take()) {
@@ -362,7 +405,7 @@ impl Session {
                 let elapsed = Instant::now().duration_since(start);
                 if dropped {
                     if elapsed > Duration::from_secs(5) {
-                        return Ok(());
+                        break;
                     }
                     std::thread::sleep(tick);
                     continue;
@@ -386,9 +429,6 @@ impl Session {
                 }
                 if accepted == Some(true) && uris.is_some() {
                     self.send(t, a.XdndDrop, [0, time, 0, 0])?;
-                    if let Some(keep) = keep.take() {
-                        keep();
-                    }
                     dropped = true;
                     released = Some(Instant::now());
                 }
@@ -420,7 +460,7 @@ impl Session {
                     pos
                 }
             };
-            if last == Some(pos) {
+            if released.is_none() && last == Some(pos) {
                 continue;
             }
             let (over, point) = self.target(pos)?;
@@ -428,6 +468,10 @@ impl Session {
                 && (over != Some(expected) || point != at)
             {
                 return Ok(());
+            }
+            // Stacking and window origins can change under a still pointer.
+            if last.is_some() && target == over && last_point == point {
+                continue;
             }
             last = Some(pos);
             last_point = point;
@@ -455,5 +499,11 @@ impl Session {
                 }
             }
         }
+        // Versions 3 and 4 have no success bit. A receiver may also start
+        // reading without ever sending Finished. Preserve those files.
+        if let Some(keep) = keep {
+            keep();
+        }
+        Ok(())
     }
 }

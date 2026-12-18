@@ -28,6 +28,11 @@ pub(super) struct DesktopExport {
 }
 
 impl Model {
+    #[cfg(target_os = "linux")]
+    pub fn drag_report(&self) -> impl Fn(String) + Send + 'static + use<> {
+        self.send.report()
+    }
+
     pub(super) fn desktop_export(&self, items: Vec<(Node, Kind)>) -> DesktopExport {
         DesktopExport {
             items,

@@ -270,6 +270,11 @@ pub trait Host: Sized + 'static {
     fn folder(&self, key: Key) -> Option<&Folder>;
     fn look(&self, key: Key) -> Look;
     fn state(&self, key: Key) -> &State;
+    /// Report a failure after the gesture has left the source window.
+    #[cfg(target_os = "linux")]
+    fn drag_report(&self) -> impl Fn(String) + Send + 'static + use<Self> {
+        |message| eprintln!("{message}")
+    }
     /// Local paths for a native handoff, or a cancellable download when
     /// the platform can negotiate the transfer asynchronously.
     fn remote_drag_paths(
