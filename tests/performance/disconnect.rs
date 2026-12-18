@@ -1,8 +1,7 @@
 //! Cut only the SSH process owned by a disposable fixture. Never run on a live host.
-use crate::model::PaneId;
 use crate::{
     launch::Launch,
-    model::{Model, Status},
+    model::{Model, PaneId, Place, Status},
 };
 use anyhow::{Result, ensure};
 use engine::transfer::{Node, Policy};
@@ -64,12 +63,10 @@ fn interrupted_copies() -> Result<()> {
         },
         wake,
     )?;
-    let mut asking = app.folders.front(PaneId::SECOND).id;
+    let asking = app.folders.front(PaneId::SECOND).id;
     app.connect(asking, "fixture".into());
     wait(&mut app, |a| !a.pool.is_empty())?;
-    let second = app
-        .folders
-        .open(PaneId::SECOND, crate::model::Place::Asking);
+    let second = app.folders.open(PaneId::SECOND, Place::Asking);
     app.connect(second, "fixture".into());
     wait(&mut app, |a| {
         a.folders.on_host("fixture").count() == 2
@@ -109,14 +106,15 @@ fn interrupted_copies() -> Result<()> {
             app.close_tab(second);
             ensure!(app.folders.front(PaneId::SECOND).id == asking && app.pool.len() == 1);
             let alive = std::sync::Arc::downgrade(&app.pool["fixture"]);
+            // Keep the pane open while closing its last tab on this host.
+            let picker = app.folders.open(PaneId::SECOND, Place::Asking);
             app.close_tab(asking);
             ensure!(app.folders.on_host("fixture").next().is_none());
             ensure!(
                 app.pool.contains_key("fixture"),
                 "closing a tab interrupted a running copy"
             );
-            asking = app.folders.front(PaneId::SECOND).id;
-            app.connect(asking, "fixture".into());
+            app.connect(picker, "fixture".into());
             ensure!(alive.ptr_eq(&std::sync::Arc::downgrade(&app.pool["fixture"])));
         }
         if upload {

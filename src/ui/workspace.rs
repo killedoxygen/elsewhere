@@ -110,7 +110,7 @@ impl Desktop {
                 Stage::Lost => area
                     .child(view::headings(self, id, cx))
                     .child(div().flex_1().min_h_0().child(view::folder(self, id, cx)))
-                    .child(Reveal::Inline.show(("lost", id), self.lost(id, cx))),
+                    .child(Reveal::Inline.show(("lost", id), self.lost(side, cx))),
             };
             layout = layout.child(
                 col()
@@ -168,46 +168,52 @@ impl Desktop {
     }
 
     /// A host that stopped answering keeps its last listing, and says so under it.
-    fn lost(&self, id: TabId, cx: &Context<Self>) -> Div {
+    fn lost(&self, side: PaneId, cx: &Context<Self>) -> Div {
         let p = self.palette;
-        let Some(tab) = self.app.folders.tab(id) else {
-            return div();
+        let tab = self.app.folders.front(side);
+        let host = tab.host().unwrap_or_default();
+        let name = words::paths::host_label(&self.app.book, host);
+        let connecting = self.app.connecting_to(host);
+        let error = tab.ask.error.as_deref();
+        let (status, action) = if connecting || self.app.retrying(host) {
+            (format!("Reconnecting to {name}…"), "Retry now")
+        } else {
+            let status = match error.map(words::errors::connecting) {
+                None | Some("") => format!("Disconnected from {name}."),
+                Some(reason) => reason.to_owned(),
+            };
+            (status, "Reconnect")
         };
-        let host = tab.host().unwrap_or_default().to_owned();
-        let name = words::paths::host_label(&self.app.book, &host);
-        let retrying = self.app.retrying(&host);
-        let (say, qualify) = match &tab.ask.error {
-            Some(error) => (format!("{name} did not come back."), error.clone()),
-            None if self.app.crossing(&host) > 0 => (
-                format!("{name} stopped answering."),
-                "What was crossing will carry on when it is back.".into(),
-            ),
-            None => (
-                format!("{name} stopped answering."),
-                "This is how the folder looked when it was last read.".into(),
-            ),
-        };
-        let mut foot = row()
+        let rect = self.layout.rect(side);
+        let at_corner = rect.x == 0. && rect.y + rect.height >= self.layout.height;
+        let foot = row()
             .flex_none()
             .w_full()
             .min_h(px(44.))
             .px(px(16.))
+            .when(at_corner, |s| s.pl(px(CORNER_CLEARANCE + metric::INSET)))
             .py(px(10.))
             .gap(px(10.))
             .border_t_1()
             .border_color(p.line)
-            .child(self.sentence(say, qualify).flex_1());
-        foot = if retrying {
-            foot.child(detail("Trying again…", p.ink_3).flex_none())
-        } else {
-            foot.child(
-                button("Reconnect", p)
-                    .bg(p.pill)
-                    .font_weight(STRONG)
-                    .action(("reconnect", id), cx, Action::Reconnect(host)),
-            )
-        };
-        foot
+            .child(
+                label(status.clone())
+                    .flex_1()
+                    .id(("lost-status", tab.id))
+                    .role(Role::Status)
+                    .aria_label(status)
+                    .hint_at(error.unwrap_or(host).to_owned(), p, Anchor::TopCenter),
+            );
+        let retry = button(action, p).bg(p.pill).font_weight(STRONG);
+        if connecting {
+            return foot.child(retry.opacity(0.45));
+        }
+        let reconnect = Action::Reconnect(host.to_owned());
+        foot.child(
+            retry
+                .action(("reconnect", tab.id), cx, reconnect)
+                .button_label(action),
+        )
     }
 
     /// Say the thing, then qualify it in a quieter tone, as one run of text that wraps.

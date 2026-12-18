@@ -83,9 +83,11 @@ impl Model {
                 Event::Update(id, state, notes) => self.update_result(id, state, notes),
                 Event::MacSetup(result) => self.updates.finish_setup(result),
                 Event::SignIn(id, challenge) => {
-                    if self.attempts.values().any(|attempt| attempt.id == id)
+                    if let Some(attempt) =
+                        self.attempts.values_mut().find(|attempt| attempt.id == id)
                         && !challenge.respond.is_closed()
                     {
+                        attempt.prompted = true;
                         self.sign_in.push_back((id, challenge));
                     }
                 }
@@ -175,7 +177,7 @@ impl Model {
             self.start_next();
         }
         self.flush_completions(finished);
-        self.retry_due();
+        self.retry_due(false);
         self.read_branches();
     }
 

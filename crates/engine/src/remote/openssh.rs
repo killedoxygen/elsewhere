@@ -1,6 +1,6 @@
 //! System OpenSSH adapter for SSH configuration, WSL and managed connections.
 pub(super) mod identity;
-use super::{Remote, sftp_config};
+use super::{Remote, native::LoginStopped, sftp_config};
 use crate::hosts::Destination;
 use anyhow::{Context, Result, bail};
 use russh_sftp::client::SftpSession;
@@ -87,6 +87,15 @@ impl Remote {
                     tokio::time::timeout(Duration::from_millis(300), errors).await
                     && !message.is_empty()
                 {
+                    // OpenSSH uses the same exit status for outages and rejected logins.
+                    let lower = message.to_ascii_lowercase();
+                    if lower.contains("permission denied")
+                        || lower.contains("too many authentication failures")
+                        || lower.contains("host key verification failed")
+                        || lower.contains("remote host identification has changed")
+                    {
+                        return Err(LoginStopped(message).into());
+                    }
                     bail!("{message}");
                 }
                 return Err(err);

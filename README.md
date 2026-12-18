@@ -180,7 +180,9 @@ For a new file on the same SFTP connection, Elsewhere can ask the server to [cop
 
 Built-in SSH can reuse a private key selected for a single-step login for the life of that session. Each additional connection uses the original address and checks the server fingerprint. On Linux and macOS, system OpenSSH must report a matching endpoint, account, server key and user key for each noninteractive login. Existing OpenSSH control socket settings take precedence. If additional connections are unavailable, the copy continues over the original connection.
 
-After a connection drops, Elsewhere reconnects with increasing delays. A transfer can restart automatically up to three times. If that fails, **Transfers** shows the reason and lets you retry when the connection is stable. Elsewhere checks the saved portion against the source before reusing it. If the source changed or the bytes disagree, choose **Start over** to discard the partial copy. See [provider limits and recovery](docs/automation.md#provider-limits) for differences between servers.
+After a connection drops, Elsewhere keeps trying while a tab or active transfer needs the host. The delay starts at one second and doubles up to 30 seconds. Returning to the window can bring the next attempt forward. Choose **Retry now** to skip the wait. If you cancel sign-in or the server rejects it, choose **Reconnect** when you’re ready.
+
+A transfer can restart automatically up to three times. If that fails, **Transfers** shows the reason and lets you retry when the connection is stable. Elsewhere checks the saved portion against the source before reusing it. If the source changed or the bytes disagree, choose **Start over** to discard the partial copy. See [provider limits and recovery](docs/automation.md#provider-limits) for differences between servers.
 
 ## How the code is laid out
 

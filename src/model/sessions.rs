@@ -10,6 +10,8 @@ use tokio::task::JoinHandle;
 pub(super) struct Attempt {
     pub id: u64,
     pub handle: JoinHandle<()>,
+    /// A failed interactive login must not bring the prompt back on a timer.
+    pub prompted: bool,
     /// The tabs that will show this host when it answers.
     pub tabs: Vec<TabId>,
 }
@@ -20,8 +22,8 @@ pub(super) struct Opened {
 }
 
 pub(super) struct Retry {
-    tries: u8,
-    next: Instant,
+    since: Instant,
+    delay: Duration,
 }
 
 impl Model {
@@ -248,6 +250,7 @@ impl Model {
             Attempt {
                 id,
                 handle,
+                prompted: false,
                 tabs: tab.into_iter().collect(),
             },
         );
@@ -312,7 +315,7 @@ impl Model {
         }
         let attempt = self.attempts.get_mut(&host).expect("the attempt was found");
         attempt.tabs.retain(|&waiting| waiting != tab);
-        if attempt.tabs.is_empty() {
+        if attempt.tabs.is_empty() && !self.retries.contains_key(&host) {
             self.stop_attempt(&host);
         }
     }
@@ -344,9 +347,14 @@ impl Model {
     /// How many transfers are still under way to or from a host.
     pub fn crossing(&self, host: &str) -> usize {
         self.jobs
+            .group(Group::Active)
             .iter()
-            .filter(|job| job.pending() && job.task.hosts().any(|h| h == host))
+            .filter(|&i| self.jobs[i].task.hosts().any(|h| h == host))
             .count()
+    }
+
+    fn needs_session(&self, host: &str) -> bool {
+        self.folders.on_host(host).next().is_some() || self.crossing(host) > 0
     }
 
     /// Close a host's session and every tab that shows it. What was crossing is paused and
@@ -375,16 +383,16 @@ impl Model {
             self.close_comparison();
         }
         self.cancel_open(id);
-        let Some(tab) = self.folders.close(id) else {
-            return;
-        };
-        if let Some(host) = tab.host()
-            && self.folders.on_host(host).next().is_none()
-            && self.crossing(host) == 0
+        if let Some(tab) = self.folders.close(id)
+            && let Some(host) = tab.host()
+            && !self.needs_session(host)
         {
             self.pool.remove(host);
             self.homes.remove(host);
             self.retries.remove(host);
+            if self.attempts.get(host).is_some_and(|a| a.tabs.is_empty()) {
+                self.stop_attempt(host);
+            }
             if self.linked.as_ref().is_some_and(|pair| pair.host == host) {
                 self.linked = None;
             }
@@ -407,35 +415,41 @@ impl Model {
         let attempt = self
             .remove_attempt(&host)
             .expect("the attempt was just found");
+        // Capture existing tabs before any new ones arrive on the same host.
+        let back: Vec<_> = self.folders.on_host(&host).map(|t| t.id).collect();
+        let waiting = !attempt.tabs.is_empty();
+        if !waiting && back.is_empty() && self.crossing(&host) == 0 {
+            self.retries.remove(&host);
+            return;
+        }
         let opened = match result {
             Ok(o) => o,
             Err(error) => {
                 let message = format!("{error:#}");
-                if !attempt.tabs.is_empty()
-                    && !self.restoring.contains(&id)
-                    && !error.is::<LoginStopped>()
-                {
+                let stopped = attempt.prompted || error.is::<LoginStopped>();
+                if waiting && !self.restoring.contains(&id) && !stopped {
                     self.catalog.outcome(&self.hosts, &host, Some(&message));
                 }
-                if error.is::<LoginStopped>() {
-                    self.retries.remove(&host);
-                }
-                if self.retries.contains_key(&host) {
-                    self.schedule_retry(host.clone())
-                } else {
-                    self.pause_waiting(&host);
-                }
-                let waiting = !attempt.tabs.is_empty();
-                for tab in attempt.tabs {
-                    if let Some(tab) = self.folders.tab_mut(tab) {
+                for id in attempt.tabs {
+                    if let Some(tab) = self.folders.tab_mut(id) {
                         tab.ask.address = Request::new(&host, tab.wanted.take()).address();
                         tab.ask.cursor = None;
                         tab.ask.error = Some(message.clone());
                         tab.ask.started = None;
                     }
                 }
-                if !waiting && self.folders.on_host(&host).next().is_none() {
-                    self.notice(message);
+                if !stopped && (self.retrying(&host) || (!waiting && !back.is_empty())) {
+                    return self.schedule_retry(host);
+                }
+                self.retries.remove(&host);
+                self.pause_waiting(&host);
+                if !waiting && back.is_empty() {
+                    return self.notice(message);
+                }
+                for id in back {
+                    if let Some(tab) = self.folders.tab_mut(id) {
+                        tab.ask.error = Some(message.clone());
+                    }
                 }
                 return;
             }
@@ -450,13 +464,6 @@ impl Model {
             let path = self.folders.tab_mut(*tab).and_then(|tab| tab.wanted.take());
             self.arrive(*tab, &host, path.as_deref());
         }
-        // The tabs this host was lost from pick up where they were.
-        let back: Vec<TabId> = self
-            .folders
-            .on_host(&host)
-            .filter(|tab| !attempt.tabs.contains(&tab.id))
-            .map(|tab| tab.id)
-            .collect();
         for id in back {
             if let Some(tab) = self.folders.tab_mut(id) {
                 tab.ask.error = None;

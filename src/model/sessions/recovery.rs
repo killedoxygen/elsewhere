@@ -1,4 +1,4 @@
-//! A host that stops answering is tried again a few times before the user is asked to.
+//! Keep one retry schedule per lost session, shared by its tabs and transfers.
 use super::*;
 
 impl Model {
@@ -11,71 +11,52 @@ impl Model {
             return;
         }
         self.pool.remove(&host);
-        let showing: Vec<TabId> = self.folders.on_host(&host).map(|tab| tab.id).collect();
-        for id in showing {
-            if let Some(tab) = self.folders.tab_mut(id) {
-                // Whatever was being read from it will never arrive.
-                tab.folder.generation += 1;
-                tab.folder.loading = false;
-                tab.ask.error = None;
-            }
+        for tab in self.folders.iter_mut().filter(|t| t.host() == Some(&host)) {
+            // Whatever was being read from it will never arrive.
+            tab.folder.generation += 1;
+            tab.folder.loading = false;
+            tab.ask.error = None;
         }
         self.schedule_retry(host);
     }
 
-    pub(in crate::model) fn schedule_retry(&mut self, host: String) {
-        let tries = self.retries.get(&host).map_or(0, |r| r.tries + 1);
-        if tries >= 4 {
-            self.retries.remove(&host);
-            self.pause_waiting(&host);
-            let message = format!("Couldn’t reconnect to {host}. Resume when you’re back online.");
-            let mut shown = false;
-            for tab in self.folders.iter_mut().filter(|t| t.host() == Some(&host)) {
-                tab.ask.error = Some(message.clone());
-                shown = true;
-            }
-            if !shown {
-                self.notice(message);
-            }
-            return;
-        }
-        let delay = Duration::from_secs(1 << tries);
-        self.retries.insert(
-            host,
-            Retry {
-                tries,
-                next: Instant::now() + delay,
-            },
-        );
+    pub(super) fn schedule_retry(&mut self, host: String) {
+        let delay = self.retries.get(&host).map_or(Duration::from_secs(1), |r| {
+            (r.delay * 2).min(Duration::from_secs(30))
+        });
+        let since = Instant::now();
+        self.retries.insert(host, Retry { since, delay });
         self.wake_after(delay);
     }
 
-    /// Whether a lost host is still being tried without being asked.
     pub fn retrying(&self, host: &str) -> bool {
-        self.retries.contains_key(host) || self.attempts.contains_key(host)
+        self.retries.contains_key(host)
     }
 
-    pub(in crate::model) fn retry_due(&mut self) {
-        let Some((host, when)) = self
-            .retries
-            .iter()
-            .filter(|(h, _)| !self.attempts.contains_key(*h))
-            .map(|(h, r)| (h.clone(), r.next))
-            .min_by_key(|(_, t)| *t)
-        else {
-            return;
-        };
-        if when > Instant::now() {
-            return;
+    pub fn connecting_to(&self, host: &str) -> bool {
+        self.attempts.contains_key(host)
+    }
+
+    /// One wake can cover several hosts. On activation shorten long waits.
+    pub fn retry_due(&mut self, activated: bool) {
+        let mut due = Vec::new();
+        for (host, retry) in &self.retries {
+            let elapsed = retry.since.elapsed();
+            let ready = elapsed >= retry.delay || (activated && elapsed >= Duration::from_secs(5));
+            if ready && !self.connecting_to(host) {
+                due.push(host.clone());
+            }
         }
-        self.reopen(&host);
+        for host in due {
+            self.reopen(&host);
+        }
     }
 
-    /// Open a host's session again for whatever is waiting on it.
     pub(in crate::model) fn reopen(&mut self, host: &str) {
-        if self.attempts.contains_key(host) {
-            return;
+        if !self.needs_session(host) {
+            self.retries.remove(host);
+        } else {
+            self.open_request(Request::new(host, None), None);
         }
-        self.open_request(Request::new(host, None), None);
     }
 }

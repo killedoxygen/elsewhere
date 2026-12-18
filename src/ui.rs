@@ -147,7 +147,8 @@ impl Desktop {
         .detach();
         cx.observe_window_activation(window, |this, w, _| {
             if w.is_window_active() {
-                this.app.reload_hosts()
+                this.app.reload_hosts();
+                this.app.retry_due(true);
             }
         })
         .detach();
