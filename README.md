@@ -83,11 +83,17 @@ Simple SSH aliases with a literal `HostName` and optional `User` and `Port` can 
 
 ## Work with files
 
-Use **Back**, **Forward** and **Up** to the left of the tabs. Going up highlights the folder you left. Click the tab name to edit its path, or the chevron to see its parents and copy the path. Right-click a folder to open it in a background tab or another pane.
+Use **Back**, **Forward** and **Up** to the left of the tabs. Going up highlights the folder you left. Click the tab name to edit its path, or the chevron to see its parents and copy the path. Right-click a folder to open it in a background tab or another pane. When there’s room, the toolbar shows a clickable path. Click a parent to go there, the last folder to edit the path, or **…** in the path to see earlier folders.
+
+Elsewhere watches visible local folders for changes from other apps. While you type a new name, use a menu or drag a file, it waits to update the rows. It checks visible remote folders every 30 seconds while the window is active. Use **Refresh** for an immediate check.
 
 Use **New folder** and **Search subfolders** on the right. In narrow panes those commands move to **More**, and the tab chevron holds **Back** and **Forward**.
 
-On the right, **View** switches between List, Icons, Tree and Columns. Choose **More → Both folders** to compare, pair or swap the two most recently focused panes. Right-click a folder or its background and choose **Pin to sidebar** to keep it under **Here** or its remote device.
+On the right, **View** switches between List, Icons, Tree and Columns. Choose **More → Both folders** to compare, pair or swap the two most recently focused panes.
+
+Right-click a folder or its background and choose **Pin to sidebar** to keep it under **Here** or its remote device. Drag a pin onto another pin on the same device to change their order, or choose **Move pin up** or **Move pin down** from the folder’s menu. This changes only the order of shortcuts.
+
+Mounted drives appear in the sidebar and folder picker. Use the eject button next to removable media and wait for confirmation before disconnecting. Elsewhere checks for active transfers and asks the operating system to eject without forcing a dismount. Linux uses **gio**, macOS uses **diskutil** and Windows uses Explorer through PowerShell.
 
 Open **Settings** with the sliders at the bottom left. Press Ctrl+F to find a setting. With the sidebar hidden, the sliders turn into a back arrow. Click it to return to the same tabs and selection.
 
@@ -97,7 +103,9 @@ In a PDF, type a page number and press **Enter** to jump there. **Home** and **E
 
 Elsewhere renders PDFs locally in an isolated WebAssembly instance with no access to the network or other files. The preview displays static pages and does not run document scripts, follow links or open attachments. Local files and SFTP supply just the parts the renderer requests. For S3 and WebDAV, Elsewhere checks each range against the same strong ETag to avoid combining different file versions. FTP and servers without ranges or a strong ETag require a temporary download, limited to 256 MiB. The renderer accepts files smaller than 4 GiB. Memory, time and read limits can stop a particularly complex page.
 
-Drag files to any pane, onto a subfolder, or straight onto a tab. You can start a download while an upload is running. Each drop copies only to the destination under the pointer. Esc cancels the drag and keeps your selection. When space runs out, the focused pane fills the window. Use Tab or the layout menu to switch panes. The arrangement returns when the window grows.
+Drag files to a pane, subfolder, tab, or sidebar folder on a connected device. The label under the pointer shows the operation and destination. **Dragging copies by default.** To move files within Elsewhere, pick them up, then hold **Shift** until you release the mouse. Release Shift first to copy instead. Dropping back into the original folder does nothing. Esc cancels the drag and keeps your selection.
+
+When space runs out, the focused pane fills the window. Use Tab or the layout menu to switch panes. The arrangement returns when the window grows.
 
 To copy to several folders at once, right-click a background tab in the destination pane and choose **Add as extra destination**. Use Ctrl+Enter to send to the open folder and any checked tabs in its pane. With more than two panes, choose the destination first.
 
@@ -135,6 +143,8 @@ Use Command in place of Ctrl on macOS.
 | F2 | Rename in the row, or part of several names at once |
 | Ctrl+N, Ctrl+Shift+N | New file, new folder |
 | Del | Move to the Trash here, or delete elsewhere after asking |
+| Ctrl+Z | Undo the last reversible file operation |
+| Ctrl+Shift+Z | Redo it (also Ctrl+Y on Windows and Linux) |
 | Ctrl+I | Info and permissions |
 | F10 | Workspace menus |
 | Shift+F10 / Ctrl+Shift+F10 | Selection menu / folder menu |
@@ -146,7 +156,7 @@ Use Command in place of Ctrl on macOS.
 | Ctrl+, | Settings |
 | ? | Every key |
 
-You can drop desktop files onto any folder, or drag local and remote files and folders straight into another app, including a browser’s upload area. Elsewhere downloads remote items automatically and hands them over together when every file is ready. This leaves your clipboard alone.
+Files dropped from another application are always copied. When dragging out of Elsewhere, check the operation shown by the receiving app. Elsewhere downloads remote items automatically and hands them over together when every file is ready. This leaves your clipboard alone.
 
 On Linux, release the mouse as soon as you reach the target. On Wayland, Elsewhere uses a private, read-only FUSE mount. The receiving app gets the filenames immediately. Its first access starts the download and waits until the whole selection is ready. Some apps inspect files while you hover. Unopened offers expire after two minutes. If FUSE is unavailable, Elsewhere downloads the selection and prompts you to drag it again within two minutes.
 
@@ -168,7 +178,11 @@ In **Compare**, expand a folder and tick each file on the side you want to send 
 
 Folder copies include hidden files and skip links and special files. When a move needs a copy, Elsewhere checks the published files against the originals before removing anything. Skipped items, conflicts and interrupted copies leave the originals in place. Cleanup removes only the files it checked and then empty folders. If a server refuses a removal during cleanup, check both locations.
 
-Local deletion uses the Trash by default. Remote deletion asks first and is permanent. Elsewhere refuses recursive WebDAV deletion because it cannot limit the server’s deletion to the reviewed items.
+Local deletion uses the Trash by default. Open **Trash** in the sidebar or under **More** and choose **Put Back** beside an item to restore it at its original path. Move any conflicting file aside first. On macOS, Elsewhere lists items it moved to Trash and needs permission to access them. Finder can restore other items.
+
+**More** names the operation you can undo or redo. Each window keeps up to 64 changes in memory, including local creation, renaming, moves on the same volume, Trash, Put Back and fresh copies to local destinations. Undoing a copy moves it to Trash. Elsewhere checks file identity, size and modification time and refuses to trash a copied folder whose contents changed. Replacements, merged folders, remote changes, cross-volume moves and permanent deletions stay outside Undo.
+
+Remote deletion asks first and is permanent. Elsewhere refuses recursive WebDAV deletion because it cannot limit the server’s deletion to the reviewed items.
 
 Select several entries and press F2 to replace part of each name, with every new name shown before anything changes. For Unix and SFTP folders, choose **Include everything inside** in **Info and permissions** to count how many items would change. This applies the same permissions to files and folders, including hidden ones. Links and special files are skipped.
 
@@ -176,7 +190,7 @@ Select several entries and press F2 to replace part of each name, with every new
 
 **Files at once** limits concurrent file copies in the window, including files inside folders. Enter 0 for automatic scheduling. **Keep dates on local and SFTP files** preserves modification times when the source provides them. SFTP stores whole seconds.
 
-**Remember where I have been** stores recent folders and transfer history on this device. Enable **Reopen tabs on launch** to restore panes, split positions and tabs and reconnect on the next launch. Explicit startup paths and additional windows open independently. Turning history off clears saved tabs and disables recovery across launches. Saved folder pairs are kept separately.
+The connection picker shows saved sites and pairs without keeping a list of recent destinations. **Keep transfer history** stores transfers on this device. Enable **Reopen tabs on launch** to restore panes, split positions and tabs and reconnect on the next launch. Explicit startup paths and additional windows open independently. Turning history off clears saved tabs and disables recovery across launches. Saved folder pairs are kept separately.
 
 ## Long-distance transfers
 

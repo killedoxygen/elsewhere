@@ -10,21 +10,25 @@ A normal launch opens Home or the requested local folder. The sidebar, tab close
 
 Elsewhere already has list, icons, tree and columns views, thumbnail loading, Space previews, clipboard operations, drag and drop across apps, batch rename, recursive name search and a transfer queue. Its strongest advantage is what happens when two locations meet. It can compare folders, review replacements, resume copies and check a move before removing the source. Keep these capabilities available from the same window and use plain actions like **Copy to Downloads** whenever the destination is known.
 
+### Reliability and navigation
+
+The [folder watcher](../src/model/live.rs) shares subscriptions across visible local folders and refreshes active remote views periodically. A refresh should preserve the current selection and scroll position. Edits, open menus and drag targets take priority over background reads.
+
+The [operation history](../src/model/undo.rs) records completed local changes. Undoing a new file, folder or copy uses the system Trash. **Put Back** uses [a receipt for an individual item](../crates/engine/src/files/bin.rs) so two files deleted from the same path can be distinguished. A conflicting name stops the restore. On macOS in-app recovery covers items trashed through Elsewhere.
+
+Dragging copies by default. Shift requests a move within Elsewhere. Local moves on the same disk use a rename. Copies across devices must finish verification before source removal. Tabs, the sidebar and clickable breadcrumbs keep destinations within reach. People can reorder pins and eject removable drives. Saved choices and available devices belong in the picker. Recent files and destinations stay out.
+
 ## What I would build next
 
-### 1. Make the folder trustworthy
+### 1. Extend recovery and test file fidelity
 
-**Live updates come first.** A browser finishes a download while Downloads is open. The file should appear immediately, stay selected through a rename and disappear if another app moves it. Today the [folder model](../src/model/folders/browse.rs) refreshes after known changes and on request. Add one shared watcher per visible local directory, coalesce bursts, and reconcile on focus or missed events. Preserve the scroll anchor, selection and inline edits. Give remote folders a visible refresh state and respect connection costs.
-
-**Make mistakes reversible.** The [Trash notification](../src/ui/notices.rs) offers a brief undo where [restore is supported](../crates/engine/src/files.rs). macOS currently requires recovery outside Elsewhere. Add a Trash location with Put Back, then an operation history with named Undo and Redo actions for rename, create, move and copy. Record completed items, including partial successes. Check identity and changes before reversing anything. Never remove a copy that someone has since edited. Show permanent deletion explicitly on providers without recovery.
-
-**Make copy and move predictable.** Today dragging copies. Show the operation and destination under the pointer, offer a move modifier and keep cross-server moves explicit. Explain skipped links before a large copy. Test packages, aliases, symlinks, tags, permissions, extended attributes and timestamps on each filesystem. Warn before a destination loses meaningful metadata.
+Keep overwrites, remote edits and cross-volume moves out of Undo until each provider can preserve and verify earlier versions. Explain skipped links before a large copy. Test packages, aliases, symlinks, tags, permissions, extended attributes and timestamps on each filesystem. Warn before a destination loses meaningful metadata.
 
 The release test is to download, rename, move and undo a folder of mixed files while a second app edits one of them. Every changed or skipped item must be accounted for.
 
 ### 2. Finish navigation and desktop integration
 
-Put mounted disks, network shares, cloud storage, free space and safe eject in the sidebar. Let users drag folders into Favorites, reorder them and drop files onto them. Offer Recents only when history is enabled. Show clickable path segments when space allows. Remember the view and sort order per folder.
+Show free space, network shares and cloud availability alongside mounted drives. Remember the view and sort order per folder.
 
 Make **New window**, **Open with**, **Share**, **Show in folder** and **Open in Terminal** easy to find. Support dragging tabs to reorder them or move them between windows. Add Reopen Closed Tab and restore the folder, selection and scroll position. Keep saved sessions free of credentials and half-typed addresses.
 
