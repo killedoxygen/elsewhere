@@ -34,6 +34,10 @@ async fn protocol_round_trip() -> Result<()> {
         };
         let folder = root.child("data set")?;
         folder.create_dir(&engine.pool).await?;
+        if a.protocol == Protocol::Ftp {
+            // The fixture drops this MLST. The next one must reconnect and fall back to MLSD.
+            assert!(root.child("disconnect")?.stamp(&engine.pool).await.is_err());
+        }
         assert_eq!(
             folder.stamp(&engine.pool).await?.unwrap().kind,
             Kind::Folder

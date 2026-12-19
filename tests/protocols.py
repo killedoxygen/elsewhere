@@ -25,6 +25,8 @@ from pyftpdlib.ioloop import IOLoop
 from pyftpdlib.servers import FTPServer
 from wsgidav.wsgidav_app import WsgiDAVApp
 
+from cargo_artifact import executable
+
 logging.disable(logging.INFO)
 HOST = '127.0.0.1'
 
@@ -65,6 +67,13 @@ def ftp(root, tls):
         keyfile = str(root / 'key.pem')
         tls_control_required = tls
         tls_data_required = tls
+
+        def ftp_MLST(self, path):
+            if Path(path).name == "disconnect":
+                return self.close()
+            if not tls and Path(path).name == "data set":
+                return self.respond("502 MLST unsupported")
+            return super().ftp_MLST(path)
     Handler.authorizer.add_user('alice', 'fixture', str(folder), perm='elradfmwMT')
     server = FTPServer((HOST, 0), Handler, ioloop=IOLoop())
     # Join the poller before closing its kqueue on macOS.
@@ -164,8 +173,7 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup:
                ELSEWHERE_PROTOCOL_FIXTURES=' '.join(addresses))
     build = subprocess.check_output(['cargo', 'test', '--locked', '--no-run', '--message-format=json'])
     # The protocol round trip is one of the engine crate's tests.
-    test = next(x['executable'] for x in map(json.loads, build.splitlines())
-                if x.get('executable') and x['target']['name'] == 'engine')
+    test = executable(build.splitlines(), 'engine')
     subprocess.run([test, 'protocol_round_trip', '--ignored', '--nocapture'],
                    env=dict(env, ELSEWHERE_TEST_ROOT_DER=str(root / 'root.der')),
                    check=True, timeout=120)
@@ -173,8 +181,7 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup:
         binary = Path(os.environ["ELSEWHERE_BIN"]).resolve()
     else:
         build = subprocess.check_output(['cargo', 'build', '--locked', '--message-format=json'])
-        binary = next(x['executable'] for x in map(json.loads, build.splitlines())
-                      if x.get('executable') and x['target']['name'] == 'elsewhere')
+        binary = executable(build.splitlines(), 'elsewhere')
     env.update(PATH="", HOME=tmp, CFFIXED_USER_HOME=tmp, XDG_CONFIG_HOME=tmp, DISPLAY="", WAYLAND_DISPLAY="")
 
     def cli(*args, refusal=None, trusted=True):

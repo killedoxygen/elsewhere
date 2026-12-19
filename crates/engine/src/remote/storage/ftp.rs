@@ -49,6 +49,26 @@ fn metadata(file: &suppaftp::list::File, name: &str) -> Result<Entry> {
     Ok(entry)
 }
 
+fn listing_entry(line: &str, machine: bool) -> Result<Option<Entry>> {
+    let file = if machine {
+        if line.split_once("; ").is_some_and(|(facts, _)| {
+            facts
+                .split(';')
+                .any(|f| f.eq_ignore_ascii_case("type=cdir") || f.eq_ignore_ascii_case("type=pdir"))
+        }) {
+            return Ok(None);
+        }
+        ListParser::parse_mlsd(line)
+    } else {
+        ListParser::parse_posix(line).or_else(|_| ListParser::parse_dos(line))
+    }
+    .context("Could not parse an FTP listing")?;
+    if matches!(file.name(), "." | "..") {
+        return Ok(None);
+    }
+    metadata(&file, file.name()).map(Some)
+}
+
 async fn recycle(idle: &Idle, c: Client) {
     let mut list = idle.lock().await;
     if list.len() < 3 {
@@ -148,42 +168,29 @@ impl Ftp {
         recycle(&self.idle, c).await;
         let mut entries = Vec::with_capacity(lines.len());
         for line in lines {
-            if machine
-                && line.split_once("; ").is_some_and(|(facts, _)| {
-                    facts.split(';').any(|f| {
-                        f.eq_ignore_ascii_case("type=cdir") || f.eq_ignore_ascii_case("type=pdir")
-                    })
-                })
-            {
-                continue;
+            if let Some(entry) = listing_entry(&line, machine)? {
+                entries.push(entry);
             }
-            let file = if machine {
-                ListParser::parse_mlsd(&line)
-            } else {
-                ListParser::parse_posix(&line).or_else(|_| ListParser::parse_dos(&line))
-            }
-            .context("Could not parse an FTP listing")?;
-            if matches!(file.name(), "." | "..") {
-                continue;
-            }
-            entries.push(metadata(&file, file.name())?);
         }
         Ok(entries)
     }
     pub async fn stat(&self, path: &str) -> Result<Option<Stamp>> {
         let (parent, name) = path.rsplit_once('/').context("Invalid FTP path")?;
         let mut c = self.client().await?;
-        let facts = command(c.mlst(Some(path))).await;
-        recycle(&self.idle, c).await;
-        match facts {
+        match command(c.mlst(Some(path))).await {
             Ok(line) => {
                 let file = ListParser::parse_mlst(&line).context("Could not parse FTP metadata")?;
-                return Ok(Some(Stamp::from_entry(&metadata(&file, name)?)));
+                let entry = metadata(&file, name)?;
+                recycle(&self.idle, c).await;
+                return Ok(Some(Stamp::from_entry(&entry)));
             }
             // 550 can mean either missing or inaccessible. Check the listing
             // before deciding that a new file can be created.
             Err(suppaftp::FtpError::UnexpectedResponse(r))
-                if matches!(r.status as u32, 500 | 501 | 502 | 504 | 550) => {}
+                if matches!(r.status as u32, 500 | 501 | 502 | 504 | 550) =>
+            {
+                recycle(&self.idle, c).await;
+            }
             Err(e) => return Err(e.into()),
         }
         Ok(self
@@ -269,4 +276,20 @@ impl Ftp {
         recycle(&self.idle, c).await;
         Ok(())
     }
+}
+
+#[test]
+fn listing_formats_distinguish_directories_from_parent_markers() -> Result<()> {
+    assert!(listing_entry("size=0;Type=PDir; parent", true)?.is_none());
+    assert_eq!(
+        listing_entry("type=file; .note", true)?.unwrap().name,
+        ".note"
+    );
+    for line in [
+        "drwxr-xr-x 1 5 6 7 Nov 5 2018 docs",
+        "04-08-14  03:09PM  <DIR> docs",
+    ] {
+        assert_eq!(listing_entry(line, false)?.unwrap().kind, Kind::Folder);
+    }
+    Ok(())
 }
