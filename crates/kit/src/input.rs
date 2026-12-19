@@ -118,9 +118,8 @@ impl Input {
     }
     /// Select part of the text, by byte positions.
     pub fn select(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
-        let end = range.end.min(self.value.len());
-        self.anchor = range.start.min(end);
-        self.cursor = end;
+        self.cursor = self.value.floor_char_boundary(range.end);
+        self.anchor = self.value.floor_char_boundary(range.start.min(self.cursor));
         cx.notify();
     }
     fn selection(&self) -> Range<usize> {
@@ -162,7 +161,7 @@ impl Input {
                 .nth(at / '•'.len_utf8())
                 .map_or(self.value.len(), |(i, _)| i)
         } else {
-            at.min(self.value.len())
+            self.value.floor_char_boundary(at)
         }
     }
     fn move_to(&mut self, i: usize, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -504,6 +503,7 @@ impl Render for Input {
 #[cfg(test)]
 mod tests {
     use super::bytes;
+
     #[test]
     fn native_offsets_respect_surrogate_pairs() {
         let text = "a🚀文b";
