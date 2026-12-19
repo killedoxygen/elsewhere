@@ -19,9 +19,7 @@ use tokio::sync::Semaphore;
 use zeroize::Zeroizing;
 
 pub fn sites() -> Result<Vec<Site>> {
-    let path = dirs::config_dir()
-        .context("Missing settings directory")?
-        .join("elsewhere/places.json");
+    let path = store::directory()?.join("places.json");
     Ok(store::read::<Book>(&path)?.sites)
 }
 

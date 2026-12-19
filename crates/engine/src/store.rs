@@ -5,10 +5,16 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::{
     fs::{self, File},
     io::{BufWriter, ErrorKind, Write},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, mpsc},
     thread,
 };
+
+pub fn directory() -> Result<PathBuf> {
+    Ok(dirs::config_dir()
+        .context("Missing settings directory")?
+        .join("elsewhere"))
+}
 
 pub fn lock(dir: &Path) -> Result<File> {
     fs::create_dir_all(dir)?;

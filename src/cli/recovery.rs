@@ -45,9 +45,7 @@ impl Recovery {
                 src.kind == Kind::File,
                 "Use --resume with a regular file. For folders rerun sync."
             );
-            let dir = dirs::config_dir()
-                .context("Missing settings directory")?
-                .join("elsewhere/automation");
+            let dir = store::directory()?.join("automation");
             std::fs::create_dir_all(&dir)?;
             let id = format!("{:x}", Sha256::digest(serde_json::to_vec(&job.to)?));
             let lock = OpenOptions::new()

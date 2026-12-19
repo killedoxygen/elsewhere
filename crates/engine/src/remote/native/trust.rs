@@ -17,10 +17,7 @@ pub(super) struct Trust {
 impl Trust {
     pub fn new(host: &str, port: u16) -> Result<Self> {
         Ok(Self {
-            directory: dirs::config_dir()
-                .context("No configuration folder available")?
-                .join("elsewhere")
-                .join("host-keys"),
+            directory: crate::store::directory()?.join("host-keys"),
             known_hosts: dirs::home_dir().map(|home| home.join(".ssh/known_hosts")),
             host: host.to_ascii_lowercase(),
             port,
