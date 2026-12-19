@@ -1,5 +1,5 @@
 # Builds the canvas artboards from one source: the same component, started in different scenes.
-import sys, os, re, json
+import os, re, shutil, sys
 
 S = os.path.dirname(os.path.abspath(__file__))
 MOCK_CSS = sys.argv[1]
@@ -25,6 +25,7 @@ BOARDS = [
 ]
 os.makedirs(S + '/project', exist_ok=True)
 os.makedirs(S + '/real', exist_ok=True)
+shutil.copyfile(S + '/../../crates/kit/assets/icons.svg', S + '/real/elsewhere-glyphs.svg')
 open(S + '/project/elsewhere.css', 'w').write(css)
 open(S + '/real/elsewhere.css', 'w').write(css)
 for name, title, scene, theme, w, h, osname in BOARDS:
