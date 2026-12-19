@@ -2,9 +2,8 @@
 # The two SFTP servers below run on pipes. Only explicit opens should reach them.
 set -euo pipefail
 
-if [[ ${1:-} != --in-xvfb ]]; then
-    exec xvfb-run -a -s '-screen 0 1440x960x24' bash "$0" --in-xvfb
-fi
+source "$(dirname "$0")/x11-fixture.sh"
+ensure_xvfb "${1:-}"
 source "$(dirname "$0")/workspace-fixture.sh"
 mkdir -p "$XDG_CONFIG_HOME/elsewhere"
 printf '{"system_ssh":true,"shelf":false}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"

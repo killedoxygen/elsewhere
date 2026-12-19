@@ -2,24 +2,11 @@
 # Drive a native two-host workspace over two local OpenSSH subsystem pipes.
 set -euo pipefail
 
-if [[ ${1:-} != --in-xvfb ]]; then
-    exec xvfb-run -a -s '-screen 0 1440x960x24' bash "$0" --in-xvfb
-fi
+source "$(dirname "$0")/x11-fixture.sh"
+ensure_xvfb "${1:-}"
 
 source "$(dirname "$0")/workspace-fixture.sh"
 trap 'echo "Workspace check failed at line $LINENO: $BASH_COMMAND" >&2' ERR
-
-# The model persists settings and sites on a worker. Wait for the write,
-# without repeating the gesture or toggling the setting a second time.
-expect_saved() {
-    local file="$XDG_CONFIG_HOME/elsewhere/$1.json"
-    for _ in {1..100}; do
-        if [[ -s $file ]] && grep -Fq "$2" "$file"; then return; fi
-        sleep .05
-    done
-    echo "Expected $2 in $file" >&2
-    return 1
-}
 
 mkdir -p "$XDG_CONFIG_HOME/elsewhere"
 printf '{"dark":true,"shelf":false}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
@@ -132,9 +119,7 @@ rm "$local_dir/clipboard copy.txt"
 
 # Two files that are already there ask together in the list of transfers. One answer
 # keeps both beside the originals, in a window narrow enough to show one folder's width.
-kill "$pid"
-wait "$pid" || true
-pid=
+stop_workspace
 mkdir -p "$root/Batch" "$root/studio/Batch"
 for name in one two; do
     echo "new $name" > "$root/Batch/$name.txt"
@@ -164,9 +149,7 @@ echo "Sync, multi-host copy, edit conflict, native paste and bulk Keep both veri
 
 # Saved sites, recursive search and batch operations share desktop state
 # with the headless commands. Use the same isolated subsystem fixture.
-kill "$pid"
-wait "$pid" || true
-pid=
+stop_workspace
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 click 270 116
 key ctrl+shift+f
@@ -211,9 +194,7 @@ expect_saved places '"name":"Workspace"'
 click 690 385
 expect_saved places '"production":true'
 "$app" sites --json | grep -q '"production":true'
-kill "$pid"
-wait "$pid" || true
-pid=
+stop_workspace
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 "$app" sites --json | grep -q '"production":true'
 echo "Recursive search, batch edits, saved sites and production labels verified"

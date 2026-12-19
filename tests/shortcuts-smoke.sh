@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Exercise real key events, persistence and isolation from the selected file.
 set -euo pipefail
-if [[ ${1:-} != --in-xvfb ]]; then
-    exec xvfb-run -a -s '-screen 0 1440x960x24' bash "$0" --in-xvfb
-fi
+source "$(dirname "$0")/x11-fixture.sh"
+ensure_xvfb "${1:-}"
 
 source "$(dirname "$0")/workspace-fixture.sh"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
@@ -28,8 +27,7 @@ key Escape Return ctrl+d Return
 if grep -q '"Send":' "$prefs"; then exit 1; fi
 key ctrl+u Return
 expect_binding '"Send":"Ctrl U"'
-kill "$pid"
-wait "$pid" || true
+stop_workspace
 
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 click 270 116

@@ -57,14 +57,7 @@ key() {
     xdotool key --delay 50 "${keys[@]/%F2/68}"
     sleep .12
 }
-expect_file() {
-    for _ in {1..100}; do
-        if [[ -s $1 ]] && { [[ -z ${2:-} ]] || cmp -s "$1" "$2"; }; then return; fi
-        sleep 0.1
-    done
-    echo "Missing or unexpected contents in $1" >&2
-    exit 1
-}
+
 # Open a host in a new folder behind the one in front on this side.
 open_behind() {
     key ctrl+t Tab
@@ -76,8 +69,11 @@ open_behind() {
 start_workspace() {
     "$app" "$@" &
     pid=$!
-    win=$(timeout 15s xdotool search --sync --onlyvisible --name '^Elsewhere$' | head -n1)
-    xdotool windowfocus "$win"
-    xdotool windowsize "$win" 1240 768
-    sleep 1
+    focus_elsewhere 1
+}
+
+stop_workspace() {
+    kill "$pid"
+    wait "$pid" || true
+    pid=
 }

@@ -3,12 +3,12 @@
 # target would. Exercise both directions across the actual window edge.
 set -euo pipefail
 
-if [[ ${1:-} != --in-xvfb ]]; then
-    exec xvfb-run -a -s '-screen 0 1700x960x24' bash "$0" --in-xvfb
-fi
+source "$(dirname "$0")/x11-fixture.sh"
+ensure_xvfb "${1:-}" 1700x960x24
 source "$(dirname "$0")/workspace-fixture.sh"
 source "$(dirname "$0")/drag-fixture.sh"
-export TMPDIR="$root"
+export TMPDIR="$root" XDG_DATA_HOME="$root/data"
+mkdir -p "$XDG_DATA_HOME"
 
 mkdir -p "$XDG_CONFIG_HOME/elsewhere"
 printf '{"system_ssh":true,"shelf":false}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
@@ -31,6 +31,14 @@ window.move(1320, 100)
 window.set_default_size(300, 500)
 window.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
 window.drag_dest_add_uri_targets()
+window.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [], Gdk.DragAction.COPY)
+window.drag_source_add_uri_targets()
+
+incoming = root / "Incoming #1"
+incoming.mkdir()
+(incoming / "file").write_text("original")
+def provide(widget, context, data, info, time):
+    data.set_uris([incoming.as_uri()])
 
 def receive(widget, context, x, y, data, info, time):
     paths = [Gio.File.new_for_uri(uri).get_path() for uri in data.get_uris()]
@@ -39,6 +47,7 @@ def receive(widget, context, x, y, data, info, time):
         received.writelines(path + "\n" for path in paths)
 
 window.connect("drag-data-received", receive)
+window.connect("drag-data-get", provide)
 window.show_all()
 Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text("untouched", -1)
 Gtk.main()
@@ -64,10 +73,7 @@ test ! -e "$root/received"
 # Cancelling a native drag leaves the entire selection available.
 click 150 116
 key ctrl+a
-pick_up 150 116
-drag_to 1400 200
-key Escape
-xdotool mouseup 1
+cancel_drag 150 116 1400 200
 sleep .3
 test ! -e "$root/received"
 drag_file 150 116 1400 200
@@ -78,10 +84,7 @@ diff -u "$root/expected" "$root/received"
 # Cancel before dropping, then release over the receiver while the
 # 32 KiB remote file is still downloading. No manual copy or second drag.
 rm "$root/received"
-pick_up 810 116
-drag_to 1400 200
-key Escape
-xdotool mouseup 1
+cancel_drag 810 116 1400 200
 sleep .3
 test ! -e "$root/received"
 if compgen -G "$root/elsewhere-drag-*" >/dev/null; then exit 1; fi
@@ -95,10 +98,7 @@ done
 compgen -G "$root/elsewhere-drag-*" >/dev/null
 test ! -e "$root/received"
 # A second drag must not take XdndSelection away from the pending drop.
-pick_up 150 116
-drag_to 1400 200
-key Escape
-xdotool mouseup 1
+cancel_drag 150 116 1400 200
 test ! -e "$root/received"
 kill -CONT "$paused"
 paused=
@@ -129,6 +129,53 @@ for file in "${files[@]:1}"; do cmp "$file" "$remote/${file##*/}"; done
 click 150 116
 key ctrl+c
 cmp "$download" "$root/original"
+
+# A modifier change after pickup must take effect even if the pointer
+# stays over the same subfolder. Releasing Shift keeps the original.
+sleep .5
+pick_up 150 116
+xdotool keydown Shift_L
+drag_to 150 86
+xdotool keyup Shift_L mouseup 1
+expect_file "$local_dir/assets/Home.txt" "$local_dir/Home.txt"
+pick_up 150 144
+drag_to 150 86
+xdotool keydown Shift_L mouseup 1 keyup Shift_L
+expect_file "$local_dir/assets/README.md"
+test ! -e "$local_dir/README.md"
+sleep .3
+key ctrl+z
+expect_file "$local_dir/README.md"
+key ctrl+shift+z
+expect_file "$local_dir/assets/README.md"
+# Enter straight from GTK after a keyboard shortcut, without hovering
+# another control first. The destination must still accept native drops.
+drag_file 1400 200 150 86
+expect_file "$local_dir/assets/Incoming #1/file" "$root/Incoming #1/file"
+xdotool windowfocus "$win"
+sleep .3
+key ctrl+z
+for _ in {1..50}; do [[ ! -e "$local_dir/assets/Incoming #1" ]] && break; sleep .1; done
+test ! -e "$local_dir/assets/Incoming #1"
+test -s "$root/Incoming #1/file"
+key ctrl+y
+expect_file "$local_dir/assets/Incoming #1/file" "$root/Incoming #1/file"
+# Shift across hosts moves the file after the upload is verified.
+pick_up 150 144
+drag_to 790 300
+xdotool keydown Shift_L mouseup 1 keyup Shift_L
+expect_file "$remote/Z café #1.txt"
+for _ in {1..50}; do
+    [[ ! -e "$local_dir/Z café #1.txt" ]] && break
+    sleep .1
+done
+test ! -e "$local_dir/Z café #1.txt"
+test "$(cat "$remote/Z café #1.txt")" = special
+# Dropping on Home in the sidebar copies there without navigating.
+key ctrl+b
+sleep .4
+drag_file 375 116 68 78
+expect_file "$HOME/Home.txt" "$local_dir/Home.txt"
 key ctrl+q
 for _ in {1..60}; do
     if [[ ! -e $download ]]; then break; fi
@@ -136,4 +183,4 @@ for _ in {1..60}; do
 done
 test ! -e "$download"
 test ! -e "${files[0]}"
-echo 'Verified native drops, automatic remote downloads, Escape, and return to a pane'
+echo 'Verified native drops, remote downloads, Escape, reentry and Shift to move'

@@ -17,3 +17,10 @@ drag_file() {
     drag_to "$3" "$4"
     xdotool mouseup 1
 }
+
+cancel_drag() {
+    pick_up "$1" "$2"
+    drag_to "$3" "$4"
+    key Escape
+    xdotool mouseup 1
+}

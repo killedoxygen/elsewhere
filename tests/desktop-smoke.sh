@@ -2,9 +2,8 @@
 # Linux UI round trip. OpenSSH's inetd mode connects over pipes only.
 set -euo pipefail
 
-if [[ ${1:-} != --in-xvfb ]]; then
-    exec xvfb-run -a -s '-screen 0 1440x960x24' bash "$0" --in-xvfb
-fi
+source "$(dirname "$0")/x11-fixture.sh"
+ensure_xvfb "${1:-}"
 
 app=${ELSEWHERE_BIN:-target/debug/elsewhere}
 root=$(mktemp -d "$HOME/.elsewhere-smoke.XXXXXXXX")
@@ -68,10 +67,7 @@ echo "Native input and confirmation cancellation verified through the GUI"
 
 PATH="$root/bin:$PATH" "$app" &
 pid=$!
-win=$(timeout 15s xdotool search --sync --onlyvisible --name '^Elsewhere$' | head -1)
-xdotool windowfocus "$win"
-xdotool windowsize "$win" 1240 768
-sleep 1
+focus_elsewhere 1
 # A plain launch starts on the local folder. Open a destination beside it.
 xdotool key ctrl+backslash
 sleep .4
@@ -114,19 +110,11 @@ sleep 1
 source "$(dirname "$0")/drag-fixture.sh"
 drag_across() {
     drag_file "$1" 86 "$2" 348
-    for _ in {1..50}; do
-        if [[ -f $3 ]]; then return; fi
-        sleep 0.1
-    done
-    cat "$root/server.log" >&2 || true
-    echo "Missing transfer destination $3" >&2
-    exit 1
+    expect_file "$3" "$4" || { cat "$root/server.log" >&2; exit 1; }
 }
-drag_across 275 809 "$root/remote/upload.txt"
+drag_across 275 809 "$root/remote/upload.txt" "$HOME/upload.txt"
 sleep 0.4
-drag_across 809 275 "$HOME/download.txt"
-cmp "$HOME/upload.txt" "$root/remote/upload.txt"
-cmp "$root/remote/download.txt" "$HOME/download.txt"
+drag_across 809 275 "$HOME/download.txt" "$root/remote/download.txt"
 
 # Give software-rendered frames time to register modifiers before the key.
 open_location_field() {

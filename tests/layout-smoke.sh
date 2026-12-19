@@ -10,6 +10,7 @@ if [[ ${1:-} != --in-xvfb ]]; then
     done
     exit
 fi
+source "$(dirname "$0")/x11-fixture.sh"
 source "$(dirname "$0")/workspace-fixture.sh"
 source "$(dirname "$0")/drag-fixture.sh"
 scale=$GPUI_X11_SCALE_FACTOR
@@ -208,9 +209,7 @@ expect_file "$remote/Studio.bin" "$local_dir/Studio.bin"
 sleep .5
 xdotool mouseup 1
 expect_file "$local_dir/elsewhere.png" "$remote/elsewhere.png"
-kill "$pid"
-wait "$pid" || true
-pid=
+stop_workspace
 # A folder with a single very long name must leave room for the toolbar.
 long="$local_dir/assets/long-folder-name-with-extra-details-for-a-particular-deployment"
 mkdir -p "$long"

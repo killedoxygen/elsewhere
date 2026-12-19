@@ -4,9 +4,8 @@
 # Nothing leaves the machine. Run with sway, Xvfb, Chromium and FUSE 3.
 set -euo pipefail
 
-if [[ ${1:-} != --in-xvfb ]]; then
-    exec xvfb-run -a -s '-screen 0 1800x1050x24' bash "$0" --in-xvfb
-fi
+source "$(dirname "$0")/x11-fixture.sh"
+ensure_xvfb "${1:-}" 1800x1050x24
 source "$(dirname "$0")/workspace-fixture.sh"
 export XDG_RUNTIME_DIR="$root/run" TMPDIR="$root"
 mkdir -m700 "$XDG_RUNTIME_DIR"

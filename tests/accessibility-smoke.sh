@@ -8,6 +8,7 @@ if [[ ${1:-} != --private-session ]]; then
     exec xvfb-run -a -s '-screen 0 1440x960x24' dbus-run-session -- bash "$0" --private-session
 fi
 
+source "$(dirname "$0")/x11-fixture.sh"
 source "$(dirname "$0")/workspace-fixture.sh"
 source "$(dirname "$0")/drag-fixture.sh"
 export XDG_RUNTIME_DIR="$root/run" XDG_DATA_HOME="$root/data"
@@ -27,7 +28,8 @@ from gi.repository import Atspi, GLib
 Atspi.init()
 window, role, name, *states = sys.argv[1:]
 click = role == "click"
-if click:
+position = role == "position"
+if click or position:
     role = "button"
 
 
@@ -51,12 +53,15 @@ def check_tree():
             if matches and " ".join((node.get_name() or "").split()) == name:
                 actual = node.get_state_set()
                 if all(actual.contains(getattr(Atspi.StateType, s)) for s in states):
-                    if click:
+                    if click or position:
                         bounds = node.get_component_iface().get_extents(Atspi.CoordType.WINDOW)
                         assert bounds.width >= 24 and bounds.height >= 24, (name, bounds)
+                        x, y = bounds.x + bounds.width // 2, bounds.y + bounds.height // 2
+                        if position:
+                            print(x, y)
+                            sys.exit(0)
                         subprocess.run(["xdotool", "mousemove", "--window", window,
-                                        str(bounds.x + bounds.width // 2),
-                                        str(bounds.y + bounds.height // 2), "click", "1"], check=True)
+                                        str(x), str(y), "click", "1"], check=True)
                     return True
     return False
 
@@ -101,6 +106,30 @@ xdotool type --delay 40 Example
 key Return
 accessible "list item" "Example"
 test -d "$HOME/Documents/Example"
+# Create, undo, redo, and recover the same folder from the system Trash.
+key ctrl+z
+for _ in {1..50}; do [[ ! -e "$HOME/Documents/Example" ]] && break; sleep .1; done
+test ! -e "$HOME/Documents/Example"
+key ctrl+shift+z
+accessible "list item" "Example"
+test -d "$HOME/Documents/Example"
+key Home Delete
+accessible button "Undo Move to Trash"
+test ! -e "$HOME/Documents/Example"
+press "Trash"
+accessible "menu item" "Put Back Example"
+key Home Return
+accessible "list item" "Example"
+test -d "$HOME/Documents/Example"
+# Changes from an unrelated application appear without pressing Refresh.
+echo outside > "$HOME/Documents/Outside.txt"
+accessible "list item" "Outside.txt"
+mv "$HOME/Documents/Outside.txt" "$HOME/Documents/Renamed.txt"
+accessible "list item" "Renamed.txt"
+press "Go to $HOME"
+accessible button "Edit path $HOME"
+press "Back"
+accessible button "Edit path $HOME/Documents"
 press "Up one folder"
 press "Back"
 accessible button "Edit path $HOME/Documents"
@@ -115,13 +144,42 @@ accessible button "Edit path $HOME"
 press "Close tab"
 press "Close tab, Home"
 accessible button "Open Home"
+# A deep path keeps its nearest parent visible and offers the rest in the menu.
+deep="$HOME/Documents/Long-project-directory/Financial-statements/Quarterly-reviews/Source-materials/Original-drafts"
+mkdir -p "$deep"
+xdotool type --delay 8 "$deep"
+key Return
+press "Show earlier folders"
+accessible "menu item" "Documents"
+key Escape
+press "Go to ${deep%/*}"
+press "Edit current path ${deep%/*}"
 xdotool type --delay 35 "$HOME/Documents"
 key Return
 accessible "list item" "Example"
+# Pin the first two folders, drag one past the other, then restore the order
+# through the pin menu. Locate both rows through the accessibility tree.
+key Home
+for folder in Example Long-project-directory; do
+    key shift+F10
+    xdotool type --delay 30 pin
+    key Return
+    accessible button "$folder"
+    key Down
+done
+read -r x1 y1 < <(accessible position Example)
+read -r x2 y2 < <(accessible position Long-project-directory)
+drag_file "$x1" "$y1" "$x2" "$y2"
+sleep .3
+read -r x y < <(accessible position Example)
+test "$y" -eq "$y2"
+xdotool mousemove --window "$win" "$x" "$y" click 3
+accessible "menu item" "Move pin up"
+key Home Return
+read -r x y < <(accessible position Example)
+test "$y" -eq "$y1"
 press "Hide sidebar"
-kill "$pid"
-wait "$pid" || true
-pid=
+stop_workspace
 
 mkdir -p "$root/studio/Documents"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'

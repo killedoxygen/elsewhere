@@ -176,7 +176,7 @@ def inspect(frame):
             assert warning > 380 * scale ** 2, (name, warning)
         return
     if state == "dragging":
-        # A grab far from the source icon still puts the file name next to
+        # A grab far from the source icon still puts the drop action next to
         # the pointer at (130, 86), inside the blank part of the second row.
         chip = frame.crop(tuple(round(v * scale) for v in (148, 103, 241, 124)))
         ink = sum(n for n, color in chip.getcolors(chip.width * chip.height) if max(color) < 138)
