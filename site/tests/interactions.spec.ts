@@ -109,36 +109,6 @@ test('keyboard navigation continues at the first matching download on mobile', a
   await expect(page.locator(':focus')).toHaveAttribute('href', /linux-arm64\.rpm$/);
 });
 
-test('all builds remain reachable without scripts', async ({ browser }) => {
-  const page = await browser.newPage({ javaScriptEnabled: false });
-  await page.goto('/');
-  await expect(page.locator('.get__link:visible')).toHaveAttribute('href', /linux-x86_64\.AppImage$/);
-  await page.getByRole('link', { name: 'All downloads' }).click();
-  await expect(page.locator('#builds')).toBeInViewport();
-  await expect(page.locator('.builds__file:visible')).toHaveCount(2);
-  const files = await page.locator('.builds__file').evaluateAll((links) =>
-    links.map((link) => link.getAttribute('href')),
-  );
-  expect(new Set(files).size).toBe(release.builds.length);
-  for (const file of files) expect(file).toContain('/releases/download/v');
-  const reached = new Set<string>();
-  for (const option of await page.locator('.builds__head nav a').all()) {
-    await option.click();
-    const visible = page.locator('.builds__file:visible');
-    await expect(visible).toHaveCount(await page.locator(':target .builds__file').count());
-    for (const link of await visible.all()) {
-      await expect(link).toBeInViewport();
-      reached.add(await link.evaluate((a: HTMLAnchorElement) => a.href));
-    }
-  }
-  expect(reached).toEqual(new Set(files));
-  await expect(page.getByRole('link', { name: 'Checksums' })).toHaveAttribute('href', /\/SHA256SUMS$/);
-  await page.getByRole('link', { name: 'Mac install guide' }).click();
-  await expect(page.getByText('Opening Elsewhere')).toBeVisible();
-  await expect(page.getByText('Open Anyway', { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Open Privacy & Security' })).toHaveAttribute('href', privacyPane);
-});
-
 test('the Mac guide accompanies the download and works independently', async ({ page }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#builds-macos');
@@ -244,108 +214,6 @@ test('the hero keeps the name whole and both actions in view on a laptop', async
   await expect(page.getByRole('link', { name: 'All downloads' })).toBeInViewport({ ratio: 1 });
 });
 
-test('all five connection examples work by keyboard without scripts', async ({ browser }) => {
-  const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 280, height: 653 } });
-  await page.goto('/');
-  const routes = page.getByRole('radiogroup', { name: 'Connection examples' });
-  await routes.getByText('SFTP', { exact: true }).click();
-  for (const [name, address, notes] of [
-    ['SFTP', 'studio:~/sites/Atlas', ['SSH alias', 'Remote folder']],
-    ['S3', 's3://key@atlas/art', ['Protocol', 'Access key ID', 'Bucket', 'Folder']],
-    ['WebDAV', 'webdavs://studio/files', ['HTTPS', 'Server', 'Folder']],
-    ['FTPS', 'ftps://sam@studio/art', ['Protocol', 'User', 'Server', 'Folder']],
-    ['FTP', 'ftp://sam@studio/art', ['Protocol', 'User', 'Server', 'Folder']],
-  ] as const) {
-    await expect(routes.getByRole('radio', { name, exact: true })).toBeChecked();
-    const example = routes.getByRole('img', { name: address });
-    await expect(example).toBeVisible();
-    await expect(example.locator('.note')).toHaveText([...notes]);
-    await page.keyboard.press('ArrowRight');
-  }
-  await expect(routes.getByRole('radio', { name: 'SFTP' })).toBeChecked();
-  await page.close();
-});
-
-test('the main workflows are readable without interaction or scripts', async ({ browser }) => {
-  const page = await browser.newPage({ javaScriptEnabled: false });
-  await page.goto('/');
-  for (const [heading, preview, detail, key, alt] of [
-    ['Compare folders', 'Folder comparison', /copy from each side/, 'S', /opposite directions/],
-    ['Use your editor', 'Remote editing', /upload it right away/, 'E', /saved in your editor/],
-  ] as const) {
-    const section = page.getByRole('region', { name: heading, exact: true });
-    await expect(section.getByRole('heading', { name: heading })).toBeVisible();
-    await expect(section.getByText(detail)).toBeVisible();
-    await expect(section.locator('kbd:visible').last()).toHaveText(key);
-    await expect(section.getByRole('img')).toHaveAttribute('alt', alt);
-    await expect(section.getByRole('button', { name: `Enlarge ${preview}` })).toBeVisible();
-  }
-  await expect(page.getByRole('heading', { name: 'Drag files between servers' })).toBeVisible();
-  await expect(page.getByText(/run in parallel/)).toBeVisible();
-  await page.close();
-});
-
-test('the first workspace has two panes and the layout examples work without scripts', async ({ browser }) => {
-  const page = await browser.newPage({ javaScriptEnabled: false, reducedMotion: 'reduce' });
-  await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Enlarge Two-pane workspace' })).toBeVisible();
-  const panel = page.getByRole('region', { name: 'More than two panes' });
-  await expect(panel.getByText(/Drag a tab/)).toBeVisible();
-  await expect(panel.getByText(/arrow keys/)).toBeVisible();
-  await panel.getByRole('radio').first().focus();
-  // Measure while the desktop pictures are still in memory, then let the
-  // compact files arrive. Neither the download nor switching panes may shift the panel.
-  const compact = Promise.withResolvers<void>();
-  await page.route('**/_astro/panes-*-compact.*', async route => {
-    await compact.promise;
-    await route.continue();
-  });
-  for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: 850 });
-    const size = await panel.evaluate(el => [el.clientWidth, el.clientHeight]);
-    if (width === 390) {
-      compact.resolve();
-      await expect.poll(() => panel.locator('.enlarge img').evaluateAll(images =>
-        images.every(image => image instanceof HTMLImageElement && image.complete && image.currentSrc.includes('-compact.')),
-      )).toBe(true);
-    }
-    for (const name of ['Three columns', 'Stacked panes', 'Four panes']) {
-      const radio = panel.getByRole('radio', { name });
-      await expect(radio).toBeChecked();
-      const shot = panel.getByRole('button', { name: `Enlarge ${name}` });
-      await expect(shot).toBeVisible();
-      await expect(panel.locator('.enlarge:visible')).toHaveCount(1);
-      expect(await panel.evaluate(el => [el.clientWidth, el.clientHeight])).toEqual(size);
-      await page.keyboard.press('ArrowRight');
-    }
-  }
-  await page.close();
-});
-
-test('phone screenshots enlarge without scripts and pan without moving the page', async ({ browser }) => {
-  const page = await browser.newPage({ javaScriptEnabled: false, hasTouch: true, viewport: { width: 390, height: 710 } });
-  await page.goto('/');
-  for (const title of ['Two-pane workspace', 'Three columns', 'Folder comparison', 'Remote editing']) {
-    const opener = page.getByRole('button', { name: `Enlarge ${title}` });
-    await opener.tap();
-    const preview = page.getByRole('region', { name: title, exact: true });
-    const close = preview.getByRole('button', { name: 'Close preview' });
-    await expect(close).toBeInViewport({ ratio: 1 });
-    const pan = preview.getByRole('group');
-    await pan.locator('img').evaluate((image: HTMLImageElement) => image.decode());
-    const offset = await pan.evaluate(el => {
-      el.scrollLeft = el.scrollWidth;
-      return el.scrollLeft;
-    });
-    expect(offset).toBeGreaterThan(0);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    if (title === 'Folder comparison') await page.keyboard.press('Escape');
-    else await close.tap();
-    await expect(preview).toBeHidden();
-  }
-  await page.close();
-});
-
 test('the keyboard previews a chord, restores the selection and responds to arrow keys', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#shortcuts');
@@ -396,17 +264,6 @@ test('motion only runs for visible artwork and pointer updates stay on the shot'
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await expect(light).not.toHaveAttribute('data-paused');
   await expect(plane).toHaveCSS('--nx', '0');
-});
-
-test('the folder pair and strands render together without scripts or a second image request', async ({ browser }) => {
-  const page = await browser.newPage({ javaScriptEnabled: false });
-  await page.route('**/*.svg', route => route.abort());
-  await page.goto('/');
-  const art = page.locator('.folder__print > .art');
-  await expect(art).toBeVisible();
-  await expect(art.locator('[data-folder]')).toHaveCount(2);
-  await expect(art.locator('[data-fold] path[stroke]').first()).toBeVisible();
-  await page.close();
 });
 
 test('the paper highlights travel directly on the printed strands', async ({ page }) => {
@@ -543,4 +400,146 @@ test('Cloudflare caches fingerprinted assets and serves the current HTML', async
   expect(css.status()).toBe(200);
   expect(css.headers()['cache-control']).toContain('immutable');
   expect((await request.get('/missing-page')).status()).toBe(404);
+});
+
+test.describe('without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('all builds remain reachable', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('.get__link:visible')).toHaveAttribute('href', /linux-x86_64\.AppImage$/);
+    await page.getByRole('link', { name: 'All downloads' }).click();
+    await expect(page.locator('#builds')).toBeInViewport();
+    await expect(page.locator('.builds__file:visible')).toHaveCount(2);
+    const files = await page.locator('.builds__file').evaluateAll((links) =>
+      links.map((link) => link.getAttribute('href')),
+    );
+    expect(new Set(files).size).toBe(release.builds.length);
+    for (const file of files) expect(file).toContain('/releases/download/v');
+    const reached = new Set<string>();
+    for (const option of await page.locator('.builds__head nav a').all()) {
+      await option.click();
+      const visible = page.locator('.builds__file:visible');
+      await expect(visible).toHaveCount(await page.locator(':target .builds__file').count());
+      for (const link of await visible.all()) {
+        await expect(link).toBeInViewport();
+        reached.add(await link.evaluate((a: HTMLAnchorElement) => a.href));
+      }
+    }
+    expect(reached).toEqual(new Set(files));
+    await expect(page.getByRole('link', { name: 'Checksums' })).toHaveAttribute('href', /\/SHA256SUMS$/);
+    await page.getByRole('link', { name: 'Mac install guide' }).click();
+    await expect(page.getByText('Opening Elsewhere')).toBeVisible();
+    await expect(page.getByText('Open Anyway', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open Privacy & Security' })).toHaveAttribute('href', privacyPane);
+  });
+
+  test('all five connection examples work by keyboard', async ({ page }) => {
+    await page.setViewportSize({ width: 280, height: 653 });
+    await page.goto('/');
+    const routes = page.getByRole('radiogroup', { name: 'Connection examples' });
+    await routes.getByText('SFTP', { exact: true }).click();
+    for (const [name, address, notes] of [
+      ['SFTP', 'studio:~/sites/Atlas', ['SSH alias', 'Remote folder']],
+      ['S3', 's3://key@atlas/art', ['Protocol', 'Access key ID', 'Bucket', 'Folder']],
+      ['WebDAV', 'webdavs://studio/files', ['HTTPS', 'Server', 'Folder']],
+      ['FTPS', 'ftps://sam@studio/art', ['Protocol', 'User', 'Server', 'Folder']],
+      ['FTP', 'ftp://sam@studio/art', ['Protocol', 'User', 'Server', 'Folder']],
+    ] as const) {
+      await expect(routes.getByRole('radio', { name, exact: true })).toBeChecked();
+      const example = routes.getByRole('img', { name: address });
+      await expect(example).toBeVisible();
+      await expect(example.locator('.note')).toHaveText([...notes]);
+      await page.keyboard.press('ArrowRight');
+    }
+    await expect(routes.getByRole('radio', { name: 'SFTP' })).toBeChecked();
+  });
+
+  test('the main workflows are readable without interaction', async ({ page }) => {
+    await page.goto('/');
+    for (const [heading, preview, detail, key, alt] of [
+      ['Compare folders', 'Folder comparison', /copy from each side/, 'S', /opposite directions/],
+      ['Use your editor', 'Remote editing', /upload it right away/, 'E', /saved in your editor/],
+    ] as const) {
+      const section = page.getByRole('region', { name: heading, exact: true });
+      await expect(section.getByRole('heading', { name: heading })).toBeVisible();
+      await expect(section.getByText(detail)).toBeVisible();
+      await expect(section.locator('kbd:visible').last()).toHaveText(key);
+      await expect(section.getByRole('img')).toHaveAttribute('alt', alt);
+      await expect(section.getByRole('button', { name: `Enlarge ${preview}` })).toBeVisible();
+    }
+    await expect(page.getByRole('heading', { name: 'Drag files between servers' })).toBeVisible();
+    await expect(page.getByText(/run in parallel/)).toBeVisible();
+  });
+
+  test('the first workspace has two panes and the layout examples work', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Enlarge Two-pane workspace' })).toBeVisible();
+    const panel = page.getByRole('region', { name: 'More than two panes' });
+    await expect(panel.getByText(/Drag a tab/)).toBeVisible();
+    await expect(panel.getByText(/arrow keys/)).toBeVisible();
+    await panel.getByRole('radio').first().focus();
+    // Measure while the desktop pictures are still in memory, then let the
+    // compact files arrive. Neither the download nor switching panes may shift the panel.
+    const compact = Promise.withResolvers<void>();
+    await page.route('**/_astro/panes-*-compact.*', async route => {
+      await compact.promise;
+      await route.continue();
+    });
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 850 });
+      const size = await panel.evaluate(el => [el.clientWidth, el.clientHeight]);
+      if (width === 390) {
+        compact.resolve();
+        await expect.poll(() => panel.locator('.enlarge img').evaluateAll(images =>
+          images.every(image => image instanceof HTMLImageElement && image.complete && image.currentSrc.includes('-compact.')),
+        )).toBe(true);
+      }
+      for (const name of ['Three columns', 'Stacked panes', 'Four panes']) {
+        const radio = panel.getByRole('radio', { name });
+        await expect(radio).toBeChecked();
+        const shot = panel.getByRole('button', { name: `Enlarge ${name}` });
+        await expect(shot).toBeVisible();
+        await expect(panel.locator('.enlarge:visible')).toHaveCount(1);
+        expect(await panel.evaluate(el => [el.clientWidth, el.clientHeight])).toEqual(size);
+        await page.keyboard.press('ArrowRight');
+      }
+    }
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ hasTouch: true, viewport: { width: 390, height: 710 } });
+
+    test('screenshots enlarge and pan without moving the page', async ({ page }) => {
+      await page.goto('/');
+      for (const title of ['Two-pane workspace', 'Three columns', 'Folder comparison', 'Remote editing']) {
+        const opener = page.getByRole('button', { name: `Enlarge ${title}` });
+        await opener.tap();
+        const preview = page.getByRole('region', { name: title, exact: true });
+        const close = preview.getByRole('button', { name: 'Close preview' });
+        await expect(close).toBeInViewport({ ratio: 1 });
+        const pan = preview.getByRole('group');
+        await pan.locator('img').evaluate((image: HTMLImageElement) => image.decode());
+        const offset = await pan.evaluate(el => {
+          el.scrollLeft = el.scrollWidth;
+          return el.scrollLeft;
+        });
+        expect(offset).toBeGreaterThan(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+        if (title === 'Folder comparison') await page.keyboard.press('Escape');
+        else await close.tap();
+        await expect(preview).toBeHidden();
+      }
+    });
+  });
+
+  test('the folder pair and strands render together without a second image request', async ({ page }) => {
+    await page.route('**/*.svg', route => route.abort());
+    await page.goto('/');
+    const art = page.locator('.folder__print > .art');
+    await expect(art).toBeVisible();
+    await expect(art.locator('[data-folder]')).toHaveCount(2);
+    await expect(art.locator('[data-fold] path[stroke]').first()).toBeVisible();
+  });
 });

@@ -1,25 +1,18 @@
 // From site, run npm run build && node scripts/export-keyboard.mjs.
 // The native app uses the resulting assets offline.
 // The only change to its appearance is removing the perspective and rotation.
-import { chromium } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { withBuiltPage } from './built-page.mjs';
 
 const dest = new URL('../../assets/keyboard/', import.meta.url);
 await mkdir(dest, {recursive: true});
-const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
-try {
-  const page = await browser.newPage({viewport: {width: 960, height: 440}, deviceScaleFactor: 2});
-  const dist = new URL('../dist/', import.meta.url);
-  await page.route('**/*', route => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === '/') return route.fulfill({ path: fileURLToPath(new URL('index.html', dist)) });
-    if (/^\/_astro\/[^/]+\.(css|woff2)$/.test(path))
-      return route.fulfill({path: fileURLToPath(new URL('.' + path, dist))});
-    return route.abort();
-  });
-  await page.goto('http://elsewhere.test/');
+await withBuiltPage({
+  origin: 'http://elsewhere.test/',
+  viewport: { width: 960, height: 440 },
+  allowAsset: path => /^\/_astro\/[^/]+\.(css|woff2)$/.test(path),
+}, async page => {
   await page.evaluate(() => {
     const keyboard = document.querySelector('.keyboard');
     document.body.replaceChildren(keyboard);
@@ -96,6 +89,4 @@ try {
   await sharp({create: {width: 1920, height: 3520, channels: 4, background: '#0000'}})
     .composite(layers.map((input, i) => ({input, left: 0, top: i * 1760})))
     .png({compressionLevel: 9}).toFile(fileURLToPath(new URL('keys.png', dest)));
-} finally {
-  await browser.close();
-}
+});

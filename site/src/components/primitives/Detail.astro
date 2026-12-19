@@ -1,13 +1,10 @@
 ---
+import type { ComponentProps } from 'astro/types';
 import Shot from './Shot.astro';
 
-interface Props {
-  src: ImageMetadata;
-  compact?: ImageMetadata;
+type Props = Pick<ComponentProps<typeof Shot>, 'src' | 'compact' | 'alt' | 'sizes'> & {
   title: string;
-  alt: string;
-  sizes: string;
-}
+};
 
 const { title, ...shot } = Astro.props;
 const { src, compact = src } = shot;
