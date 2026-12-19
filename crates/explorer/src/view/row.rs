@@ -1,7 +1,7 @@
 //! One listed thing, drawn as a line. Every state it can be in keeps the one row height
 //! and says what is true of the file in words beside its name.
 use super::{
-    Destination, Details, Host, Intent, Key, Look, Mark, Target, drag,
+    Destination, Details, Edge, Host, Intent, Key, Look, Mark, Target, drag,
     lines::{Lines, Shown},
     object_for,
 };
@@ -48,65 +48,44 @@ pub fn listed(entry: &Entry, mark: &Mark, selected: bool, look: &Look) -> Line {
 /// what it is doing where the date would be.
 fn cells(mut line: Line, entry: &Entry, mark: &Mark, details: Details, look: &Look) -> Line {
     let p = look.palette;
-    let live = if mark.moving { p.accent } else { p.ink_3 };
-    if details.kind {
-        line = line.cell(
-            entry.kind_label(),
-            details.widths.get(super::Edge::Kind),
-            Align::Start,
-        );
-    }
-    // Without a date column, what it is doing is said where the size would be.
-    let amount = mark
-        .amount
-        .clone()
-        .or_else(|| mark.when.clone().filter(|_| !details.modified));
-    if details.size {
-        line = match amount {
-            Some(amount) => line.cell_in(
-                amount,
-                details.widths.get(super::Edge::Size),
-                Align::End,
-                live,
-            ),
-            None if entry.kind == Kind::File => line.cell(
-                format::bytes(entry.size),
-                details.widths.get(super::Edge::Size),
-                Align::End,
-            ),
-            None => line.cell("", details.widths.get(super::Edge::Size), Align::End),
-        };
-    }
-    if details.modified {
-        line = match &mark.when {
-            Some(when) => {
-                let ink = if mark.moving {
-                    p.accent
-                } else if mark.dim {
-                    p.ink_3
+    for edge in details.edges() {
+        let width = details.widths.get(edge);
+        line = match edge {
+            Edge::Kind => line.cell(entry.kind_label(), width, Align::Start),
+            Edge::Size => {
+                // Without a date column, show the transfer status in Size.
+                let amount = mark
+                    .amount
+                    .as_ref()
+                    .or(mark.when.as_ref().filter(|_| !details.modified));
+                if let Some(amount) = amount {
+                    let ink = if mark.moving { p.accent } else { p.ink_3 };
+                    line.cell_in(amount.clone(), width, Align::End, ink)
+                } else if entry.kind == Kind::File {
+                    line.cell(format::bytes(entry.size), width, Align::End)
                 } else {
-                    p.ink
-                };
-                line.cell_in(
-                    when.clone(),
-                    details.widths.get(super::Edge::Modified),
-                    Align::Start,
-                    ink,
-                )
+                    line.cell("", width, Align::End)
+                }
             }
-            None => line.cell(
-                format::date(entry.modified),
-                details.widths.get(super::Edge::Modified),
+            Edge::Modified => match &mark.when {
+                Some(when) => {
+                    let ink = if mark.moving {
+                        p.accent
+                    } else if mark.dim {
+                        p.ink_3
+                    } else {
+                        p.ink
+                    };
+                    line.cell_in(when.clone(), width, Align::Start, ink)
+                }
+                None => line.cell(format::date(entry.modified), width, Align::Start),
+            },
+            Edge::Permissions => line.cell(
+                entry.permission_text().unwrap_or_default(),
+                width,
                 Align::Start,
             ),
         };
-    }
-    if details.permissions {
-        line = line.cell(
-            entry.permission_text().unwrap_or_default(),
-            details.widths.get(super::Edge::Permissions),
-            Align::Start,
-        );
     }
     line
 }
@@ -176,10 +155,11 @@ pub(super) fn react<H: Host>(
     shape: Div,
     item: &Shown<'_>,
     key: Key,
-    generation: u64,
+    folder: &crate::Folder,
     look: &Look,
     cx: &Context<H>,
 ) -> Stateful<Div> {
+    let generation = folder.generation;
     let name = item.entry.name.clone();
     let row = match item.target {
         Target::Ghost(id) => {
@@ -270,7 +250,7 @@ pub(super) fn react<H: Host>(
         drag::receive(
             line,
             key,
-            Destination::Row(row),
+            Destination::Path(folder.location(row)),
             drag::subfolder(look.palette),
             cx,
         )

@@ -99,25 +99,28 @@ fn workload() -> Result<()> {
     app.compare();
     wait(&mut app)?;
     report("compare", start);
-    let Comparison::Ready(plan, _) = &app.comparison else {
+    let Some((plan, _)) = app.comparison.ready() else {
         anyhow::bail!("no plan")
     };
     assert!(plan.rows.is_empty() && plan.matching_roots == N);
     app.close_comparison();
 
     let start = Instant::now();
-    app.drop_paths(vec![source], app.node(PaneId::SECOND).unwrap());
+    let remote_folder = app.node(PaneId::SECOND).unwrap();
+    app.drop_into(
+        vec![(Node::Local(source), Kind::File)],
+        remote_folder.clone(),
+        false,
+    );
     wait(&mut app)?;
     report("upload", start);
     let dest = root.join("out");
     fs::create_dir(&dest)?;
     let start = Instant::now();
-    app.send_to(
-        vec![(
-            app.node(PaneId::SECOND).unwrap().child("payload")?,
-            Kind::File,
-        )],
-        &[Node::Local(dest.clone())],
+    app.drop_into(
+        vec![(remote_folder.child("payload")?, Kind::File)],
+        Node::Local(dest.clone()),
+        false,
     );
     wait(&mut app)?;
     report("download", start);
@@ -150,17 +153,11 @@ fn workload() -> Result<()> {
     let start = Instant::now();
     for i in 0..1000 {
         app.tick(&[i], engine::Side::Right, false);
-        black_box(app.comparison.table());
+        black_box(app.comparison.ready());
     }
     report("ticks", start);
-    assert_eq!(
-        app.comparison
-            .table()
-            .unwrap()
-            .totals(engine::Side::Right)
-            .count,
-        9001
-    );
+    let (_, table) = app.comparison.ready().unwrap();
+    assert_eq!(table.totals(engine::Side::Right).count, 9001);
 
     // Time the same model calls used by the desktop against the live listing.
     let start = Instant::now();

@@ -5,16 +5,27 @@ mod recovery;
 
 use super::*;
 use engine::remote::native::{Answer as LoginAnswer, Challenge, LoginStopped};
-use std::{cell::Cell, sync::OnceLock};
+use std::{
+    cell::Cell,
+    collections::{BTreeSet, HashSet},
+    sync::OnceLock,
+};
 use tokio::task::JoinHandle;
+
+/// Collect every affected host before asking to close any of the tabs.
+#[derive(Clone)]
+pub struct Closing {
+    pub tabs: Vec<TabId>,
+    pub hosts: Vec<String>,
+}
 
 pub(super) struct Attempt {
     pub id: u64,
     pub handle: JoinHandle<()>,
     /// A failed interactive login must not bring the prompt back on a timer.
     pub prompted: bool,
-    /// The tabs that will show this host when it answers.
-    pub tabs: Vec<TabId>,
+    /// Each waiting tab owns its request until login succeeds or is dropped.
+    tabs: BTreeMap<TabId, Request>,
 }
 
 pub(super) struct Opened {
@@ -98,12 +109,15 @@ impl Model {
         }
     }
 
-    /// The host a tab is waiting for.
-    pub fn opening(&self, id: TabId) -> Option<&str> {
+    fn attempt(&self, id: TabId) -> Option<(&String, &Attempt)> {
         self.attempts
             .iter()
-            .find(|(_, attempt)| attempt.tabs.contains(&id))
-            .map(|(host, _)| host.as_str())
+            .find(|(_, attempt)| attempt.tabs.contains_key(&id))
+    }
+
+    /// The host a tab is waiting for.
+    pub fn opening(&self, id: TabId) -> Option<&str> {
+        self.attempt(id).map(|(host, _)| host.as_str())
     }
 
     /// Whether anything is being reached, for a tab or for a transfer.
@@ -113,10 +127,7 @@ impl Model {
 
     /// The question a host is asking before it lets this tab in.
     pub fn login(&self, id: TabId) -> Option<&Challenge> {
-        let (_, attempt) = self
-            .attempts
-            .iter()
-            .find(|(_, attempt)| attempt.tabs.contains(&id))?;
+        let (_, attempt) = self.attempt(id)?;
         self.sign_in
             .iter()
             .find(|(asked_by, _)| *asked_by == attempt.id)
@@ -183,27 +194,42 @@ impl Model {
 
     /// Reuse an idle picker, including the welcome page. A pending
     /// connection keeps its own tab until it answers.
-    fn reusable_tab(&mut self, side: PaneId) -> Option<TabId> {
+    fn tab_for_request(&mut self, side: PaneId) -> TabId {
         self.folders.focus(side);
-        if self.folders.empty() {
-            return Some(self.folders.open(side, Place::Asking));
-        }
         let front = self.folders.front(side);
-        (front.place == Place::Asking && self.opening(front.id).is_none()).then_some(front.id)
+        if !self.folders.empty() && front.place == Place::Asking && self.opening(front.id).is_none()
+        {
+            front.id
+        } else {
+            self.folders.open(side, Place::Asking)
+        }
     }
 
     pub fn open_in(&mut self, side: PaneId, request: Request) {
-        let tab = self
-            .reusable_tab(side)
-            .unwrap_or_else(|| self.folders.open(side, Place::Asking));
+        let tab = self.tab_for_request(side);
         self.open_request(request, Some(tab));
+    }
+
+    /// The picker can outlive a tab or be opened from a background tab.
+    pub fn picked_folder(&mut self, id: TabId, path: PathBuf) {
+        let Some(side) = self.folders.side_of(id) else {
+            return;
+        };
+        let front = self.folders.front(side).id == id;
+        if self.folders.tab(id).is_some_and(Tab::is_here) {
+            if front {
+                self.folders.focus(side);
+            }
+            self.list(id, Nav::Go, Location::Local(path), front);
+        } else if front && self.stage(id) == Stage::Asking {
+            self.close_comparison();
+            self.open_here(side, path);
+        }
     }
 
     /// A folder on this computer, in a tab of its own on one side.
     pub fn open_here(&mut self, side: PaneId, path: PathBuf) {
-        let id = self
-            .reusable_tab(side)
-            .unwrap_or_else(|| self.folders.open(side, Place::Asking));
+        let id = self.tab_for_request(side);
         self.settle(id, Place::Here);
         // A fresh tab has no previous visit to Home. Keep the requested
         // path visible and editable even if the first listing fails.
@@ -241,6 +267,14 @@ impl Model {
             tab
         };
         let host = request.host.clone();
+        if let Some(id) = tab {
+            if self.folders.tab(id).is_none() {
+                return;
+            }
+            if self.opening(id).is_some_and(|previous| previous != host) {
+                self.cancel_open(id);
+            }
+        }
         // A pair names a folder on this computer for the other side.
         if let (Some(id), Some(local)) = (tab, &request.local) {
             let Some(source) = self.folders.side_of(id) else {
@@ -249,15 +283,10 @@ impl Model {
             let side = self.folders.ensure_other(source);
             self.folders.focus(source);
             self.show_local(side, local.clone());
-            if request.linked
-                && let Some(tab) = self.folders.tab_mut(id)
-            {
-                tab.link = Some(local.clone());
-            }
         }
         if self.pool.contains_key(&host) {
             if let Some(id) = tab {
-                self.arrive(id, &host, request.path.as_deref());
+                self.arrive(id, request);
             }
             return;
         }
@@ -266,14 +295,14 @@ impl Model {
         {
             // Keep the search and scroll position intact while the host answers.
             // Two tabs may share this connection but request different folders.
-            tab.wanted = request.path;
             tab.ask.error = None;
             tab.ask.details = false;
             tab.ask.started = Some(Instant::now());
         }
+        let waiting = tab.map(|id| (id, request));
         if let Some(attempt) = self.attempts.get_mut(&host) {
-            // Already on the way. This tab arrives with it.
-            attempt.tabs.extend(tab);
+            // Already on the way. Replace any previous request from this tab.
+            attempt.tabs.extend(waiting);
             return;
         }
         let id = fastrand::u64(..);
@@ -309,7 +338,7 @@ impl Model {
                 id,
                 handle,
                 prompted: false,
-                tabs: tab.into_iter().collect(),
+                tabs: waiting.into_iter().collect(),
             },
         );
     }
@@ -336,31 +365,27 @@ impl Model {
     }
 
     /// A tab reaches a host whose session is open.
-    fn arrive(&mut self, id: TabId, host: &str, path: Option<&str>) {
+    fn arrive(&mut self, id: TabId, request: Request) {
+        let host = request.host.as_str();
         self.settle(id, Place::Host(host.to_owned()));
         let Some(home) = self.homes.get(host).map(Home::location) else {
             return;
         };
-        // With nowhere asked for, a host opens where it was last left.
-        let remembered = || {
-            self.visited.get(host).cloned().or_else(|| {
-                let last = self.book.recent.iter().find(|pair| pair.host == host)?;
-                Some(home.resolve(&last.remote, &home))
-            })
-        };
-        let dest = match path {
+        // Reopening a host can reuse this window’s position until it closes.
+        let dest = match request.path.as_deref() {
             Some(path) => home.resolve(path, &home),
-            None => match remembered().filter(|at| at != &home) {
+            None => match self.visited.get(host).filter(|at| *at != &home) {
                 Some(at) => {
                     if let Some(tab) = self.folders.tab_mut(id) {
-                        tab.retreat = Some(home.clone());
+                        tab.retreat = Some(home);
                     }
-                    at
+                    at.clone()
                 }
                 None => home,
             },
         };
-        self.list(id, Nav::Go, dest, false);
+        let link = request.local.filter(|_| request.linked);
+        self.list_with_link(id, Nav::Go, dest, false, link);
     }
 
     /// Stop waiting for a host on behalf of one tab.
@@ -372,7 +397,7 @@ impl Model {
             tab.ask.started = None;
         }
         let attempt = self.attempts.get_mut(&host).expect("the attempt was found");
-        attempt.tabs.retain(|&waiting| waiting != tab);
+        attempt.tabs.remove(&tab);
         if attempt.tabs.is_empty() && !self.retries.contains_key(&host) {
             self.stop_attempt(&host);
         }
@@ -381,7 +406,7 @@ impl Model {
     fn stop_attempt(&mut self, host: &str) {
         if let Some(attempt) = self.remove_attempt(host) {
             attempt.handle.abort();
-            for id in attempt.tabs {
+            for id in attempt.tabs.into_keys() {
                 if let Some(tab) = self.folders.tab_mut(id) {
                     tab.ask.started = None;
                 }
@@ -431,6 +456,39 @@ impl Model {
         }
         for id in showing {
             self.folders.close(id);
+        }
+    }
+
+    pub fn closing(&self, tabs: Vec<TabId>) -> Closing {
+        let closing: HashSet<_> = tabs.iter().copied().collect();
+        let hosts: BTreeSet<_> = self
+            .folders
+            .iter()
+            .filter(|tab| closing.contains(&tab.id))
+            .filter_map(Tab::host)
+            .collect();
+        let hosts = hosts
+            .into_iter()
+            .filter(|host| {
+                self.folders
+                    .on_host(host)
+                    .all(|tab| closing.contains(&tab.id))
+                    && self.crossing(host) > 0
+            })
+            .map(str::to_owned)
+            .collect();
+        Closing { tabs, hosts }
+    }
+
+    pub fn close_tabs(&mut self, closing: Closing) {
+        for id in closing.tabs {
+            self.close_tab(id);
+        }
+        for host in closing.hosts {
+            // A new tab may have reached this host while the prompt was open.
+            if self.folders.on_host(&host).next().is_none() {
+                self.disconnect(&host);
+            }
         }
     }
 
@@ -488,9 +546,9 @@ impl Model {
                 if waiting && !self.restoring.contains(&id) && !stopped {
                     self.catalog.outcome(&self.hosts, &host, Some(&message));
                 }
-                for id in attempt.tabs {
+                for (id, request) in attempt.tabs {
                     if let Some(tab) = self.folders.tab_mut(id) {
-                        tab.ask.address = Request::new(&host, tab.wanted.take()).address();
+                        tab.ask.address = request.address();
                         tab.ask.cursor = None;
                         tab.ask.error = Some(message.clone());
                         tab.ask.started = None;
@@ -525,9 +583,8 @@ impl Model {
         );
         // The user may already be typing in a different pane. Completing a
         // connection (including a restored tab) never moves keyboard focus.
-        for tab in &attempt.tabs {
-            let path = self.folders.tab_mut(*tab).and_then(|tab| tab.wanted.take());
-            self.arrive(*tab, &host, path.as_deref());
+        for (tab, request) in attempt.tabs {
+            self.arrive(tab, request);
         }
         for id in back {
             if let Some(tab) = self.folders.tab_mut(id) {
@@ -561,4 +618,51 @@ fn home_shortcuts_prefer_familiar_folders_and_skip_unavailable_entries() {
         home_folders(&entries),
         ["Desktop", "Downloads", "Pictures", "A", "B"]
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_picker_targets_its_original_local_tab_or_does_nothing() {
+        let mut app = Model::for_test();
+        let target = app.folders.front(PaneId::FIRST).id;
+        let front = app.folders.open(PaneId::FIRST, Place::Here);
+        app.picked_folder(target, std::env::temp_dir());
+        assert!(app.folders.tab(target).unwrap().folder.loading);
+        assert_eq!(app.folders.front(PaneId::FIRST).id, front);
+        app.close_tab(target);
+        app.picked_folder(target, std::env::temp_dir());
+        assert!(!app.pane(PaneId::FIRST).loading);
+    }
+
+    #[test]
+    fn closing_siblings_requires_one_decision_for_all_busy_hosts() {
+        let mut app = Model::for_test();
+        let side = PaneId::FIRST;
+        let keep = app.folders.front(side).id;
+        let idle = app.folders.open(side, Place::Here);
+        let a = app.folders.open(side, Place::Host("a".into()));
+        let b = app.folders.open(side, Place::Host("b".into()));
+        let other_a = app.folders.open(side, Place::Host("a".into()));
+        for host in ["a", "b"] {
+            app.jobs.push(Job::new(Transfer::new(
+                Node::Remote(host.into(), "/from".into()),
+                Node::Local("to".into()),
+                Kind::File,
+            )));
+        }
+        assert_eq!(app.closing(vec![a, b]).hosts, ["b"]);
+        let decision = app.closing(vec![a, b, idle, other_a]);
+        assert_eq!(decision.hosts, ["a", "b"]);
+        app.close_tabs(decision);
+        assert_eq!(app.folders.count(side), 1);
+        assert_eq!(app.folders.front(side).id, keep);
+        assert!(
+            app.jobs
+                .iter()
+                .all(|job| matches!(job.status, Status::Paused))
+        );
+    }
 }

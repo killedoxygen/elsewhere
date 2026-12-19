@@ -4,7 +4,9 @@ mod table;
 pub use table::{Line, Table};
 
 use super::*;
-use engine::compare::{self, Plan, Scope, Visibility};
+use engine::compare::{Plan, Scope, Visibility, scan};
+
+pub(super) type Compared = Result<Box<(Plan, Table)>>;
 
 #[derive(Default)]
 pub enum Comparison {
@@ -14,7 +16,7 @@ pub enum Comparison {
         token: u64,
         work: tokio::task::JoinHandle<()>,
     },
-    Ready(Box<Plan>, Box<Table>),
+    Ready(Box<(Plan, Table)>),
     Error(String),
 }
 
@@ -23,64 +25,61 @@ impl Comparison {
         !matches!(self, Self::Closed)
     }
 
-    pub fn table(&self) -> Option<&Table> {
+    pub fn ready(&self) -> Option<&(Plan, Table)> {
         match self {
-            Self::Ready(_, table) => Some(&**table),
+            Self::Ready(result) => Some(result),
             _ => None,
         }
     }
 
-    pub fn table_mut(&mut self) -> Option<&mut Table> {
+    pub fn ready_mut(&mut self) -> Option<&mut (Plan, Table)> {
         match self {
-            Self::Ready(_, table) => Some(&mut **table),
+            Self::Ready(result) => Some(result),
             _ => None,
         }
     }
 }
 
 impl Model {
+    fn comparison_tabs(&self) -> Option<[&Tab; 2]> {
+        let tabs = self.folders.pair().map(|id| self.folders.front(id));
+        tabs.iter()
+            .all(|tab| self.stage(tab.id) == Stage::Open)
+            .then_some(tabs)
+    }
+
     pub fn compare(&mut self) {
         if !self.folders.multiple() {
             return;
         }
         self.close_comparison();
-        let (Some(left), Some(right)) = (
-            self.node(self.folders.member(Side::Left)),
-            self.node(self.folders.member(Side::Right)),
-        ) else {
+        let Some([left, right]) = self.comparison_tabs() else {
             return;
         };
-        if !self.listing(self.folders.member(Side::Left))
-            || !self.listing(self.folders.member(Side::Right))
-        {
+        let visible = Visibility {
+            left: left.folder.show_hidden,
+            right: right.folder.show_hidden,
+        };
+        let (Some(left), Some(right)) = (left.node(), right.node()) else {
             return;
-        }
+        };
         let token = fastrand::u64(..);
         let sessions = self.pool.clone();
-        let visible = Visibility {
-            left: self.pane(self.folders.member(Side::Left)).show_hidden,
-            right: self.pane(self.folders.member(Side::Right)).show_hidden,
-        };
         let work = self.dispatch(async move {
-            let result = compare::scan(left, right, sessions, visible)
-                .await
-                .map(|plan| {
-                    let mut table = Table::default();
-                    table.load(&plan);
-                    Box::new((plan, table))
-                });
+            let result = scan(left, right, sessions, visible).await.map(|plan| {
+                let mut table = Table::default();
+                table.load(&plan);
+                Box::new((plan, table))
+            });
             Event::Compared(token, result)
         });
         self.comparison = Comparison::Loading { token, work };
     }
 
-    pub(super) fn compared(&mut self, token: u64, result: Result<Box<(Plan, Table)>>) {
+    pub(super) fn compared(&mut self, token: u64, result: Compared) {
         if matches!(self.comparison, Comparison::Loading { token: t, .. } if token == t) {
             self.comparison = match result {
-                Ok(result) => {
-                    let (plan, table) = *result;
-                    Comparison::Ready(Box::new(plan), Box::new(table))
-                }
+                Ok(result) => Comparison::Ready(result),
                 Err(e) => Comparison::Error(format!("{e:#}")),
             };
         }
@@ -94,13 +93,13 @@ impl Model {
 
     /// Send what is ticked, in one direction or both, and keep the rest on show.
     pub fn synchronize(&mut self, scope: Scope) {
-        let Comparison::Ready(mut plan, mut table) = std::mem::take(&mut self.comparison) else {
+        let Comparison::Ready(mut result) = std::mem::take(&mut self.comparison) else {
             return;
         };
-        if self.node(self.folders.member(Side::Left)).as_ref() != Some(&plan.left)
-            || self.node(self.folders.member(Side::Right)).as_ref() != Some(&plan.right)
-            || !self.listing(self.folders.member(Side::Left))
-            || !self.listing(self.folders.member(Side::Right))
+        let (plan, table) = result.as_mut();
+        if !self
+            .comparison_tabs()
+            .is_some_and(|[left, right]| left.shows(&plan.left) && right.shows(&plan.right))
         {
             self.notice("The folders changed. Compare them again.");
             return;
@@ -108,14 +107,14 @@ impl Model {
         let tasks = plan.jobs(scope);
         plan.sent(scope);
         if !plan.rows.is_empty() {
-            table.load(&plan);
-            self.comparison = Comparison::Ready(plan, table);
+            table.load(plan);
+            self.comparison = Comparison::Ready(result);
         }
         self.add_tasks(tasks);
     }
 
     pub fn tick(&mut self, rows: &[usize], source: Side, on: bool) {
-        if let Comparison::Ready(plan, table) = &mut self.comparison {
+        if let Some((plan, table)) = self.comparison.ready_mut() {
             table.tick(plan, rows, source, on);
         }
     }

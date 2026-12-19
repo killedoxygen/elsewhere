@@ -36,6 +36,7 @@ reqwest = { workspace = true }
 roxmltree = { workspace = true }
 rustls-platform-verifier = { workspace = true }
 suppaftp = { workspace = true }
+sysinfo = { version = "0.31.4", default-features = false, features = ["disk"] }
 url = { workspace = true }
 percent-encoding = { workspace = true }
 renamore = { workspace = true }

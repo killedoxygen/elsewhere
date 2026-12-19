@@ -13,12 +13,12 @@ const COLUMN: f32 = 190.;
 /// The column that says what a file is.
 const ABOUT: f32 = 210.;
 
-pub(super) fn parents(folder: &Folder, width: f32) -> Vec<Location> {
+fn parents(folder: &Folder, width: f32) -> Vec<Location> {
     let room = ((width - COLUMN - ABOUT) / COLUMN).floor().max(0.) as usize;
     folder.ancestors(room)
 }
 
-pub(super) fn branch_count(folder: &Folder, at: &Location) -> usize {
+fn branch_count(folder: &Folder, at: &Location) -> usize {
     match folder.branch(at) {
         Some(Branch::Ready(list)) => list.order.len(),
         Some(Branch::Failed(_)) => 1,
@@ -109,7 +109,7 @@ fn branch<H: Host>(
         drag::receive(
             area,
             key,
-            Destination::Column(at),
+            Destination::Path(at),
             move |s| s.bg(p.selected_idle),
             cx,
         )
@@ -182,13 +182,7 @@ fn branch_rows<H: Host>(
                 cx,
             );
             let line = line.when(entry.kind == Kind::Folder && !look.stale, |line| {
-                drag::receive(
-                    line,
-                    key,
-                    Destination::Column(place),
-                    drag::subfolder(p),
-                    cx,
-                )
+                drag::receive(line, key, Destination::Path(place), drag::subfolder(p), cx)
             });
             kit::slot(line).into_any_element()
         })

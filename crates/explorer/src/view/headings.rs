@@ -128,15 +128,15 @@ pub fn headings<H: Host>(host: &H, key: Key, cx: &Context<H>) -> Div {
                 }),
             )
     };
-    let aside = |column, name, edge, numeric: bool| {
-        let width = details.widths.get(edge);
-        row()
-            .w(px(width))
-            .flex_none()
-            .when(numeric, |r| r.justify_end())
-            .relative()
-            .child(heading(column, name))
-            .child(handle(edge))
+    let aside = |edge| {
+        let cell = row().w(px(details.widths.get(edge))).flex_none().relative();
+        match edge {
+            Edge::Kind => cell.child(heading(Column::Kind, "Kind")),
+            Edge::Size => cell.justify_end().child(heading(Column::Size, "Size")),
+            Edge::Modified => cell.child(heading(Column::Modified, "Modified")),
+            Edge::Permissions => cell.child(caption("Permissions", p)),
+        }
+        .child(handle(edge))
     };
     row()
         .h(px(metric::CAPTIONS))
@@ -148,23 +148,5 @@ pub fn headings<H: Host>(host: &H, key: Key, cx: &Context<H>) -> Div {
         .gap(px(8.))
         .child(heading(Column::Name, "Name"))
         .child(said(&words, strong, p))
-        .when(details.kind, |r| {
-            r.child(aside(Column::Kind, "Kind", Edge::Kind, false))
-        })
-        .when(details.size, |r| {
-            r.child(aside(Column::Size, "Size", Edge::Size, true))
-        })
-        .when(details.modified, |r| {
-            r.child(aside(Column::Modified, "Modified", Edge::Modified, false))
-        })
-        .when(details.permissions, |r| {
-            r.child(
-                row()
-                    .relative()
-                    .w(px(details.widths.get(Edge::Permissions)))
-                    .child(handle(Edge::Permissions))
-                    .flex_none()
-                    .child(caption("Permissions", p)),
-            )
-        })
+        .children(details.edges().map(aside))
 }

@@ -6,6 +6,7 @@ pub use completion::Suggestions;
 mod editing;
 mod events;
 mod folders;
+mod live;
 mod pairs;
 mod persistence;
 mod preferences;
@@ -16,9 +17,11 @@ mod tabs;
 mod tiles;
 pub use tiles::{Axis, Direction, PaneId, Tile};
 mod transfers;
+mod undo;
+pub use undo::Trash;
 pub mod updates;
 
-pub use compare::{Comparison, Line, Table};
+pub use compare::{Comparison, Line};
 pub use editing::EditSession;
 pub use folders::{
     Ask, BatchEdit, Folders, Picture, PictureId, Place, Preview, Review, Search, Selection, Stage,
@@ -47,6 +50,7 @@ use explorer::{
     Folder, Kind, Location,
     folder::{Listing, Nav},
 };
+pub use sessions::Closing;
 use sessions::{Attempt, Retry};
 use std::{
     collections::BTreeMap,
@@ -60,6 +64,7 @@ pub struct Model {
     runtime: Runtime,
     send: Sender,
     events: mpsc::Receiver<Event>,
+    live: live::Live,
     pub folders: Folders,
     pub hosts: Vec<hosts::Host>,
     pub catalog: catalog::Catalog,
@@ -102,33 +107,24 @@ pub struct Model {
     pub updates: updates::Updates,
     /// A sentence to show for a few seconds.
     pub notice: Option<(String, Instant)>,
-    /// What was last moved to the trash, while it can still be put back.
-    pub binned: Vec<PathBuf>,
+    pub changes: undo::History,
     /// The window is closing once what is being written has settled.
     pub quitting: bool,
 }
 
 impl Model {
-    pub fn new(start: Launch, wake: async_channel::Sender<()>) -> Result<Self> {
+    fn empty(folders: Folders, wake: async_channel::Sender<()>) -> Result<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(3)
             .enable_all()
             .build()?;
         let (send, events) = mpsc::channel();
         let send = Sender { events: send, wake };
-        let home = dirs::home_dir().unwrap_or(std::env::current_dir()?);
-        let explicit = start.folder.is_some() || start.remote.is_some() || start.error.is_some();
-        let here = match start.folder {
-            Some(path) => dunce::canonicalize(path)?,
-            None => home.clone(),
-        };
-        let preferences = Preferences::load();
-        let mut tabs = None;
-        let (book, jobs, history) = persistence::open(&mut tabs, send.report());
-        let mut app = Self {
+        Ok(Self {
             runtime,
             events,
-            folders: Folders::new(Location::Local(home), Location::Local(here)),
+            live: live::Live::default(),
+            folders,
             #[cfg(windows)]
             distros: vec![],
             #[cfg(windows)]
@@ -143,7 +139,7 @@ impl Model {
             attempts: BTreeMap::new(),
             sign_in: Default::default(),
             retries: BTreeMap::new(),
-            book,
+            book: Book::default(),
             comparison: Comparison::Closed,
             preview: Default::default(),
             search: None,
@@ -155,19 +151,48 @@ impl Model {
             edits: BTreeMap::new(),
             linked: None,
             restoring: Default::default(),
-            history,
-            jobs: jobs.into(),
+            history: None,
+            jobs: Jobs::default(),
             checkpoint: None,
             slots: Arc::new(Semaphore::new(PARALLEL_FILES)),
-            file_limit: engine::transfer::FileLimit::new(preferences.max_files),
-            bandwidth: Bandwidth::new(preferences.bandwidth_kib),
-            preferences,
+            file_limit: Arc::default(),
+            bandwidth: None,
+            preferences: Preferences::default(),
             updates: updates::Updates::new(),
             notice: None,
-            binned: Vec::new(),
+            changes: Default::default(),
             quitting: false,
             send,
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Self {
+        let home = Location::Local(std::env::temp_dir());
+        Self::empty(
+            Folders::new(home.clone(), home),
+            async_channel::bounded(1).0,
+        )
+        .unwrap()
+    }
+
+    pub fn new(start: Launch, wake: async_channel::Sender<()>) -> Result<Self> {
+        let home = dirs::home_dir().unwrap_or(std::env::current_dir()?);
+        let explicit = start.folder.is_some() || start.remote.is_some() || start.error.is_some();
+        let here = match start.folder {
+            Some(path) => dunce::canonicalize(path)?,
+            None => home.clone(),
         };
+        let folders = Folders::new(Location::Local(home), Location::Local(here));
+        let mut app = Self::empty(folders, wake)?;
+        app.preferences = Preferences::open(app.send.report());
+        app.file_limit.set(app.preferences.max_files);
+        app.bandwidth = Bandwidth::new(app.preferences.bandwidth_kib);
+        let mut tabs = None;
+        let (book, jobs, history) = persistence::open(&mut tabs, app.send.report());
+        app.book = book;
+        app.jobs = jobs.into();
+        app.history = history;
         app.reload_hosts();
         app.start_updates();
         if app.preferences.tailnet {
@@ -198,6 +223,7 @@ impl Model {
     }
 
     pub fn notice(&mut self, message: impl Into<String>) {
+        self.changes.offer = None;
         self.notice = Some((message.into(), Instant::now()));
     }
 

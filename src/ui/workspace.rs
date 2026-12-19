@@ -12,6 +12,7 @@ pub(super) use corner::CORNER_CLEARANCE;
 pub(super) use landing::Landing;
 pub(super) use rail::{RAIL, RailMotion};
 
+use super::layout::Rect;
 use super::*;
 use explorer::view;
 
@@ -43,14 +44,10 @@ impl Desktop {
         let mut rails = row().w_full().h(px(RAIL)).flex_none().bg(p.surface);
         let mut headings = row().w_full().flex_none();
         for (side, rect) in self.layout.panes.clone() {
-            if !self.visible(side) {
-                continue;
-            }
             let width = rect.width;
-
             let id = self.app.folders.front(side).id;
             if comparing {
-                rails = rails.child(self.rail(side, w, cx));
+                rails = rails.child(self.rail(side, rect, w, cx));
                 headings = headings.child(
                     div()
                         .w(px(width))
@@ -83,34 +80,38 @@ impl Desktop {
                     );
                 }
             }
-            let area = area.when(matches!(stage, Stage::Asking | Stage::Opening), |area| {
-                let room = self.picker_gutter(side);
-                area.relative().when(room >= 28., |area| {
-                    area.child(kit::halftone_corner(
-                        ("connection-paper", id),
-                        p.accent_fill,
-                        room,
-                    ))
-                })
-            });
             let area = match stage {
-                Stage::Asking | Stage::Opening => match self.app.login(id) {
-                    Some(challenge) => area.child(
-                        Reveal::Inline.show(("meeting", id), self.meeting(id, challenge, cx)),
-                    ),
-                    None => area.child(self.where_to(id, cx)),
-                },
+                Stage::Asking | Stage::Opening => {
+                    let page = connect::PickerLayout::new(rect, self.app.folders.empty());
+                    let room = width - page.width - page.inset;
+                    let area = area.relative().when(room >= 28., |area| {
+                        area.child(kit::halftone_corner(
+                            ("connection-paper", id),
+                            p.accent_fill,
+                            room,
+                        ))
+                    });
+                    match self.app.login(id) {
+                        Some(challenge) => area.child(
+                            Reveal::Inline
+                                .show(("meeting", id), self.meeting(width, challenge, cx)),
+                        ),
+                        None => area.child(self.where_to(side, page, cx)),
+                    }
+                }
                 Stage::Open if self.searching(id) => {
                     area.child(Reveal::Inline.show(("search", id), self.search_results(side, cx)))
                 }
-                Stage::Open => area
-                    .child(view::headings(self, id, cx))
-                    .child(div().flex_1().min_h_0().child(view::folder(self, id, cx)))
-                    .children(self.typing(id)),
-                Stage::Lost => area
-                    .child(view::headings(self, id, cx))
-                    .child(div().flex_1().min_h_0().child(view::folder(self, id, cx)))
-                    .child(Reveal::Inline.show(("lost", id), self.lost(side, cx))),
+                Stage::Open | Stage::Lost => {
+                    let area = area
+                        .child(view::headings(self, id, cx))
+                        .child(div().flex_1().min_h_0().child(view::folder(self, id, cx)));
+                    if stage == Stage::Lost {
+                        area.child(Reveal::Inline.show(("lost", id), self.lost(side, cx)))
+                    } else {
+                        area.children(self.typing(id))
+                    }
+                }
             };
             layout = layout.child(
                 col()
@@ -121,7 +122,7 @@ impl Desktop {
                     .h(px(rect.height))
                     .bg(p.surface)
                     .overflow_hidden()
-                    .child(self.rail(side, w, cx))
+                    .child(self.rail(side, rect, w, cx))
                     .child(area),
             );
         }

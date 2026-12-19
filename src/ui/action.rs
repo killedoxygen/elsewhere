@@ -43,9 +43,11 @@ pub(super) enum Action {
     Edit(Node, Edit),
     /// Send the selection of this side across the seam.
     Send(PaneId),
-    /// Copy these into a folder under their own names.
-    SendTo(Vec<(Node, explorer::Kind)>, Node),
-    Drop(Vec<PathBuf>, Node),
+    Drop {
+        items: Vec<(Node, explorer::Kind)>,
+        folder: Node,
+        moving: bool,
+    },
     Duplicate(PaneId),
     Copy(PaneId, bool),
     Cut(PaneId),
@@ -119,16 +121,7 @@ impl Action {
 }
 
 /// Make an element answer a click with an action.
-pub(super) trait Act {
-    fn action(
-        self,
-        id: impl Into<ElementId>,
-        cx: &Context<Desktop>,
-        action: Action,
-    ) -> Stateful<Div>;
-}
-
-impl Act for Div {
+pub(super) trait Act: Tap + Sized {
     fn action(
         self,
         id: impl Into<ElementId>,
@@ -137,7 +130,21 @@ impl Act for Div {
     ) -> Stateful<Div> {
         self.tap(id, cx, move |this: &mut Desktop| this.apply(action.clone()))
     }
+
+    fn sheet_action(
+        self,
+        id: impl Into<ElementId>,
+        cx: &Context<Desktop>,
+        action: Action,
+    ) -> Stateful<Div> {
+        self.tap(id, cx, move |this: &mut Desktop| {
+            this.dismiss();
+            this.apply(action.clone());
+        })
+    }
 }
+
+impl Act for Div {}
 
 impl Desktop {
     pub(super) fn apply(&mut self, action: Action) {
@@ -228,8 +235,11 @@ impl Desktop {
                     self.view.focus_address = Focus::TakeAndSelect;
                 }
             }
-            Action::SendTo(items, folder) => app.send_to(items, &[folder]),
-            Action::Drop(paths, folder) => app.drop_paths(paths, folder),
+            Action::Drop {
+                items,
+                folder,
+                moving,
+            } => app.drop_into(items, folder, moving),
             Action::Duplicate(side) => app.duplicate(side),
             Action::Copy(side, desktop) => app.copy(side, desktop),
             Action::Cut(side) => app.cut(side),
@@ -325,7 +335,7 @@ impl Desktop {
                     tab.ticked = !tab.ticked;
                 }
             }
-            Action::CloseTab(id) => self.close_tab(id),
+            Action::CloseTab(id) => self.request_close(vec![id]),
             Action::CloseOthers(id) => {
                 let Some(side) = app.folders.side_of(id) else {
                     return;
@@ -336,9 +346,7 @@ impl Desktop {
                     .map(|tab| tab.id)
                     .filter(|&other| other != id)
                     .collect();
-                for other in others {
-                    self.close_tab(other);
-                }
+                self.request_close(others);
             }
             Action::Connect(tab, target) => app.connect(tab, target),
             Action::CancelConnect(tab) => {
@@ -348,7 +356,8 @@ impl Desktop {
             Action::Reconnect(host) => app.reconnect(&host),
             Action::Disconnect(host) => {
                 if app.crossing(&host) > 0 {
-                    self.ask(Dialog::Leave(host), "");
+                    let tabs = app.folders.on_host(&host).map(|tab| tab.id).collect();
+                    self.request_close(tabs);
                 } else {
                     app.disconnect(&host);
                 }
@@ -391,8 +400,8 @@ impl Desktop {
             Action::Review(source) => {
                 if app
                     .comparison
-                    .table()
-                    .is_some_and(|table| table.totals(source).count > 0)
+                    .ready()
+                    .is_some_and(|(_, table)| table.totals(source).count > 0)
                 {
                     self.view.ask(
                         Dialog::Review {
@@ -445,26 +454,26 @@ impl Desktop {
         }
     }
 
-    /// Close a tab, asking first when that would stop files that are crossing.
-    fn close_tab(&mut self, id: TabId) {
-        let Some(tab) = self.app.folders.tab(id) else {
-            return;
-        };
-        if let Some(host) = tab.host()
-            && self.app.folders.on_host(host).count() == 1
-            && self.app.crossing(host) > 0
-        {
-            let host = host.to_owned();
-            return self.ask(Dialog::Leave(host), "");
+    fn request_close(&mut self, tabs: Vec<TabId>) {
+        let closing = self.app.closing(tabs);
+        if closing.hosts.is_empty() {
+            self.close_tabs(closing);
+        } else {
+            self.ask(Dialog::Leave(closing), "");
         }
-        let owns_rail = self.view.rail.is_some_and(|(side, _)| {
-            self.app.folders.side_of(id) == Some(side) && self.app.folders.is_front(id)
-        });
-        if owns_rail || self.view.naming.as_ref().is_some_and(|n| n.tab == id) {
-            self.close_fields();
+    }
+
+    pub(super) fn close_tabs(&mut self, closing: crate::model::Closing) {
+        for &id in &closing.tabs {
+            let owns_rail = self.view.rail.is_some_and(|(side, _)| {
+                self.app.folders.side_of(id) == Some(side) && self.app.folders.is_front(id)
+            });
+            if owns_rail || self.view.naming.as_ref().is_some_and(|n| n.tab == id) {
+                self.close_fields();
+            }
+            self.states.remove(&id);
         }
-        self.states.remove(&id);
-        self.app.close_tab(id);
+        self.app.close_tabs(closing);
         if self.app.folders.empty() {
             self.view.focus_address = Focus::Take;
         }

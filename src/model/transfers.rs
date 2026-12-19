@@ -21,7 +21,7 @@ enum Operation {
 
 fn selected_transfers(from: &Node, folder: &Folder, targets: &[Node]) -> Result<Vec<Transfer>> {
     let mut tasks = Vec::new();
-    for (relative, entry) in folder.selected_paths() {
+    for (relative, entry) in folder.iter_selected_paths() {
         let source = from.descend(&relative)?;
         for target in targets {
             let mut task = Transfer::new(source.clone(), target.descend(&relative)?, entry.kind);
@@ -35,15 +35,22 @@ fn selected_transfers(from: &Node, folder: &Folder, targets: &[Node]) -> Result<
     Ok(tasks)
 }
 
-fn into_folders(items: &[(Node, Kind)], folders: &[Node]) -> Result<Vec<Transfer>> {
-    let mut tasks = Vec::new();
-    for (from, kind) in items {
-        for folder in folders {
-            let to = folder.child(from.name())?;
-            tasks.push(Transfer::new(from.clone(), to, *kind));
-        }
-    }
-    Ok(tasks)
+/// Paste beside the original is Duplicate, never Replace. Without an
+/// explicit destination each item stays in its own parent folder.
+fn into_folder(items: Vec<(Node, Kind)>, folder: Option<&Node>) -> Result<Vec<Transfer>> {
+    items
+        .into_iter()
+        .map(|(from, kind)| {
+            let parent = from.parent();
+            let dest = folder.unwrap_or(&parent);
+            let to = if dest == &parent {
+                dest.child(&copy_name(from.name()))?
+            } else {
+                dest.child(from.name())?
+            };
+            Ok(Transfer::new(from, to, kind))
+        })
+        .collect()
 }
 
 impl Model {
@@ -84,46 +91,46 @@ impl Model {
         self.enqueue(Operation::Copy, tasks);
     }
 
-    /// Copy items into each of these folders under their own names.
-    pub fn send_to(&mut self, items: Vec<(Node, Kind)>, folders: &[Node]) {
-        self.enqueue(Operation::Copy, into_folders(&items, folders));
+    /// A drop back in the original folder cancels. An explicit paste there
+    /// still duplicates. Both gestures use the same guarded move.
+    pub fn drop_into(&mut self, mut items: Vec<(Node, Kind)>, folder: Node, moving: bool) {
+        items.retain(|(node, _)| node.parent() != folder);
+        if !items.is_empty() {
+            self.paste_into(items, folder, moving);
+        }
     }
 
-    /// Remove each original once its copy has arrived.
-    pub(super) fn move_to(&mut self, items: Vec<(Node, Kind)>, folder: Node) {
-        self.enqueue(Operation::Move, into_folders(&items, &[folder]));
-    }
-
-    /// Files dropped from another program land in this folder.
-    pub fn drop_paths(&mut self, paths: Vec<PathBuf>, to: Node) {
-        let entries = paths
-            .into_iter()
-            .map(|p| (Node::Local(p), Kind::File))
-            .collect();
-        self.send_to(entries, &[to]);
+    pub(super) fn paste_into(&mut self, items: Vec<(Node, Kind)>, folder: Node, moving: bool) {
+        if items.iter().any(|(node, _)| folder.at_or_within(node)) {
+            return self.notice("A folder can’t be copied or moved into itself.");
+        }
+        if !moving {
+            return self.enqueue(Operation::Copy, into_folder(items, Some(&folder)));
+        }
+        // Rename on the same volume. Other moves must finish a verified
+        // transfer before removing the source.
+        let mut volumes = std::collections::HashMap::new();
+        let (near, far): (Vec<_>, Vec<_>) =
+            items
+                .into_iter()
+                .partition(|(node, _)| match (node.parent(), &folder) {
+                    (Node::Local(from), Node::Local(to)) => *volumes
+                        .entry(from)
+                        .or_insert_with_key(|dir| engine::files::same_volume(dir, to)),
+                    _ => node.host() == folder.host(),
+                });
+        let tasks = match into_folder(far, Some(&folder)) {
+            Ok(tasks) => tasks,
+            Err(error) => return self.notice(error.to_string()),
+        };
+        self.take_many(folder, near.into_iter().map(|(node, _)| node.location()));
+        if !tasks.is_empty() {
+            self.enqueue(Operation::Move, Ok(tasks));
+        }
     }
 
     pub fn duplicate(&mut self, side: PaneId) {
-        self.paste_copies(self.selection(side), None);
-    }
-
-    /// Paste beside the original is Duplicate, never Replace. Without an
-    /// explicit destination each item stays in its own parent folder.
-    pub(super) fn paste_copies(&mut self, items: Vec<(Node, Kind)>, folder: Option<&Node>) {
-        let tasks = items
-            .into_iter()
-            .map(|(from, kind)| {
-                let parent = from.parent();
-                let dest = folder.unwrap_or(&parent);
-                let to = if dest == &parent {
-                    dest.child(&copy_name(from.name()))?
-                } else {
-                    dest.child(from.name())?
-                };
-                Ok(Transfer::new(from, to, kind))
-            })
-            .collect();
-        self.enqueue(Operation::Copy, tasks);
+        self.enqueue(Operation::Copy, into_folder(self.selection(side), None));
     }
 
     pub(super) fn add_tasks(&mut self, tasks: Vec<Transfer>) {
@@ -142,10 +149,14 @@ impl Model {
                 return;
             }
         }
+        let group = tasks.first().map(|task| task.id);
         self.jobs.extend(tasks.into_iter().map(|task| {
             let mut job = Job::new(task);
             job.route = job.task.route(&self.pool);
             job.moving = operation == Operation::Move;
+            if !job.moving && job.task.root.is_none() && job.task.to.host().is_none() {
+                job.copy_group = group;
+            }
             job
         }));
         self.start_next();

@@ -19,14 +19,12 @@ impl Desktop {
             m.gap();
             m.heading("Enclosing folders");
             for (i, parent) in parents.into_iter().rev().skip(1).enumerate() {
-                let item = if i == 0 {
-                    m.bound(Icon::Up, parent.name, Cmd::Parent)
+                let action = Action::Navigate(side, parent.location);
+                if i == 0 {
+                    m.bound_action(Icon::Up, parent.name, Cmd::Parent, action);
                 } else {
-                    m.item(Icon::Folder, parent.name)
-                };
-                m.add(item, move |d| {
-                    d.apply(Action::Navigate(side, parent.location.clone()))
-                });
+                    m.action(Icon::Folder, parent.name, action);
+                }
             }
         }
     }
@@ -192,9 +190,7 @@ impl Desktop {
                         });
                     }
                 }
-                if !app.book.sites.iter().any(|site| {
-                    engine::address::Request::parse(&site.address).is_ok_and(|r| &r.host == host)
-                }) {
+                if !app.book.sites.iter().any(|site| site.matches_host(host)) {
                     let host = host.clone();
                     m.run(Icon::Bookmark, "Keep as a site…", move |d| {
                         d.ask(Dialog::SiteName(None, host.clone()), host.clone())
@@ -204,7 +200,7 @@ impl Desktop {
             Place::Here => {
                 m.gap();
                 m.run(Icon::Folder, "Choose a folder…", move |d| {
-                    d.pending_browse = Some(side)
+                    d.pending_browse = Some(id)
                 });
             }
             Place::Asking => (),
@@ -227,9 +223,7 @@ impl Desktop {
         }
         m.gap();
         m.pane_layout(side);
-        m.add(m.bound(Icon::Close, "Close tab", Cmd::Close), move |d| {
-            d.apply(Action::CloseTab(id))
-        });
+        m.bound_action(Icon::Close, "Close tab", Cmd::Close, Action::CloseTab(id));
         if app.folders.count(side) > 1 {
             m.action(Icon::Close, "Close other tabs", Action::CloseOthers(id));
         }
@@ -261,9 +255,7 @@ impl Desktop {
         if self.comparing() {
             m.stop_comparing()
         } else {
-            m.add(m.bound(Icon::Swap, "Compare", Cmd::Compare), |d| {
-                d.apply(Action::Compare)
-            })
+            m.bound_action(Icon::Swap, "Compare", Cmd::Compare, Action::Compare)
         }
         if let Some(pair) = app.pair() {
             if let Some(saved) = app.book.pairs.iter().find(|p| p.same(&pair)) {

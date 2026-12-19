@@ -8,7 +8,7 @@ use std::ops::Range;
 /// A tile is never narrower than this; what is left over is shared among them.
 const TILE: f32 = 104.;
 /// A tile holds the object, the name, and one line for what is true of the file.
-pub(super) const TILE_HEIGHT: f32 = 100.;
+const TILE_HEIGHT: f32 = 100.;
 const EDGE: f32 = 6.;
 
 /// How many tiles fit across a folder of this width.

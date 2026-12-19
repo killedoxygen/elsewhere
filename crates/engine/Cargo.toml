@@ -38,7 +38,6 @@ shlex = { workspace = true }
 suppaftp = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true }
-trash = { workspace = true }
 tokio-util = { workspace = true }
 url = { workspace = true }
 whoami = { workspace = true }
@@ -51,6 +50,12 @@ wasmtime = { version = "51", default-features = false, features = ["cranelift", 
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+trash = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
 
 [target.'cfg(windows)'.dependencies]
 # The fallback editor on Windows is opened through the shell.

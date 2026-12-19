@@ -126,11 +126,8 @@ impl Desktop {
         let name = job.task.to.name();
         let mut body = col().gap(px(10.));
         let mut actions = row().gap(px(6.)).flex_wrap().justify_end().flex_none();
-        let finish = |item: Div, key: &'static str, action: JobAction| {
-            item.tap(key, cx, move |d: &mut Self| {
-                d.dismiss();
-                d.apply(Action::Job(id, action.clone()))
-            })
+        let finish = |item: Div, key: &'static str, action| {
+            item.sheet_action(key, cx, Action::Job(id, action))
         };
         let quiet = |text: &'static str| kit::secondary(text, p);
         if let Status::Conflict(conflict) = &job.status {

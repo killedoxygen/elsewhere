@@ -6,6 +6,21 @@ use crate::{
     Entry,
     folder::{Mode, Nav},
 };
+use gpui::Modifiers;
+
+#[test]
+fn only_shift_alone_requests_a_move() {
+    assert!(super::move_requested(Modifiers::shift()));
+    for modifiers in [
+        Modifiers::default(),
+        Modifiers::alt(),
+        Modifiers::control(),
+        Modifiers::control_shift(),
+        Modifiers::command_shift(),
+    ] {
+        assert!(!super::move_requested(modifiers));
+    }
+}
 
 struct Listing(Folder);
 impl Host for Listing {
@@ -50,7 +65,10 @@ fn native_paths_preserve_the_pickup_and_leave_rows_for_reentry() {
     folder.unfold(0, true);
     folder.wanted();
     folder.supply(root.child("src"), Ok(vec![Entry::new("child", Kind::File)]));
+    folder.select(1, false, false);
+    assert!(Pickup::Selection(1).outside_root(&folder));
     folder.select_all();
+    assert!(!Pickup::Selection(1).outside_root(&folder));
     assert_eq!(folder.selected.len(), 3);
     let picked = drag(root.clone(), Pickup::Selection(1).items(&folder));
     folder.loaded(Nav::Refresh, root, vec![Entry::new("other", Kind::File)]);

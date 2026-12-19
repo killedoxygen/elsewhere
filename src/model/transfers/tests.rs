@@ -62,12 +62,30 @@ fn sending_a_tree_keeps_the_path_at_each_destination() -> Result<()> {
 }
 
 #[test]
+fn drops_back_into_the_parent_cancel_and_recursive_drops_reject_the_batch() -> Result<()> {
+    let root = Node::Remote("studio".into(), "/project".into());
+    let folder = root.child("src")?;
+    let items = vec![
+        (root.child("notes")?, Kind::File),
+        (folder.clone(), Kind::Folder),
+    ];
+    for moving in [false, true] {
+        let mut app = Model::for_test();
+        app.drop_into(items.clone(), root.clone(), moving);
+        assert!(app.jobs.is_empty() && app.notice.is_none());
+        app.drop_into(items.clone(), folder.child("nested")?, moving);
+        assert!(app.jobs.is_empty() && app.notice.is_some());
+    }
+    Ok(())
+}
+
+#[test]
 fn invalid_names_reject_the_whole_batch() {
-    let items = [
+    let items = vec![
         (Node::Local("valid".into()), Kind::File),
         (Node::Local("/".into()), Kind::Folder),
     ];
-    assert!(into_folders(&items, &[Node::Local("backup".into())]).is_err());
+    assert!(into_folder(items, Some(&Node::Local("backup".into()))).is_err());
 }
 
 #[test]
@@ -132,6 +150,9 @@ async fn stale_waiting_checkpoint_recovers_only_a_verified_file_partial() -> Res
         unreachable!()
     };
     fs::write(&part, "bad")?;
+    // The destination may be gone and the staging name may have a new owner.
+    job.task.discard_partial(&engine.pool).await?;
+    assert_eq!(fs::read(&part)?, b"bad");
     assert!(job.task.run(engine.clone(), Arc::default()).await.is_err());
     assert!(!dst.exists());
     fs::write(&part, "comp")?;
@@ -306,4 +327,31 @@ fn retrying_a_move_that_never_started_only_copies() {
     job.status = Status::Canceled;
     job.reset();
     assert!(!job.moving);
+}
+
+#[test]
+fn canceling_a_batch_discards_waiting_partials_and_signals_active_workers() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut app = Model::for_test();
+    let mut waiting = make(0);
+    waiting.task.to = Node::Local(dir.path().join("to"));
+    waiting.task.resume = true;
+    let Node::Local(part) = waiting.task.partial()? else {
+        unreachable!()
+    };
+    std::fs::write(&part, "unfinished")?;
+    let mut running = make(1);
+    running.status = Status::Running;
+    app.jobs = vec![waiting, running].into();
+    app.batch(Batch::Cancel);
+    assert!(matches!(app.jobs[0].status, Status::Canceled));
+    assert!(!app.jobs[0].task.resume);
+    assert!(matches!(app.jobs[1].status, Status::Running));
+    assert!(app.jobs[1].progress.cancel.load(Relaxed));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while part.exists() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Ok(())
 }

@@ -23,8 +23,8 @@ async fn concurrent_renames_do_not_replace_each_other() -> Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-#[tokio::test]
-async fn trash_and_restore_do_not_overwrite_recreated_files() -> Result<()> {
+#[test]
+fn trash_and_restore_do_not_overwrite_recreated_files() -> Result<()> {
     // The trash backend uses process-wide XDG paths. Run with a private
     // home so the test cannot see or touch the desktop user's bin.
     const WORK: &str = "ELSEWHERE_TEST_TRASH";
@@ -44,16 +44,35 @@ async fn trash_and_restore_do_not_overwrite_recreated_files() -> Result<()> {
     };
     let dir = tempfile::tempdir_in(path)?;
     let path = dir.path().join("draft");
-    let folder = Location::Local(dir.path().into());
     std::fs::write(&path, "old")?;
-    edit(&folder, None, Edit::Trash("draft".into())).await?;
+    let old = bin::put(&path)?;
     assert!(!path.exists());
     std::fs::write(&path, "new")?;
-    assert!(restore(std::slice::from_ref(&path)).is_err());
+    assert!(bin::restore(&old).is_err());
     assert_eq!(std::fs::read(&path)?, b"new");
-    std::fs::remove_file(&path)?;
-    restore(std::slice::from_ref(&path))?;
+
+    // Both receipts can have the same timestamp and original name.
+    let mut batch = bin::put_many(&[dir.path().join("missing"), path.clone()]);
+    let new = batch.pop().unwrap()?;
+    assert!(batch.pop().unwrap().is_err());
+    let items = bin::list()?;
+    assert!(items.contains(&old) && items.contains(&new));
+    bin::restore(&new)?;
+    assert_eq!(std::fs::read(&path)?, b"new");
+    std::fs::rename(&path, dir.path().join("aside"))?;
+    bin::restore(&old)?;
     assert_eq!(std::fs::read(&path)?, b"old");
+    std::fs::rename(&path, dir.path().join("original"))?;
+
+    // The Trash filename is free for reuse. Never apply a stale Undo to it.
+    std::os::unix::fs::symlink("missing", &path)?;
+    let link = bin::put(&path)?;
+    assert!(bin::restore(&old).is_err());
+    std::os::unix::fs::symlink("other", &path)?;
+    assert!(bin::restore(&link).is_err());
+    std::fs::remove_file(&path)?;
+    bin::restore(&link)?;
+    assert_eq!(std::fs::read_link(path)?, Path::new("missing"));
     Ok(())
 }
 

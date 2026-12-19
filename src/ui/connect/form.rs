@@ -56,7 +56,7 @@ impl Service {
         ]
     }
 
-    fn address(self, [host, user, option, folder]: [&str; 4]) -> Result<String> {
+    fn request(self, [host, user, option, folder]: [&str; 4]) -> Result<Request> {
         let bucket = self == Self::Storage(Protocol::S3);
         ensure!(
             !host.is_empty(),
@@ -137,8 +137,7 @@ impl Service {
                 url.to_string()
             }
         };
-        Request::parse(&address)?;
-        Ok(address)
+        Request::parse(&address)
     }
 }
 
@@ -207,20 +206,16 @@ impl ServerForm {
         let Some(Dialog::Server(form)) = &mut d.view.dialog else {
             return;
         };
-        match form.service.address(
+        match form.service.request(
             form.inputs
                 .each_ref()
                 .map(|input| input.read(cx).value.trim()),
         ) {
-            Ok(address) => {
+            Ok(request) => {
                 d.dismiss();
                 // A form names an exact destination. It is opened as typed, never as a
                 // partial match such as "studio-backup" for "studio".
-                let side = d.app.folders.active;
-                match Request::parse(&address) {
-                    Ok(request) => d.apply(Action::OpenIn(side, request)),
-                    Err(e) => d.app.notice(e.to_string()),
-                }
+                d.apply(Action::OpenIn(d.app.folders.active, request));
             }
             Err(e) => form.error = Some(e.to_string()),
         }
@@ -293,23 +288,30 @@ mod tests {
         for service in Service::ALL {
             let bucket = service == Service::Storage(Protocol::S3);
             let option = if bucket { "eu-west-1" } else { "2222" };
-            let input = service
-                .address(["studio", "sam", option, "/a b/#100%"])
+            let request = service
+                .request(["studio", "sam", option, "/a b/#100%"])
                 .unwrap();
-            let request = Request::parse(&input).unwrap();
             assert_eq!(request.path.as_deref(), Some("/a b/#100%"));
             assert!(request.host.contains(option));
+            assert_eq!(Request::parse(&request.address()).unwrap(), request);
         }
         assert_eq!(
             Service::Sftp
-                .address(["::1", "alice", "2222", "~/projects"])
-                .unwrap(),
+                .request(["::1", "alice", "2222", "~/projects"])
+                .unwrap()
+                .address(),
             "alice@[::1]:2222:~/projects"
         );
         assert_eq!(
-            Service::Sftp.address(["studio", "", "", ""]).unwrap(),
+            Service::Sftp
+                .request(["studio", "", "", ""])
+                .unwrap()
+                .address(),
             "studio"
         );
+        let numeric = Service::Sftp.request(["studio", "", "", "2025"]).unwrap();
+        assert_eq!(numeric.host, "studio");
+        assert_eq!(numeric.path.as_deref(), Some("./2025"));
     }
     #[test]
     fn rejects_mixed_addresses_and_invalid_ports() {
@@ -320,12 +322,10 @@ mod tests {
             "sam:password@studio",
             "studio:22",
         ] {
-            assert!(Service::Sftp.address([host, "", "", ""]).is_err());
+            assert!(Service::Sftp.request([host, "", "", ""]).is_err());
         }
-        let path = Service::Sftp.address(["studio", "", "", "2025"]).unwrap();
-        assert_eq!(Request::parse(&path).unwrap().host, "studio");
         for port in ["0", "-1", "65536"] {
-            assert!(Service::Sftp.address(["studio", "sam", port, ""]).is_err());
+            assert!(Service::Sftp.request(["studio", "sam", port, ""]).is_err());
         }
     }
 }

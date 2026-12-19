@@ -1,6 +1,6 @@
 //! Only settled folder locations survive a restart. No half-typed address,
 //! login prompt, selection or extra transfer destination is serialized.
-use super::{Folders, Location, Model, Node, PaneId, Place, Request, Tile};
+use super::{Folders, Location, Model, Node, PaneId, Place, Request, Tile, persistence::TabChange};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -73,12 +73,10 @@ impl Tabs {
 
     fn capture(folders: &Folders) -> Self {
         let stacks = folders
-            .fronts()
-            .map(|(pane, tab)| {
-                let front = folders
-                    .stack(pane)
-                    .position(|t| t.id == tab.id)
-                    .unwrap_or_default();
+            .panes()
+            .into_iter()
+            .map(|pane| {
+                let front = folders.front_index(pane).unwrap_or_default();
                 let locations = folders.stack(pane).map(|t| t.node()).collect();
                 (pane.0, SavedStack { locations, front })
             })
@@ -177,7 +175,7 @@ impl Model {
             && let Some(history) = &self.history
         {
             let tabs = Tabs::capture(&self.folders);
-            history.save(move |pending| pending.tabs = Some(tabs));
+            history.save(move |pending| pending.tabs = TabChange::Save(tabs));
         }
     }
 
@@ -187,10 +185,7 @@ impl Model {
         if self.preferences.reopen_tabs {
             self.save_tabs()
         } else if let Some(history) = &self.history {
-            history.save(|pending| {
-                pending.tabs = None;
-                pending.forget_tabs = true
-            });
+            history.save(|pending| pending.tabs = TabChange::Forget);
         }
     }
 }

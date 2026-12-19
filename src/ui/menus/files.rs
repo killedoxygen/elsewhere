@@ -22,6 +22,9 @@ impl Desktop {
         if !self.view.shelf {
             m.run(Icon::Host, "Connect to server…", Desktop::connect_to_server);
         }
+        m.run(Icon::Trash, "Trash…", move |d| {
+            d.open_menu(Menu::Trash(0), d.pane_anchor(side))
+        });
         m.pane_layout(side);
         let jobs = self.transfer_badge();
         let mut transfers = m.item(Icon::Transfers, "Transfers");
@@ -59,13 +62,23 @@ impl Desktop {
         }
     }
 
-    fn bookmark_command(&self, m: &mut MenuList, node: Node) {
-        let prefs = &self.app.preferences;
-        let kept = match &node {
-            Node::Local(path) => prefs.kept.contains(path),
-            Node::Remote(..) => prefs.remote_pins.contains(&node),
-        };
-        let title = if kept {
+    pub(super) fn bookmark_command(&self, m: &mut MenuList, node: Node) {
+        let pins: Vec<_> = self
+            .app
+            .preferences
+            .pins()
+            .filter(|pin| pin.host() == node.host())
+            .collect();
+        let title = if let Some(at) = pins.iter().position(|pin| *pin == node) {
+            for (icon, label, index) in [
+                (Icon::SortUp, "Move pin up", at.wrapping_sub(1)),
+                (Icon::SortDown, "Move pin down", at + 1),
+            ] {
+                if let Some(to) = pins.get(index).cloned() {
+                    let from = node.clone();
+                    m.run(icon, label, move |d| d.move_pin(&from, &to));
+                }
+            }
             "Unpin from sidebar"
         } else {
             "Pin to sidebar"
@@ -94,6 +107,14 @@ impl Desktop {
             m.hidden_files(side, pane.show_hidden);
             return;
         }
+        for (redo, cmd, icon) in [
+            (false, Cmd::Undo, Icon::Back),
+            (true, Cmd::Redo, Icon::Forward),
+        ] {
+            if let Some(action) = app.changes.label(redo) {
+                m.named_pane(side, cmd, icon, format!("{} {action}", cmd.title()));
+            }
+        }
         let writable = app.stage(id) == Stage::Open;
         if writable {
             m.named_pane(side, Cmd::NewFolder, Icon::NewFolder, "New folder…");
@@ -115,10 +136,7 @@ impl Desktop {
         m.named_pane(side, Cmd::Filter, Icon::Search, "Filter this folder…");
         m.named_pane(side, Cmd::Find, Icon::Search, "Search subfolders…");
         if app.listing(side) && app.folders.other(side).is_some_and(|p| app.listing(p)) {
-            let at = point(
-                px(self.layout.left_of(side) + 32.),
-                px(self.layout.top(side) + metric::TOOLBAR),
-            );
+            let at = self.layout.toolbar_anchor(side);
             m.run(Icon::Swap, "Both folders…", move |d| {
                 d.app.folders.focus(side);
                 d.open_menu(Menu::Pair, at)
@@ -186,12 +204,10 @@ impl Desktop {
         }
         // Open is the same safe default as Return and double-click.
         if !several {
-            m.add(m.bound(Icon::Open, "Open", Cmd::Open), move |d| {
-                d.apply(Action::Open(side, row))
-            });
+            m.bound_action(Icon::Open, "Open", Cmd::Open, Action::Open(side, row));
         }
         if app.folders.pane_count() > 2 {
-            m.send(Icon::Transfers, "Send to…", Action::Send(side));
+            m.bound_action(Icon::Transfers, "Send to…", Cmd::Send, Action::Send(side));
         } else if let Some(verb) = self.send_verb(side) {
             let to = self.receivers(side);
             let what = if several {
@@ -204,7 +220,7 @@ impl Desktop {
             } else {
                 Icon::ArrowLeft
             };
-            m.send(icon, what, Action::Send(side));
+            m.bound_action(icon, what, Cmd::Send, Action::Send(side));
         }
         if !several {
             if entry.kind == Kind::Folder {
@@ -230,9 +246,12 @@ impl Desktop {
                 }
             } else if entry.kind == Kind::File {
                 if here {
-                    m.add(m.bound(Icon::Eye, "Preview", Cmd::Preview), move |d| {
-                        d.apply(Action::Preview(side, row))
-                    });
+                    m.bound_action(
+                        Icon::Eye,
+                        "Preview",
+                        Cmd::Preview,
+                        Action::Preview(side, row),
+                    );
                 }
                 let editor = app
                     .book
@@ -240,10 +259,13 @@ impl Desktop {
                     .as_deref()
                     .and_then(|command| command.split_whitespace().next())
                     .and_then(|path| path.rsplit(['/', '\\']).next())
-                    .map_or("your editor".to_owned(), str::to_owned);
-                let edit = m.bound(Icon::Rename, format!("Edit in {editor}"), Cmd::Edit);
-                let action = Action::EditFile(node.clone());
-                m.add(edit, move |d| d.apply(action.clone()));
+                    .unwrap_or("your editor");
+                m.bound_action(
+                    Icon::Rename,
+                    format!("Edit in {editor}"),
+                    Cmd::Edit,
+                    Action::EditFile(node.clone()),
+                );
             }
         }
         m.gap();
@@ -317,7 +339,6 @@ impl Desktop {
         if here && self.app.preferences.trash {
             self.app.remove(&items, true);
             self.app.notice = None;
-            self.binned = Some(std::time::Instant::now());
         } else {
             self.ask(Dialog::Delete(items), "");
         }

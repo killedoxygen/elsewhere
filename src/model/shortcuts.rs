@@ -59,6 +59,8 @@ catalog! {
         Paste: "Ctrl V" => "Paste",
         CopyPath: "Ctrl ⇧ C" => "Copy path",
         Delete: "Del" => "Delete",
+        Undo: "Ctrl Z" => "Undo",
+        Redo: "Ctrl ⇧ Z" => "Redo",
     }
     "Navigation" {
         GoTo: "Ctrl L" => "Go to a folder",
@@ -114,7 +116,7 @@ fn commands() -> impl Iterator<Item = Command> {
         .flat_map(|group| group.commands.iter().copied())
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(from = "BTreeMap<String, String>")]
 pub struct Bindings(BTreeMap<String, String>);
 

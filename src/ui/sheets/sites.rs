@@ -1,6 +1,6 @@
 //! Sites are places kept by name. A site record never holds a password.
 use super::*;
-use engine::book::sites::{Import, Site};
+use engine::book::sites::Import;
 
 impl Desktop {
     pub(super) fn sites(&self, preview: Option<&Import>, cx: &Context<Self>) -> Div {
@@ -164,40 +164,12 @@ impl Desktop {
                 return self.ask(Dialog::SiteName(id, address), name);
             }
             Dialog::SiteName(id, address) => {
-                let mut site = match Site::new(&value, &address) {
-                    Ok(site) => site,
-                    Err(e) => return self.app.notice(e.to_string()),
-                };
-                if self.app.book.sites.iter().any(|s| {
-                    Some(s.id) != id
-                        && (s.address == site.address || s.name.eq_ignore_ascii_case(&site.name))
-                }) {
-                    return self
-                        .app
-                        .notice("A site with that name or address is already kept.");
+                if let Err(e) = self.app.book.save_site(id, &value, &address) {
+                    return self.app.notice(e.to_string());
                 }
-                if let Some(id) = id {
-                    site.id = id;
-                    site.production = self
-                        .app
-                        .book
-                        .sites
-                        .iter()
-                        .any(|s| s.id == id && s.production);
-                }
-                self.app.book.sites.retain(|s| s.id != site.id);
-                self.app.book.sites.insert(0, site);
             }
             Dialog::ForgetSite(id) => self.app.book.sites.retain(|s| s.id != id),
-            Dialog::ImportSites(list) => {
-                for site in list.sites {
-                    if !self.app.book.sites.iter().any(|s| {
-                        s.address == site.address || s.name.eq_ignore_ascii_case(&site.name)
-                    }) {
-                        self.app.book.sites.push(site);
-                    }
-                }
-            }
+            Dialog::ImportSites(list) => self.app.book.import_sites(list),
             _ => return,
         }
         self.app.save_book();

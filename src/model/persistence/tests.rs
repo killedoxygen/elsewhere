@@ -77,15 +77,13 @@ fn a_stale_window_cannot_turn_history_back_on() -> Result<()> {
         clear: true,
         ..Default::default()
     })?;
-    let mut book = Book::default();
-    book.remember(pair("ignored"));
     other.save(Snapshot {
-        book: Some(book),
+        book: Some(Book::default()),
         jobs: Some(vec![job("ignored")]),
         ..Default::default()
     })?;
     let book: Book = store::read(&dir.path().join("places.json"))?;
-    assert!(book.private && book.recent.is_empty());
+    assert!(book.private);
     assert!(store::read::<Vec<Job>>(&dir.path().join("transfers.json"))?.is_empty());
     Ok(())
 }
@@ -165,13 +163,19 @@ fn secondary_windows_cannot_replace_the_first_windows_tabs() -> Result<()> {
     let (mut owner, _) = Session::open(dir.path().into())?;
     let (mut second, _) = Session::open(dir.path().into())?;
     let save = || Snapshot {
-        tabs: Some(Tabs::default()),
+        tabs: TabChange::Save(Tabs::default()),
         ..Default::default()
     };
     second.save(save())?;
     assert!(!path.exists());
     owner.save(save())?;
     assert_eq!(store::read::<Tabs>(&path)?, Tabs::default());
+    owner.save(Snapshot {
+        clear: true,
+        ..save()
+    })?;
+    assert!(!path.exists());
+    owner.save(save())?;
     second.save(Snapshot {
         book: Some(Book {
             private: true,

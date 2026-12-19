@@ -27,10 +27,9 @@ impl Desktop {
                 self.app.open_local(note.url().into());
             }
         } else {
-            let names: Vec<_> = entries.iter().map(|n| n.title.as_str()).collect();
-            if let Some(i) = nav.choose(&names, key, shift) {
-                nav.select(i, entries[i].version.to_string().into());
-                nav.scroll.scroll_to_item(i);
+            let names = entries.iter().map(|n| n.title.as_str());
+            if let Some(i) = nav.choose(names, key, shift) {
+                nav.select(i, entries[i].version.to_string().into(), i);
             }
         }
     }

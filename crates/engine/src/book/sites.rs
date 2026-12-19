@@ -29,15 +29,47 @@ impl Site {
             production: false,
         })
     }
+
+    fn conflicts_with(&self, other: &Self) -> bool {
+        self.address == other.address || self.name.eq_ignore_ascii_case(&other.name)
+    }
+
+    /// Match the account, protocol and port regardless of starting folder.
+    pub fn matches_host(&self, host: &str) -> bool {
+        Request::parse(&self.address).is_ok_and(|r| r.host == host)
+    }
 }
 
 impl super::Book {
-    /// Mark every path on the same account, even after leaving a site's
-    /// starting folder. Match the parsed endpoint including protocol and port.
+    pub fn save_site(&mut self, id: Option<u64>, name: &str, address: &str) -> Result<()> {
+        let mut site = Site::new(name, address)?;
+        ensure!(
+            !self
+                .sites
+                .iter()
+                .any(|s| Some(s.id) != id && s.conflicts_with(&site)),
+            "A site with that name or address is already kept."
+        );
+        if let Some(id) = id {
+            site.id = id;
+            site.production = self.sites.iter().any(|s| s.id == id && s.production);
+        }
+        self.replace_site(site);
+        Ok(())
+    }
+
+    pub fn import_sites(&mut self, import: Import) {
+        for site in import.sites {
+            if !self.sites.iter().any(|s| s.conflicts_with(&site)) {
+                self.sites.push(site);
+            }
+        }
+    }
+
     pub fn production_site(&self, host: &str) -> Option<&Site> {
-        self.sites.iter().find(|site| {
-            site.production && Request::parse(&site.address).is_ok_and(|r| r.host == host)
-        })
+        self.sites
+            .iter()
+            .find(|site| site.production && site.matches_host(host))
     }
 }
 
@@ -145,6 +177,25 @@ impl Import {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::book::Book;
+
+    #[test]
+    fn merging_an_edit_does_not_restore_sites_deleted_elsewhere() -> Result<()> {
+        let mut previous = Book::default();
+        previous.save_site(None, "Studio", "studio")?;
+        previous.save_site(None, "Archive", "archive")?;
+        let mut next = previous.clone();
+        next.save_site(Some(previous.sites[1].id), "Lab", "studio")?;
+        let mut shared = previous.clone();
+        shared.sites.remove(0);
+        shared.save_site(None, "Lab", "other")?;
+        shared.merge(&previous, &next);
+        assert_eq!(shared.sites.len(), 2);
+        assert_eq!(shared.sites[0], next.sites[0]);
+        assert_eq!(shared.sites[1].address, "other");
+        Ok(())
+    }
+
     #[test]
     fn filezilla_import_preserves_transport_protection() -> Result<()> {
         for protocol in ["0", "4"] {

@@ -24,11 +24,12 @@ impl Desktop {
             return None;
         }
         let p = self.palette;
+        let rect = self.layout.rect(side);
         let mut list = surface(p, kit::Layer::Popover)
             .absolute()
-            .left(px(self.layout.left_of(side) + 8.))
-            .mt(px(self.layout.top(side)))
-            .w(px((self.layout.pane(side) - 16.).min(440.)))
+            .left(px(rect.x + 8.))
+            .mt(px(rect.y))
+            .w(px((rect.width - 16.).min(440.)))
             .p(px(metric::INSET));
         let icon = if self.app.pane(side).path.is_local() {
             Icon::LocalFolder

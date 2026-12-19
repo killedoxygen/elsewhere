@@ -1,19 +1,26 @@
 //! Own the jobs started by this window. Merge only changes this window made,
 //! including removals, while holding the cross-process transaction lock.
 use super::{Book, Job, store, tabs::Tabs, transfers};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::{collections::HashSet, fs::File, path::PathBuf};
 
 #[cfg(test)]
 mod tests;
 
 #[derive(Default)]
+pub(super) enum TabChange {
+    #[default]
+    Unchanged,
+    Save(Tabs),
+    Forget,
+}
+
+#[derive(Default)]
 pub(super) struct Snapshot {
     pub book: Option<Book>,
     pub jobs: Option<Vec<Job>>,
     pub clear: bool,
-    pub tabs: Option<Tabs>,
-    pub forget_tabs: bool,
+    pub tabs: TabChange,
 }
 
 struct Session {
@@ -28,10 +35,7 @@ pub(super) fn open(
     restore: &mut Option<Tabs>,
     report: impl Fn(String) + Send + 'static,
 ) -> (Book, Vec<Job>, Option<store::Writer<Snapshot>>) {
-    let dir = dirs::config_dir()
-        .context("Missing settings directory")
-        .map(|dir| dir.join("elsewhere"));
-    match dir.and_then(Session::open) {
+    match store::directory().and_then(Session::open) {
         Ok((mut state, list)) => {
             let book = state.previous.clone();
             if state.first && !book.private {
@@ -88,8 +92,7 @@ impl Session {
     fn save(&mut self, snapshot: Snapshot) -> Result<()> {
         if snapshot.jobs.is_none()
             && snapshot.book.is_none()
-            && snapshot.tabs.is_none()
-            && !snapshot.forget_tabs
+            && matches!(snapshot.tabs, TabChange::Unchanged)
             && !snapshot.clear
         {
             return Ok(());
@@ -99,17 +102,17 @@ impl Session {
         let transfers = self.dir.join("transfers.json");
         let mut book: Book = store::read(&places)?;
         if let Some(next) = snapshot.book {
-            book.merge(&self.previous, &next, snapshot.clear);
+            book.merge(&self.previous, &next);
             store::write(&places, &book)?;
             self.previous = next;
         }
         let tabs = self.dir.join("tabs.json");
-        if book.private || snapshot.clear || snapshot.forget_tabs {
+        if book.private || snapshot.clear || matches!(snapshot.tabs, TabChange::Forget) {
             if tabs.exists() {
                 std::fs::remove_file(tabs)?;
             }
         } else if self.first
-            && let Some(saved) = snapshot.tabs
+            && let TabChange::Save(saved) = snapshot.tabs
         {
             store::write(&tabs, &saved)?;
         }

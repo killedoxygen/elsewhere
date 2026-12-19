@@ -150,29 +150,19 @@ impl Desktop {
                     s.child(detail(facts.join(", "), p.ink_3))
                 }),
         );
-        let text = matches!(self.app.preview[Side::Left as usize], Preview::Text(..));
-        if text {
-            let file = node.clone();
-            head = head.child(kit::secondary("Edit", p).tap(
+        if matches!(self.app.preview[Side::Left as usize], Preview::Text(..)) {
+            head = head.child(kit::secondary("Edit", p).sheet_action(
                 "edit-preview",
                 cx,
-                move |d: &mut Self| {
-                    d.dismiss();
-                    d.apply(Action::EditFile(file.clone()))
-                },
+                Action::EditFile(node),
             ));
-        }
-        if let Node::Local(path) = node
-            && !text
+        } else if let Node::Local(path) = node
             && entry.is_some_and(|e| e.kind == Kind::File)
         {
-            head = head.child(kit::secondary("Open", p).tap(
+            head = head.child(kit::secondary("Open", p).sheet_action(
                 "open-preview",
                 cx,
-                move |d: &mut Self| {
-                    d.dismiss();
-                    d.apply(Action::ShowInSystem(path.clone()))
-                },
+                Action::ShowInSystem(path),
             ));
         }
         // Never send a different selection if the listing refreshed mid-preview.
@@ -180,12 +170,8 @@ impl Desktop {
             && pane.selected.len() == 1
             && let Some(verb) = self.send_verb(side)
         {
-            head = head.child(
-                primary(verb, p).tap("send-preview", cx, move |d: &mut Self| {
-                    d.dismiss();
-                    d.apply(Action::Send(side))
-                }),
-            );
+            head =
+                head.child(primary(verb, p).sheet_action("send-preview", cx, Action::Send(side)));
         }
         head = head.child(
             control(Icon::Close, p)

@@ -14,6 +14,7 @@ pub struct Place {
     pub name: SharedString,
     pub icon: Icon,
     pub node: Node,
+    pub pin: Option<usize>,
 }
 
 impl Place {
@@ -29,6 +30,7 @@ impl Place {
             name: name.into(),
             icon,
             node,
+            pin: None,
         }
     }
 }
@@ -61,27 +63,34 @@ pub fn all(kept: &[PathBuf]) -> Vec<Place> {
     {
         places.push(Place::new("System drive", Icon::Drive, Node::Local(path)));
     }
-    for path in kept {
-        add_folder(&mut places, Node::Local(path.clone()), Icon::Bookmark);
+    for (i, path) in kept.iter().enumerate() {
+        add_folder(&mut places, Node::Local(path.clone()), Some(i));
     }
     places
 }
 
-/// Keep the drive last and each destination visible only once.
-pub fn add_folder(places: &mut Vec<Place>, node: Node, icon: Icon) {
-    if !places.iter().any(|p| p.node == node) {
-        let at = places
-            .iter()
-            .position(|p| p.icon == Icon::Drive)
-            .unwrap_or(places.len());
-        places.insert(at, Place::new(node.location().leaf(), icon, node));
+/// A pinned shortcut takes precedence over a suggestion for the same folder.
+pub fn add_folder(places: &mut Vec<Place>, node: Node, pin: Option<usize>) {
+    let mut place = match places.iter().position(|p| p.node == node) {
+        Some(i) if pin.is_some() && places[i].pin.is_none() => places.remove(i),
+        Some(_) => return,
+        None => Place::new(node.location().leaf(), Icon::Folder, node),
+    };
+    if pin.is_some() {
+        place.icon = Icon::Bookmark;
+        place.pin = pin;
     }
+    let at = places
+        .iter()
+        .position(|p| p.icon == Icon::Drive)
+        .unwrap_or(places.len());
+    places.insert(at, place);
 }
 
 impl Desktop {
     pub(in crate::ui) fn places_on(&self, host: Option<&str>) -> Vec<Place> {
         let Some(host) = host else {
-            return self.view.places.clone();
+            return self.volumes.include(self.view.places.clone());
         };
         let (home, folders) = self.app.home_places(host).unwrap_or(("~", &[]));
         let remote = |path| Node::Remote(host.to_owned(), path);
@@ -100,9 +109,10 @@ impl Desktop {
         if home != "/" {
             places.push(Place::new("Filesystem", Icon::Drive, remote("/".into())));
         }
-        for pin in &self.app.preferences.remote_pins {
+        let prefs = &self.app.preferences;
+        for (i, pin) in prefs.remote_pins.iter().enumerate() {
             if pin.host() == Some(host) {
-                add_folder(&mut places, pin.clone(), Icon::Bookmark);
+                add_folder(&mut places, pin.clone(), Some(prefs.kept.len() + i));
             }
         }
         places
@@ -156,7 +166,6 @@ impl Desktop {
             .sites
             .iter()
             .filter_map(|s| Request::parse(&s.address).ok());
-        let recent = app.book.recent.iter().map(|p| Request::new(&p.host, None));
         let aliases = app.hosts.iter().filter_map(|h| {
             let entry = app.catalog.entry(&h.alias)?;
             entry.reason.is_none().then(|| Request::new(&h.alias, None))
@@ -167,8 +176,7 @@ impl Desktop {
             .filter(|d| d.online)
             .map(|d| Request::new(&d.address, None));
         hosts.extend(
-            recent
-                .chain(sites)
+            sites
                 .chain(peers)
                 .chain(aliases)
                 .filter(|r| seen.insert(r.host.clone()))

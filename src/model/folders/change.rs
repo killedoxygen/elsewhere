@@ -1,11 +1,11 @@
 //! Changing what is in a folder: new folders, new names, permissions, removal.
-use crate::model::PaneId;
-use crate::model::{Event, Model};
+use crate::model::{Event, Model, PaneId, undo::Changes};
 use anyhow::{Context, Result, ensure};
 use engine::{
-    files::{self, Edit},
+    files::Edit,
     transfer::{Node, Pool},
 };
+use explorer::Location;
 use std::sync::Arc;
 
 /// One change made to every selected item.
@@ -108,7 +108,7 @@ impl Selection {
         Ok(())
     }
 
-    async fn apply(&self, op: BatchEdit, pool: &Pool) -> Result<()> {
+    async fn apply(&self, op: BatchEdit, pool: &Pool, changes: &mut Changes) -> Result<()> {
         let stopped = |name: &str, index: usize, total: usize| {
             format!("Stopped at {name} after {index} of {total} changes")
         };
@@ -123,7 +123,8 @@ impl Selection {
                 for (index, (old, new)) in renames.iter().enumerate() {
                     let folder = self.container(old)?.location();
                     let rename = Edit::Rename(split(old).1.to_owned(), split(new).1.to_owned());
-                    files::edit(&folder, remote, rename)
+                    changes
+                        .edit(&folder, remote, rename)
                         .await
                         .with_context(|| stopped(old, index, renames.len()))?;
                 }
@@ -164,9 +165,48 @@ impl Model {
 
     /// Make one change in a folder, then let every tab showing it read it again.
     pub fn edit(&mut self, folder: Node, op: Edit) {
+        self.edit_in(folder, vec![op]);
+    }
+
+    pub fn take_many(&mut self, folder: Node, sources: impl Iterator<Item = Location>) {
+        let target = folder.location();
+        let edits = sources
+            .filter(|from| from.parent().as_ref() != Some(&target))
+            .map(Edit::Take)
+            .collect();
+        self.edit_in(folder, edits);
+    }
+
+    fn edit_in(&mut self, folder: Node, ops: Vec<Edit>) {
+        if ops.is_empty() {
+            return;
+        }
         let conn = folder.host().and_then(|host| self.pool.get(host)).cloned();
+        self.changes.begin();
+        let send = self.send.clone();
         self.dispatch(async move {
-            let result = files::edit(&folder.location(), conn.as_deref(), op).await;
+            let mut changes = Changes::default();
+            let dir = folder.location();
+            let mut result = Ok(());
+            let mut sources = std::collections::HashSet::new();
+            for op in ops {
+                if let Edit::Take(from) = &op
+                    && let Some(parent) = from.parent()
+                {
+                    sources.insert(Node::from_location(
+                        &parent,
+                        folder.host().unwrap_or_default(),
+                    ));
+                }
+                result = changes.edit(&dir, conn.as_deref(), op).await;
+                if result.is_err() {
+                    break;
+                }
+            }
+            for parent in sources {
+                send.send(Event::Edited(parent, Ok(())));
+            }
+            send.send(Event::EditDone(changes));
             Event::Edited(folder, result)
         });
     }
@@ -174,16 +214,22 @@ impl Model {
     /// Remove the items: to the trash when they are here and `trash` is asked for,
     /// otherwise for good.
     pub fn remove(&mut self, items: &Selection, trash: bool) {
-        let here = items.root.host().is_none();
-        if here && trash {
-            self.binned = items
+        if trash && let Node::Local(root) = &items.root {
+            let root = Location::Local(root.clone());
+            let paths = items
                 .names
                 .iter()
-                .filter_map(|path| match items.root.descend(path).ok()? {
-                    Node::Local(path) => Some(path),
-                    Node::Remote(..) => None,
+                .map(|name| {
+                    let Location::Local(path) = root.descend(name)? else {
+                        unreachable!()
+                    };
+                    Ok(path)
                 })
-                .collect();
+                .collect::<Result<_>>();
+            return match paths {
+                Ok(paths) => self.trash(paths),
+                Err(e) => self.notice(e.to_string()),
+            };
         }
         for (path, kind) in items.names.iter().zip(&items.kinds) {
             // The change is made in the folder the item is listed in, by its own name.
@@ -192,43 +238,20 @@ impl Model {
                 Err(e) => return self.notice(e.to_string()),
             };
             let name = split(path).1.to_owned();
-            let edit = if here && trash {
-                Edit::Trash(name)
-            } else {
-                Edit::Delete(name, *kind)
-            };
-            self.edit(folder, edit);
+            self.edit(folder, Edit::Delete(name, *kind));
         }
-    }
-
-    /// Put back what was last moved to the trash.
-    pub fn restore(&mut self) {
-        let paths = std::mem::take(&mut self.binned);
-        if paths.is_empty() {
-            return;
-        }
-        let folders: std::collections::BTreeSet<_> = paths
-            .iter()
-            .filter_map(|path| path.parent().map(|p| p.to_owned()))
-            .collect();
-        let send = self.send.clone();
-        self.runtime.spawn_blocking(move || {
-            let result = files::restore(&paths);
-            for folder in folders {
-                let outcome = match &result {
-                    Ok(()) => Ok(()),
-                    Err(e) => Err(anyhow::anyhow!("{e:#}")),
-                };
-                send.send(Event::Edited(Node::Local(folder), outcome));
-            }
-        });
     }
 
     pub fn edit_many(&mut self, items: Arc<Selection>, op: BatchEdit) {
         let pool = self.pool.clone();
-        self.dispatch(
-            async move { Event::Edited(items.root.clone(), items.apply(op, &pool).await) },
-        );
+        self.changes.begin();
+        let send = self.send.clone();
+        self.dispatch(async move {
+            let mut changes = Changes::default();
+            let result = items.apply(op, &pool, &mut changes).await;
+            send.send(Event::EditDone(changes));
+            Event::Edited(items.root.clone(), result)
+        });
     }
 }
 
@@ -250,13 +273,22 @@ mod tests {
         assert_eq!(items.renamed("launch-", "new-").len(), 2);
         let plan = items.plan_rename("launch-", "new-")?;
         std::fs::write(dir.path().join("new-b"), "late arrival")?;
-        assert!(items.apply(plan, &Pool::new()).await.is_err());
+        assert!(
+            items
+                .apply(plan, &Pool::new(), &mut Changes::default())
+                .await
+                .is_err()
+        );
         assert_eq!(std::fs::read(dir.path().join("new-b"))?, b"late arrival");
         assert!(items.plan_rename("launch-", "../").is_err());
         assert!(dir.path().join("launch-a").exists());
         assert!(items.plan_rename("zz", "x").is_err());
         items
-            .apply(items.plan_rename("launch-", "ok-")?, &Pool::new())
+            .apply(
+                items.plan_rename("launch-", "ok-")?,
+                &Pool::new(),
+                &mut Changes::default(),
+            )
             .await?;
         assert_eq!(std::fs::read(dir.path().join("ok-b"))?, b"launch-b");
         assert!(dir.path().join("other").exists());
@@ -275,7 +307,12 @@ mod tests {
             std::fs::write(dir.path().join(name), name)?;
         }
         let plan = items.plan_rename("old-", "")?;
-        assert!(items.apply(plan, &Pool::new()).await.is_err());
+        assert!(
+            items
+                .apply(plan, &Pool::new(), &mut Changes::default())
+                .await
+                .is_err()
+        );
         assert!(!dir.path().join("a").exists());
         for name in &items.names {
             assert_eq!(std::fs::read_to_string(dir.path().join(name))?, *name);
@@ -300,7 +337,11 @@ mod tests {
             [("src/main.ts".to_owned(), "src/index.ts".to_owned())]
         );
         items
-            .apply(items.plan_rename("main", "index")?, &Pool::new())
+            .apply(
+                items.plan_rename("main", "index")?,
+                &Pool::new(),
+                &mut Changes::default(),
+            )
             .await?;
         assert_eq!(std::fs::read(dir.path().join("src/index.ts"))?, b"deep");
         assert_eq!(std::fs::read(dir.path().join("main.ts"))?, b"top");

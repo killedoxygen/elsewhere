@@ -79,10 +79,7 @@ impl Desktop {
 
     pub(super) fn workspace_menu(&self, m: &mut MenuList, side: PaneId) {
         let tab = self.app.folders.front(side);
-        let at = point(
-            px(self.layout.left_of(side) + 32.),
-            px(self.layout.top(side) + metric::TOOLBAR),
-        );
+        let at = self.layout.toolbar_anchor(side);
         let mut open = |icon, name, menu| m.run(icon, name, move |d| d.open_menu(menu, at));
         open(Icon::Folder, "This folder", Menu::Folder(side));
         if self.app.listing(side) && !self.comparing() {

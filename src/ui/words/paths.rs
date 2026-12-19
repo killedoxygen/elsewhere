@@ -19,7 +19,7 @@ pub fn host_label(book: &engine::book::Book, host: &str) -> String {
     if let Some(site) = book
         .sites
         .iter()
-        .find(|s| engine::address::Request::parse(&s.address).is_ok_and(|r| r.host == host))
+        .find(|site| !site.production && site.matches_host(host))
     {
         return site.name.clone();
     }
@@ -32,12 +32,7 @@ pub fn host_label(book: &engine::book::Book, host: &str) -> String {
     if a.protocol == Protocol::S3 {
         return a.bucket;
     }
-    let default = match a.protocol {
-        Protocol::Ftp | Protocol::Ftps => 21,
-        _ if a.cleartext => 80,
-        _ => 443,
-    };
-    if a.port == default {
+    if a.port == a.protocol.default_port(a.cleartext) {
         a.hostname
     } else {
         format!("{}:{}", a.hostname, a.port)

@@ -2,7 +2,7 @@
 //! and default to cancel, including when a key is held down.
 use super::*;
 
-pub(super) const REMEMBER: &str = "Remember recent places";
+pub(super) const REMEMBER: &str = "Keep transfer history";
 pub(super) const CLEAR: &str = "Clear history";
 
 #[derive(Clone, Copy)]
@@ -98,7 +98,7 @@ impl Desktop {
             );
         }
         col().gap(px(7.)).p(px(ROW_INSET))
-            .child(self.sentence(question, "This clears recent places and past transfers, and turns off reopening tabs on launch. Your files stay where they are."))
+            .child(self.sentence(question, "This clears past transfers and saved tabs, and turns off reopening tabs on launch. Your files stay where they are."))
             .child(actions)
     }
 }

@@ -2,8 +2,12 @@
 use super::*;
 use sessions::Opened;
 
-type Compared = Result<Box<(engine::compare::Plan, Table)>>;
-type Listed = Result<(Location, Option<Box<Listing>>, Option<Vec<String>>)>;
+pub(super) type Listed = Result<(
+    Location,
+    Option<Box<Listing>>,
+    Option<Vec<String>>,
+    Option<PathBuf>,
+)>;
 
 pub(super) enum Event {
     CheckUpdates,
@@ -19,9 +23,14 @@ pub(super) enum Event {
     Connected(String, u64, Result<Opened>),
     Lost(String, std::sync::Weak<Remote>),
     Listed(TabId, u64, Nav, bool, Listed),
+    Changed(std::collections::BTreeSet<TabId>),
+    Observed(TabId, u64, Listed),
     /// A folder beside the one in front was read, for a tree or a column.
     Branch(TabId, u64, Location, Result<Vec<explorer::Entry>, String>),
     Edited(Node, Result<()>),
+    EditDone(undo::Changes),
+    Copied(undo::Changes),
+    Replayed(undo::Replay),
     /// A visible thumbnail or a negative cache entry.
     Picture(PictureId, Option<image::RgbaImage>),
     Found(u64, engine::search::Batch),
@@ -32,7 +41,7 @@ pub(super) enum Event {
         result: Result<()>,
         stale: Vec<(String, std::sync::Weak<Remote>)>,
     },
-    Compared(u64, Compared),
+    Compared(u64, compare::Compared),
     Preview(u64, Result<engine::preview::Content>),
     PdfPage(u64, u32, Result<image::Frame>),
     OpenedEditor(Result<engine::editor::WorkingCopy>),
@@ -153,6 +162,9 @@ impl Model {
                         search.result = Some(result)
                     }
                 }
+                Event::EditDone(batch) => self.changes.completed(batch),
+                Event::Copied(batch) => self.changes.record(batch),
+                Event::Replayed(outcome) => self.replayed(outcome),
                 Event::Edited(folder, result) => {
                     if let Err(e) = result {
                         self.notice(format!("{e:#}"))
@@ -170,6 +182,8 @@ impl Model {
                 Event::Listed(id, generation, nav, follow, result) => {
                     self.listed(id, generation, nav, follow, result)
                 }
+                Event::Changed(tabs) => self.live.pending.extend(tabs),
+                Event::Observed(id, generation, result) => self.observed(id, generation, result),
             }
         }
         if finished {
@@ -181,7 +195,14 @@ impl Model {
         self.read_branches();
     }
 
-    fn listed(&mut self, id: TabId, generation: u64, nav: Nav, follow: bool, result: Listed) {
+    pub(super) fn listed(
+        &mut self,
+        id: TabId,
+        generation: u64,
+        nav: Nav,
+        follow: bool,
+        result: Listed,
+    ) {
         let Some(tab) = self.folders.tab_mut(id) else {
             return;
         };
@@ -193,7 +214,7 @@ impl Model {
         let reveal = pane.reveal.take();
         let dirty = std::mem::take(&mut pane.dirty);
         match result {
-            Ok((path, entries, shortcuts)) => {
+            Ok((path, entries, shortcuts, link)) => {
                 let changed = pane.path != path && !matches!(nav, Nav::Refresh);
                 pane.install(nav, path, entries);
                 if let (Some(names), Place::Host(host)) = (shortcuts, &tab.place)
@@ -221,7 +242,7 @@ impl Model {
                     tab.arrived_at();
                 }
                 // A pair that was asked for is joined once both of its folders are known.
-                if let Some(local) = tab.link.take()
+                if let Some(local) = link
                     && let Some(host) = tab.host()
                 {
                     self.linked = Some(Pair {
@@ -234,7 +255,6 @@ impl Model {
                 if follow {
                     self.follow(id);
                 }
-                self.remember();
             }
             // The folder was only remembered, and is no longer there: start from home.
             Err(_) if tab.retreat.is_some() => {

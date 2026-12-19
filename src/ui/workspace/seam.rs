@@ -1,8 +1,9 @@
 //! Interactions between panes. A drag supplies its own destination. Only
 //! keyboard and menu commands need to resolve the opposite pane.
 use super::*;
+use engine::transfer::Node;
 use explorer::{
-    Kind,
+    Kind, Location,
     view::{Destination, Dropped, Key},
 };
 
@@ -63,6 +64,7 @@ impl Desktop {
 
     pub(super) fn accepts_drop(&self, id: TabId) -> bool {
         self.placement.is_none()
+            && self.settings.is_none()
             && self.app.stage(id) == Stage::Open
             && !self.comparing()
             && !self.searching(id)
@@ -72,21 +74,39 @@ impl Desktop {
 
     /// A drop names exactly one destination, independently of keyboard focus,
     /// extra destinations chosen for Ctrl+Enter, and other running transfers.
-    pub(super) fn drop_files(&mut self, key: Key, files: Dropped, onto: Destination) {
+    pub(super) fn drop_files(&mut self, key: Key, files: Dropped, onto: Destination, moving: bool) {
         if !self.accepts_drop(key) {
             return;
         }
         let Some(tab) = self.app.folders.tab(key) else {
             return;
         };
-        let to = match onto {
+        let folder = match onto {
             Destination::Folder => tab.node(),
-            Destination::Row(row) => tab.row_node(row),
-            Destination::Column(path) => tab.node_at(path),
+            // Local shortcuts and drives work even in an all-remote workspace.
+            Destination::Path(Location::Local(path)) => Some(Node::Local(path)),
+            Destination::Path(path) => tab.node_at(path),
         };
-        let Some(to) = to else { return };
-        match files {
-            Dropped::External(paths) => self.apply(Action::Drop(paths, to)),
+        let Some(folder) = folder else { return };
+        if let Node::Local(path) = &folder
+            && self
+                .volumes
+                .ejecting
+                .as_ref()
+                .is_some_and(|root| path.starts_with(root))
+        {
+            return self.app.notice("This drive is being ejected.");
+        }
+        let items = match files {
+            Dropped::External(paths) => {
+                if moving || paths.iter().any(|p| !p.is_absolute()) {
+                    return;
+                }
+                paths
+                    .into_iter()
+                    .map(|p| (Node::Local(p), Kind::File))
+                    .collect()
+            }
             Dropped::Rows { from, root, items } => {
                 let Some(source) = self.app.folders.tab(from) else {
                     return;
@@ -97,23 +117,21 @@ impl Desktop {
                 {
                     return;
                 }
-                let mut copies = Vec::with_capacity(items.len());
+                let mut sources = Vec::with_capacity(items.len());
                 for (path, kind) in items {
                     let Some(file) = source.node_at(path) else {
                         return;
                     };
-                    if file == to || (kind == Kind::Folder && to.within(&file)) {
-                        return self.app.notice("A folder can’t be copied into itself.");
-                    }
-                    if file.parent() != to {
-                        copies.push((file, kind));
-                    }
+                    sources.push((file, kind));
                 }
-                if !copies.is_empty() {
-                    self.apply(Action::SendTo(copies, to));
-                }
+                sources
             }
-        }
+        };
+        self.apply(Action::Drop {
+            items,
+            folder,
+            moving,
+        });
     }
 
     /// Include the folder as well as the machine, particularly when several

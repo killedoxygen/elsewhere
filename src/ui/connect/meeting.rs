@@ -456,12 +456,10 @@ impl Desktop {
     /// A host asking before it lets a tab in, drawn where the tab's files will be.
     pub(in crate::ui) fn meeting(
         &self,
-        tab: TabId,
+        width: f32,
         challenge: &Challenge,
         cx: &Context<Self>,
     ) -> Div {
-        let side = self.app.folders.side_of(tab).unwrap_or(self.shown());
-        let width = self.layout.pane(side);
         let margin = if width < 440. { 16. } else { 34. };
         let (say, qualify, body) = self.question(challenge, cx);
         let at = step_of(&challenge.question);

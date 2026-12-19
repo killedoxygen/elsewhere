@@ -80,21 +80,29 @@ fn interrupted_copies() -> Result<()> {
     let dest = root.join("downloads");
     fs::create_dir(&dest)?;
     let server = root.join("remote/payload");
+    let upload_file = |app: &mut Model| {
+        app.drop_into(
+            vec![(Node::Local(src.clone()), Kind::File)],
+            app.node(PaneId::SECOND).unwrap(),
+            false,
+        );
+    };
 
     for (upload, helper_only) in [(true, false), (false, false), (true, true)] {
         if helper_only {
             fs::remove_file(&server)?;
         }
         let path = if upload {
-            app.drop_paths(vec![src.clone()], app.node(PaneId::SECOND).unwrap());
+            upload_file(&mut app);
             server.clone()
         } else {
-            app.send_to(
+            app.drop_into(
                 vec![(
                     app.node(PaneId::SECOND).unwrap().child("payload")?,
                     Kind::File,
                 )],
-                &[Node::Local(dest.clone())],
+                Node::Local(dest.clone()),
+                false,
             );
             dest.join("payload")
         };
@@ -186,7 +194,7 @@ fn interrupted_copies() -> Result<()> {
     // The previous destination must survive until an explicit fresh start.
     fs::write(&server, b"keep this version")?;
     let index = app.jobs.len();
-    app.drop_paths(vec![src.clone()], app.node(PaneId::SECOND).unwrap());
+    upload_file(&mut app);
     wait(&mut app, |a| {
         matches!(a.jobs[index].status, Status::Conflict(_))
     })?;

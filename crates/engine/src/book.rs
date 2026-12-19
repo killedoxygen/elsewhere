@@ -1,4 +1,4 @@
-//! What the user asked to keep: sites, folder pairs, recent places.
+//! What the user asked to keep: sites and folder pairs.
 pub mod sites;
 use crate::address::Request;
 use explorer::Location;
@@ -62,14 +62,18 @@ impl Pair {
 pub struct Book {
     pub sites: Vec<sites::Site>,
     pub pairs: Vec<Pair>,
-    pub recent: Vec<Pair>,
     pub private: bool,
     pub editor: Option<String>,
 }
 
 impl Book {
+    fn replace_site(&mut self, site: sites::Site) {
+        self.sites.retain(|s| s.id != site.id);
+        self.sites.insert(0, site);
+    }
+
     /// Apply changes since this window's last save to the latest shared copy.
-    pub fn merge(&mut self, previous: &Self, next: &Self, clear: bool) {
+    pub fn merge(&mut self, previous: &Self, next: &Self) {
         if next.sites != previous.sites {
             self.sites.retain(|s| {
                 !previous.sites.iter().any(|old| old.id == s.id)
@@ -81,8 +85,7 @@ impl Book {
                 .rev()
                 .filter(|s| !previous.sites.contains(s))
             {
-                self.sites.retain(|s| s.id != site.id);
-                self.sites.insert(0, site.clone());
+                self.replace_site(site.clone());
             }
         }
         if next.editor != previous.editor {
@@ -108,31 +111,8 @@ impl Book {
                 self.pin(pair.clone());
             }
         }
-        if self.private || clear {
-            self.recent.clear();
-        }
-        if !self.private && next.recent != previous.recent {
-            let changed = next
-                .recent
-                .iter()
-                .position(|p| Some(p) == previous.recent.first())
-                .unwrap_or(next.recent.len());
-            for pair in next.recent[..changed].iter().rev() {
-                self.remember(pair.clone());
-            }
-        }
     }
 
-    /// Keep the place a host was last left at. One per host: walking through its folders
-    /// moves that one place along instead of pushing the other hosts out of the list.
-    pub fn remember(&mut self, where_to: Pair) {
-        if self.private {
-            return;
-        }
-        self.recent.retain(|p| p.host != where_to.host);
-        self.recent.insert(0, where_to);
-        self.recent.truncate(12);
-    }
     pub fn pin(&mut self, pair: Pair) {
         self.pairs.retain(|p| !p.same(&pair));
         self.pairs.insert(0, pair);
@@ -158,37 +138,18 @@ mod tests {
             assert_eq!(pair.matching(&remote(other)), None);
         }
         let mut book = Book::default();
-        book.remember(pair.clone());
-        book.remember(pair.clone());
+        book.pin(pair.clone());
         book.pin(pair);
-        assert_eq!(book.recent.len(), 1);
+        assert_eq!(book.pairs.len(), 1);
     }
 
     #[test]
-    fn walking_through_a_host_keeps_one_recent_place_for_it() {
-        let at = |host: &str, remote: &str| Pair {
-            name: String::new(),
-            local: "local".into(),
-            host: host.into(),
-            remote: remote.into(),
-        };
-        let mut book = Book::default();
-        book.remember(at("archive", "/2026"));
-        for folder in ["/sites", "/sites/atlas", "/sites/atlas/public"] {
-            book.remember(at("studio", folder));
-        }
-        // The host walked through last is first, where it was left; the other is kept.
-        let places: Vec<_> = book
-            .recent
-            .iter()
-            .map(|pair| (pair.host.as_str(), pair.remote.as_str()))
-            .collect();
-        assert_eq!(
-            places,
-            [("studio", "/sites/atlas/public"), ("archive", "/2026")]
-        );
-        book.private = true;
-        book.remember(at("staging", "/"));
-        assert_eq!(book.recent.len(), 2);
+    fn legacy_recents_are_ignored_and_dropped_on_save() {
+        let pair =
+            serde_json::json!({"local":"here", "host":"studio", "remote":"/", "name":"work"});
+        let data = serde_json::json!({"recent": [pair], "pairs": [pair]});
+        let book: Book = serde_json::from_value(data).unwrap();
+        assert_eq!(book.pairs[0].host, "studio");
+        assert!(serde_json::to_value(book).unwrap().get("recent").is_none());
     }
 }

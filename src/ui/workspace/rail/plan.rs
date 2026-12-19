@@ -11,15 +11,6 @@ const FIELD_PREFERRED: f32 = 200.;
 // Leave space for a complete connection title before fitting neighbours.
 const TAB_PREFERRED: f32 = 160.;
 
-pub(super) struct Measured {
-    pub room: f32,
-    pub before: Vec<f32>,
-    pub after: Vec<f32>,
-    /// Width of the location label and controls.
-    pub face: f32,
-    pub editing: bool,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Slot {
     pub x: f32,
@@ -31,8 +22,7 @@ pub(super) struct Plan {
     pub dropped: (usize, usize),
     pub before: Vec<Slot>,
     pub after: Vec<Slot>,
-    pub front_x: f32,
-    pub front_width: f32,
+    pub front: Slot,
     pub add: bool,
     pub width: f32,
 }
@@ -48,34 +38,40 @@ impl Plan {
     }
 }
 
-pub(super) fn plan(m: &Measured) -> Plan {
-    let desired = if m.editing { FIELD } else { m.face };
-    let minimum = if m.editing {
+pub(super) fn plan<T>(
+    room: f32,
+    face: f32,
+    editing: bool,
+    before: &[T],
+    after: &[T],
+    width: impl Fn(&T) -> f32,
+) -> Plan {
+    let desired = if editing { FIELD } else { face };
+    let minimum = if editing {
         FIELD_PREFERRED
     } else {
         desired.min(TAB_PREFERRED)
     };
     let mut first = 0;
-    let mut last = m.after.len();
-    let mut available = m.room
-        - END
-        - m.before
-            .iter()
-            .chain(&m.after)
-            .map(|w| w + BETWEEN)
-            .sum::<f32>();
+    let mut last = after.len();
+    let occupied: f32 = before
+        .iter()
+        .chain(after)
+        .map(|tab| width(tab) + BETWEEN)
+        .sum();
+    let mut available = room - END - occupied;
     // Account for overflow once. Each tab is visited at most twice even with
     // hundreds open. Hide the furthest neighbour first, on either side.
-    while available < minimum && (first < m.before.len() || last > 0) {
-        if first == 0 && last == m.after.len() {
+    while available < minimum && (first < before.len() || last > 0) {
+        if first == 0 && last == after.len() {
             available -= MORE;
         }
-        if m.before.len() - first > last {
-            available += m.before[first] + BETWEEN;
+        if before.len() - first > last {
+            available += width(&before[first]) + BETWEEN;
             first += 1;
         } else {
             last -= 1;
-            available += m.after[last] + BETWEEN;
+            available += width(&after[last]) + BETWEEN;
         }
     }
     // Keep an existing tab visible before spending a slot on the shortcut.
@@ -84,22 +80,21 @@ pub(super) fn plan(m: &Measured) -> Plan {
     if add {
         available -= metric::CONTROL;
     }
-    let front_width = desired.min(available.max(0.));
+    let dropped = (first, after.len() - last);
     let mut x = 0.;
-    let mut place = |&width: &f32| {
+    let mut place = |width| {
         let slot = Slot { x, width };
         x += width + BETWEEN;
         slot
     };
-    let before = m.before[first..].iter().map(&mut place).collect();
-    let front_x = place(&front_width).x;
-    let after = m.after[..last].iter().map(place).collect();
+    let before = before[first..].iter().map(&width).map(&mut place).collect();
+    let front = place(desired.min(available.max(0.)));
+    let after = after[..last].iter().map(width).map(place).collect();
     Plan {
-        dropped: (first, m.after.len() - last),
+        dropped,
         before,
         after,
-        front_x,
-        front_width,
+        front,
         add,
         width: x - BETWEEN + END,
     }
@@ -136,25 +131,25 @@ mod tests {
                             fixed += tools::SPLIT;
                         }
                     }
-                    let m = Measured {
-                        room: width - fixed,
-                        before: vec![78., 170.],
-                        after: vec![85., 116.],
-                        face: 246.,
+                    let p = plan(
+                        width - fixed,
+                        246.,
                         editing,
-                    };
-                    let p = plan(&m);
+                        &[78., 170.],
+                        &[85., 116.],
+                        |w| *w,
+                    );
                     let used = p.width + p.controls_width() + fixed;
                     assert!(used <= width + 0.001, "{width}, {chrome}, {p:?}");
-                    assert!(p.front_width >= 50. && p.front_width <= FIELD, "{p:?}");
+                    assert!(p.front.width >= 50. && p.front.width <= FIELD, "{p:?}");
                     assert!(p.dropped.0.abs_diff(p.dropped.1) <= 1);
                     let mut edge = 0.;
                     for s in &p.before {
                         assert!(s.x >= edge);
                         edge = s.x + s.width;
                     }
-                    assert!(p.front_x >= edge);
-                    edge = p.front_x + p.front_width;
+                    assert!(p.front.x >= edge);
+                    edge = p.front.x + p.front.width;
                     for s in &p.after {
                         assert!(s.x >= edge);
                         edge = s.x + s.width;
@@ -167,52 +162,32 @@ mod tests {
 
     #[test]
     fn a_visible_neighbour_has_priority_over_the_add_shortcut() {
-        let m = Measured {
-            room: END + 70. + BETWEEN + TAB_PREFERRED,
-            before: vec![70.],
-            after: vec![],
-            face: 244.,
-            editing: false,
-        };
-        let p = plan(&m);
+        let room = END + 70. + BETWEEN + TAB_PREFERRED;
+        let layout = |room| plan(room, 244., false, &[70.], &[], |w| *w);
+        let p = layout(room);
         assert_eq!(
-            (p.hidden(), p.add, p.front_width),
+            (p.hidden(), p.add, p.front.width),
             (0, false, TAB_PREFERRED)
         );
-        let p = plan(&Measured {
-            room: m.room + metric::CONTROL,
-            ..m
-        });
-        assert_eq!((p.hidden(), p.add, p.front_width), (0, true, TAB_PREFERRED));
+        let p = layout(room + metric::CONTROL);
+        assert_eq!((p.hidden(), p.add, p.front.width), (0, true, TAB_PREFERRED));
     }
 
     #[test]
     fn spare_space_never_stretches_a_tab_or_an_editor() {
-        let m = Measured {
-            room: 2100.,
-            before: vec![60.],
-            after: vec![130.],
-            face: 185.,
-            editing: false,
-        };
-        let p = plan(&m);
-        assert_eq!((p.front_width, p.hidden()), (185., 0));
-        assert_eq!(plan(&Measured { editing: true, ..m }).front_width, FIELD);
+        let layout = |editing| plan(2100., 185., editing, &[60.], &[130.], |w| *w);
+        let p = layout(false);
+        assert_eq!((p.front.width, p.hidden()), (185., 0));
+        assert_eq!(layout(true).front.width, FIELD);
     }
 
     #[test]
     fn field_yields_to_a_real_window_edge() {
-        let m = Measured {
-            room: 132.,
-            before: vec![],
-            after: vec![110.],
-            face: 200.,
-            editing: true,
-        };
-        let p = plan(&m);
+        let room = 132.;
+        let p = plan(room, 200., true, &[], &[110.], |w| *w);
         assert_eq!(p.hidden(), 1);
         assert!(!p.add);
-        assert_eq!(p.width + MORE, m.room);
-        assert!(p.front_width < FIELD_PREFERRED);
+        assert_eq!(p.width + MORE, room);
+        assert!(p.front.width < FIELD_PREFERRED);
     }
 }

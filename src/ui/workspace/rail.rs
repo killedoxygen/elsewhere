@@ -8,12 +8,11 @@ mod tools;
 
 use super::*;
 use crate::model::{Place, Tab};
-use explorer::Location;
 use kit::{
     PLAIN, mix,
     window::{BUTTONS, LIGHTS},
 };
-use plan::{Measured, Slot, plan};
+use plan::{Slot, plan};
 use std::collections::HashMap;
 
 pub(in crate::ui) const RAIL: f32 = metric::TOOLBAR;
@@ -25,6 +24,15 @@ const OTHER_MAX: f32 = 96.;
 pub(super) const LIFT: f32 = (RAIL - FACE) / 2.;
 /// What a tab behind says when something in it is waiting for an answer.
 const ASKING: &str = "Sign in";
+
+/// Menus cover rail hints, but the buttons still need their accessible names.
+trait RailHint: Hint + FluentBuilder {
+    fn rail_hint<T: Into<SharedString>>(self, d: &Desktop, text: impl FnOnce() -> T) -> Self {
+        self.when(d.menu.is_none(), |button| button.hint(text(), d.palette))
+    }
+}
+
+impl RailHint for Stateful<Div> {}
 
 /// Only the small folded mark uses the destination colour. The tab
 /// under keyboard focus has the strongest fill, regardless of its host.
@@ -79,6 +87,24 @@ impl Piece {
     fn space(width: f32) -> Self {
         Self::new(width, div().w(px(width)).flex_none())
     }
+}
+
+fn tab_frame(id: TabId, slot: Slot, cx: &Context<Desktop>) -> Div {
+    row()
+        .absolute()
+        .left(px(slot.x))
+        .bottom(px(LIFT))
+        .w(px(slot.width))
+        .h(px(FACE))
+        .rounded(px(FACE / 2.))
+        .on_mouse_down(
+            MouseButton::Middle,
+            cx.listener(move |d, _, _, cx| {
+                cx.stop_propagation();
+                d.apply(Action::CloseTab(id));
+                cx.notify()
+            }),
+        )
 }
 
 impl Desktop {
@@ -156,9 +182,7 @@ impl Desktop {
                         .mb(px(LIFT))
                         .tap("show-shelf", cx, Desktop::toggle_shelf)
                         .button_label("Show sidebar")
-                        .when(self.menu.is_none(), |button| {
-                            button.hint(self.keys("Show sidebar", Cmd::Shelf), p)
-                        }),
+                        .rail_hint(self, || self.keys("Show sidebar", Cmd::Shelf)),
                 ));
             } else if !mac {
                 pieces.push(Piece::space(8.));
@@ -167,7 +191,13 @@ impl Desktop {
         pieces
     }
 
-    pub(super) fn rail(&mut self, side: PaneId, w: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn rail(
+        &mut self,
+        side: PaneId,
+        rect: Rect,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let p = self.palette;
         let l = &self.layout;
         let app = &self.app;
@@ -179,10 +209,10 @@ impl Desktop {
             .rail
             .filter(|&(pane, _)| pane == side && listing && !self.comparing());
         let editing = rail.is_some();
-        let width = l.pane(side);
+        let width = rect.width;
         let tone = Tone::of(app.folders.active == side, p);
-        let mut start = self.rail_start(l.top(side) == 0. && l.left_of(side) == l.shelf, cx);
-        let tools = tools::Tools::new(self, side, editing);
+        let mut start = self.rail_start(rect.y == 0. && rect.x == l.shelf, cx);
+        let tools = tools::Tools::new(self, side, rect, editing);
         if tools.browsing {
             start.push(self.navigation(side, tools.expanded, cx));
         }
@@ -226,41 +256,25 @@ impl Desktop {
             .flex_none()
             .items_end()
             .children(start.into_iter().map(|piece| piece.element));
-        if app.folders.empty() {
+        let Some(at) = app.folders.front_index(side) else {
             return tools.finish(self, bar, room, cx);
-        }
+        };
 
         // A tab's position within its own pane never depends on keyboard focus.
-        let stack: Vec<&Tab> = app.folders.stack(side).collect();
-        let at = stack.iter().position(|tab| tab.id == id).unwrap_or(0);
-        let mut before: Vec<Behind> = stack[..at]
-            .iter()
-            .map(|tab| self.behind(tab, false))
-            .collect();
-        let mut after: Vec<Behind> = stack[at + 1..]
-            .iter()
-            .map(|tab| self.behind(tab, false))
-            .collect();
+        let mut stack = app.folders.stack(side);
+        let behind = |tab| self.behind(tab, false);
+        let mut before: Vec<_> = stack.by_ref().take(at).map(behind).collect();
+        let mut after: Vec<_> = stack.skip(1).map(behind).collect();
         let face = self.front(front, listing);
-        let mut plan = plan(&Measured {
-            room,
-            face: face.width(),
-            before: before.iter().map(|tab| tab.width).collect(),
-            after: after.iter().map(|tab| tab.width).collect(),
-            editing,
+        let mut plan = plan(room, face.width(), editing, &before, &after, |tab| {
+            tab.width
         });
         before.drain(..plan.dropped.0);
         after.truncate(after.len() - plan.dropped.1);
         let tab_room = room - plan.controls_width();
-        let ids: Vec<_> = before
-            .iter()
-            .map(|b| b.id)
-            .chain(std::iter::once(id))
-            .chain(after.iter().map(|b| b.id))
-            .collect();
         if self.rails.entry(side).or_default().animate(
             &mut plan,
-            &ids,
+            before.iter().chain(&after).map(|tab| tab.id),
             self.motion.now,
             tab_room,
             self.resizing.is_some() || cx.reduce_motion() || editing,
@@ -273,33 +287,18 @@ impl Desktop {
             .h(px(RAIL))
             .w(px(plan.width))
             .overflow_hidden();
-        for (tab, slot) in before.into_iter().zip(&plan.before) {
-            group = group.child(self.back_tab(tab, *slot, cx));
+        for (tabs, slots) in [(before, &plan.before), (after, &plan.after)] {
+            for (tab, slot) in tabs.into_iter().zip(slots) {
+                group = group.child(self.back_tab(tab, *slot, cx));
+            }
         }
-        for (tab, slot) in after.into_iter().zip(&plan.after) {
-            group = group.child(self.back_tab(tab, *slot, cx));
-        }
-        let tab = row()
-            .absolute()
-            .left(px(plan.front_x))
-            .bottom(px(LIFT))
-            .w(px(plan.front_width))
-            .h(px(FACE))
-            .rounded(px(FACE / 2.))
+        let tab = tab_frame(id, plan.front, cx)
             .bg(tone.fill)
-            .text_color(tone.ink)
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(move |d, _, _, cx| {
-                    cx.stop_propagation();
-                    d.apply(Action::CloseTab(id));
-                    cx.notify();
-                }),
-            );
+            .text_color(tone.ink);
         let tab = if let Some((_, field)) = rail {
-            self.tab_field(tab, side, field, plan.front_width, tone, cx)
+            self.tab_field(tab, side, field, plan.front.width, tone, cx)
         } else {
-            self.tab_path(tab, side, face, plan.front_width, tone, cx)
+            self.tab_path(tab, side, face, plan.front.width, tone, cx)
         };
         let tab = tab.when(self.accepts_drop(id) && !editing, |face| {
             view::receive(
@@ -323,11 +322,8 @@ impl Desktop {
                 )
                 .mb(px(LIFT))
                 .mr(px(plan::MORE - metric::CONTROL))
-                .when(self.menu.is_none(), |button| {
-                    button.hint(
-                        kit::format::count(plan.hidden(), "more folder", "more folders"),
-                        p,
-                    )
+                .rail_hint(self, || {
+                    kit::format::count(plan.hidden(), "more folder", "more folders")
                 }),
             );
         }
@@ -344,13 +340,7 @@ impl Desktop {
     fn back_tab(&self, tab: Behind, slot: Slot, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.palette;
         let id = tab.id;
-        let mut face = row()
-            .absolute()
-            .left(px(slot.x))
-            .bottom(px(LIFT))
-            .w(px(slot.width))
-            .h(px(FACE))
-            .rounded(px(FACE / 2.))
+        let mut face = tab_frame(id, slot, cx)
             .overflow_hidden()
             .text_color(p.ink_3)
             .hover(move |s| s.bg(p.hover).text_color(p.ink));
@@ -380,10 +370,6 @@ impl Desktop {
         {
             title = title.child(word(percent(share)).text_color(p.accent));
         }
-        let tooltip = self.app.folders.tab(id).and_then(|t| t.node()).map_or_else(
-            || tab.name.to_string(),
-            |node| words::paths::sentence(&self.app, &node),
-        );
         // Rows let go on a tab are sent to its folder without bringing it forward.
         let lit = mix(p.surface, p.accent_fill, 0.34);
         let face = face.when(self.accepts_drop(id), |face| {
@@ -391,25 +377,20 @@ impl Desktop {
         });
         face.child(
             title
-                .tap(("behind", id), cx, move |d: &mut Self| {
-                    d.apply(Action::Bring(id))
+                .action(("behind", id), cx, Action::Bring(id))
+                .rail_hint(self, || {
+                    self.app.folders.tab(id).and_then(Tab::node).map_or_else(
+                        || tab.name.clone(),
+                        |node| words::paths::sentence(&self.app, &node).into(),
+                    )
                 })
-                .button_label(tab.name)
-                .when(self.menu.is_none(), |button| button.hint(tooltip, p)),
+                .button_label(tab.name),
         )
         .when(!tab.peer, |face| {
             face.child(self.close_button(id, Tone::of(false, p), cx))
         })
         .id(("back-tab", id))
         .context_menu(Menu::Tab(id), cx)
-        .on_mouse_down(
-            MouseButton::Middle,
-            cx.listener(move |d, _, _, cx| {
-                cx.stop_propagation();
-                d.apply(Action::CloseTab(id));
-                cx.notify()
-            }),
-        )
     }
 
     /// Turn a side's tab into a field holding its path, written from home where it can be.

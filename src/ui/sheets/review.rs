@@ -1,58 +1,41 @@
 //! Before a comparison sends anything it says how much, which way, and what it replaces.
 use super::*;
-use crate::model::Comparison;
 use kit::format;
 
 impl Desktop {
     pub(super) fn review(&self, source: Side, both: bool, cx: &Context<Self>) -> Div {
         let p = self.palette;
-        let Some(table) = self.app.comparison.table() else {
+        let Some((_, table)) = self.app.comparison.ready() else {
             return div();
         };
-        let here = |side: Side| {
-            self.app
-                .folders
-                .front(self.app.folders.member(side))
-                .is_here()
-        };
-        let verb = |s: Side| match (here(s), here(s.opposite())) {
+        let local = self
+            .app
+            .folders
+            .pair()
+            .map(|id| self.app.folders.front(id).is_here());
+        let verb = |s: Side| match (local[s as usize], local[s.opposite() as usize]) {
             (true, false) => "Upload",
             (false, true) => "Download",
             _ if s == Side::Left => "Copy to the right",
             _ => "Copy to the left",
         };
         let mut body = col().gap(px(10.));
-        let first = table.totals(source).replacements.len();
-        let count = first
-            + if both {
-                table.totals(source.opposite()).replacements.len()
-            } else {
-                0
-            };
-        let total = table.totals(source).count
-            + if both {
-                table.totals(source.opposite()).count
-            } else {
-                0
-            };
+        let from = table.totals(source);
+        let back = table.totals(source.opposite());
+        let first = from.replacements.len();
+        let count = first + if both { back.replacements.len() } else { 0 };
+        let total = from.count + if both { back.count } else { 0 };
         body = body.child(self.sentence(
             format!("Send {}?", format::count(total, "item", "items")),
             match count {
                 0 => "Nothing is replaced and nothing is deleted.".to_owned(),
-                n => format!(
-                    "{} replaced. Nothing is deleted.",
-                    match n {
-                        1 => "1 file is".to_owned(),
-                        n => format!("{n} files are"),
-                    }
-                ),
+                1 => "1 file is replaced. Nothing is deleted.".to_owned(),
+                n => format!("{n} files are replaced. Nothing is deleted."),
             },
         ));
         // Sending the other way as well is an option, and carries a tick box. The line
         // above it keeps the box's room so the two read as one list.
-        let optional = table.totals(source.opposite()).count > 0;
-        for s in [source, source.opposite()] {
-            let t = table.totals(s);
+        for (s, t) in [(source, from), (source.opposite(), back)] {
             if t.count == 0 {
                 continue;
             }
@@ -75,7 +58,7 @@ impl Desktop {
                         })
                     },
                 ))
-            } else if optional {
+            } else if back.count > 0 {
                 body.child(line.still().check_kept().into_row())
             } else {
                 body.child(line.still().into_row())
@@ -90,7 +73,7 @@ impl Desktop {
                     "replacements",
                     count,
                     cx.processor(move |this, range: std::ops::Range<usize>, _, _| {
-                        let Comparison::Ready(plan, table) = &this.app.comparison else {
+                        let Some((plan, table)) = this.app.comparison.ready() else {
                             return Vec::new();
                         };
                         let p = this.palette;

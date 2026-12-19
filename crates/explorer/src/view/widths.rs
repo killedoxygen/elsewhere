@@ -58,18 +58,21 @@ impl Resize {
 }
 
 impl Details {
-    fn occupied(self) -> f32 {
+    pub(super) fn edges(self) -> impl Iterator<Item = Edge> {
         [
-            (self.kind, Edge::Kind),
-            (self.size, Edge::Size),
-            (self.modified, Edge::Modified),
-            (self.permissions, Edge::Permissions),
+            self.kind.then_some(Edge::Kind),
+            self.size.then_some(Edge::Size),
+            self.modified.then_some(Edge::Modified),
+            self.permissions.then_some(Edge::Permissions),
         ]
         .into_iter()
-        .filter(|(visible, _)| *visible)
-        .map(|(_, edge)| self.widths.get(edge) + 8.)
-        .sum()
+        .flatten()
     }
+
+    fn occupied(self) -> f32 {
+        self.edges().map(|edge| self.widths.get(edge) + 8.).sum()
+    }
+
     pub(super) fn fitting(mut self, width: f32) -> Self {
         if width < 440. {
             self.modified = false

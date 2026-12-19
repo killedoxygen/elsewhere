@@ -142,6 +142,45 @@ impl Desktop {
         self.apply(Action::Edit(folder, edit));
     }
 
+    pub(in crate::ui) fn folder_look(
+        &self,
+        key: Key,
+        side: PaneId,
+        summary: Option<String>,
+    ) -> Look {
+        let tab = self.app.folders.tab(key);
+        let prefs = &self.app.preferences;
+        let comparing = self.comparing();
+        let unobstructed = self.menu.is_none()
+            && self.view.dialog.is_none()
+            && self.shown_login().is_none()
+            && (!self.view.transfers || self.view.shelf);
+        Look {
+            palette: self.palette,
+            width: self.layout.rect(side).width,
+            active: side == self.app.folders.active,
+            focused_row: tab
+                .filter(|t| t.id == self.app.folders.front(self.app.folders.active).id)
+                .filter(|_| unobstructed && self.editing.is_none())
+                .and_then(|t| t.folder.focus),
+            local: tab.is_some_and(|tab| tab.is_here()),
+            stale: self.app.stage(key) == Stage::Lost,
+            name_hints: unobstructed && !self.view.corner_hovered,
+            details: Details {
+                widths: self.state(key).widths,
+                size: true,
+                modified: true,
+                kind: prefs.kind_column,
+                permissions: prefs.permissions_column,
+            },
+            summary_strong: summary.is_some() && !comparing,
+            summary: summary.map(Into::into),
+            fixed_order: comparing,
+            opacity: self.motion.opacity(side),
+            reduce_motion: prefs.reduce_motion,
+        }
+    }
+
     /// The items a prompt will act on: the selection of the folder in front on one side.
     pub(in crate::ui) fn chosen(&self, side: PaneId) -> Option<Arc<Selection>> {
         self.app
@@ -157,6 +196,25 @@ impl Host for Desktop {
 
     fn state(&self, key: Key) -> &State {
         self.states.get(&key).unwrap_or(&self.blank)
+    }
+
+    fn drop_name(&self, key: Key, onto: &view::Destination, from: Key) -> Option<String> {
+        if !self.accepts_drop(key) || !self.accepts_drop(from) {
+            return None;
+        }
+        let tab = self.app.folders.tab(key)?;
+        Some(match onto {
+            view::Destination::Folder => self.tab_name(tab),
+            view::Destination::Path(path) if path.is_local() => path.leaf(),
+            view::Destination::Path(path) => match tab.host() {
+                Some(host) => format!(
+                    "{} on {}",
+                    path.leaf(),
+                    words::paths::host_label(&self.app.book, host)
+                ),
+                None => path.leaf(),
+            },
+        })
     }
 
     #[cfg(target_os = "linux")]
@@ -181,42 +239,12 @@ impl Host for Desktop {
 
     fn look(&self, key: Key) -> Look {
         let side = self.app.folders.side_of(key).unwrap_or(self.shown());
-        let tab = self.app.folders.tab(key);
-        let prefs = &self.app.preferences;
-        let comparing = self.comparing();
-        let unobstructed = self.menu.is_none()
-            && self.view.dialog.is_none()
-            && self.shown_login().is_none()
-            && (!self.view.transfers || self.view.shelf);
-        let summary = if comparing {
+        let summary = if self.comparing() {
             self.comparison_summary(self.app.folders.side(side))
         } else {
             self.matching_names(side)
         };
-        Look {
-            palette: self.palette,
-            width: self.layout.pane(side),
-            active: side == self.app.folders.active,
-            focused_row: tab
-                .filter(|t| t.id == self.app.folders.front(self.app.folders.active).id)
-                .filter(|_| unobstructed && self.editing.is_none())
-                .and_then(|t| t.folder.focus),
-            local: tab.is_some_and(|tab| tab.is_here()),
-            stale: self.app.stage(key) == Stage::Lost,
-            name_hints: unobstructed && !self.view.corner_hovered,
-            details: Details {
-                widths: self.state(key).widths,
-                size: true,
-                modified: true,
-                kind: prefs.kind_column,
-                permissions: prefs.permissions_column,
-            },
-            summary_strong: summary.is_some() && !comparing,
-            summary: summary.map(Into::into),
-            fixed_order: comparing,
-            opacity: self.motion.opacity(side),
-            reduce_motion: prefs.reduce_motion,
-        }
+        self.folder_look(key, side, summary)
     }
 
     fn mark(&self, key: Key, row: usize, entry: &Entry) -> Mark {
@@ -383,7 +411,11 @@ impl Host for Desktop {
             return;
         };
         match intent {
-            Intent::Drop { files, onto } => self.drop_files(key, files, onto),
+            Intent::Drop {
+                files,
+                onto,
+                moving,
+            } => self.drop_files(key, files, onto, moving),
             _ if !self.app.folders.is_front(key) => (),
             Intent::Focus => {
                 if self.view.naming.is_some() {

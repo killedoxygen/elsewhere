@@ -4,6 +4,7 @@ mod files;
 mod navigation;
 mod panes;
 mod places;
+mod trash;
 mod workspace;
 pub(super) use navigation::Navigation;
 use std::rc::Rc;
@@ -131,9 +132,15 @@ impl<'a, 'b> MenuList<'a, 'b> {
         });
     }
 
-    /// An explicit transfer always names its destination.
-    pub fn send(&mut self, icon: Icon, name: impl Into<SharedString>, action: Action) {
-        let item = self.bound(icon, name, Cmd::Send).strong(true);
+    /// Show the current shortcut while keeping the target captured by this menu.
+    fn bound_action(
+        &mut self,
+        icon: Icon,
+        name: impl Into<SharedString>,
+        cmd: Cmd,
+        action: Action,
+    ) {
+        let item = self.bound(icon, name, cmd).strong(cmd == Cmd::Send);
         self.add(item, move |d| d.apply(action.clone()))
     }
 
@@ -164,13 +171,25 @@ impl<'a, 'b> MenuList<'a, 'b> {
         checked: Option<bool>,
         run: impl Fn(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static,
     ) {
+        let row = self.command_row(
+            line.title().clone(),
+            checked,
+            |active| line.raised().current(active).into_row(),
+            run,
+        );
+        self.push(row)
+    }
+
+    fn command_row(
+        &mut self,
+        name: SharedString,
+        checked: Option<bool>,
+        face: impl FnOnce(bool) -> Div,
+        run: impl Fn(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static,
+    ) -> Stateful<Div> {
         let run = Rc::new(run);
-        let name = line.title().clone();
         let active = self.register(name.clone(), run.clone());
-        let row = line
-            .raised()
-            .current(active)
-            .into_row()
+        face(active)
             .id(("command", self.commands.len()))
             .role(if checked.is_some() {
                 Role::MenuItemCheckBox
@@ -187,8 +206,7 @@ impl<'a, 'b> MenuList<'a, 'b> {
                 cx.stop_propagation();
                 run(d, w, cx);
                 cx.notify()
-            }));
-        self.push(row)
+            }))
     }
 
     fn action(&mut self, icon: Icon, name: impl Into<SharedString>, action: Action) {
@@ -242,6 +260,7 @@ impl<'a, 'b> MenuList<'a, 'b> {
 /// How wide a menu is.
 fn width_of(menu: Menu) -> f32 {
     match menu {
+        Menu::Trash(_) => 370.,
         Menu::Protocols => 174.,
         Menu::Placement => 212.,
         Menu::Tabs(_) | Menu::Beside(..) | Menu::Past(_) | Menu::Order(_) | Menu::View(_) => 232.,
@@ -255,6 +274,7 @@ impl Desktop {
         let app = &self.app;
         let mut m = MenuList::new(cx, p, &self.navigation, &self.app.preferences.shortcuts);
         match menu {
+            Menu::Trash(start) => self.trash_menu(&mut m, start),
             Menu::Workspace(side) => self.workspace_menu(&mut m, side),
             Menu::Panes(side) => self.pane_menu(&mut m, side),
             Menu::Placement => self.placement_menu(&mut m),
@@ -327,6 +347,11 @@ impl Desktop {
                 });
             }
             Menu::Pair => self.pair_menu(&mut m),
+            Menu::Pin(i) => {
+                if let Some(node) = app.preferences.pins().nth(i) {
+                    self.bookmark_command(&mut m, node);
+                }
+            }
             Menu::RemovePair(i) => {
                 if let Some(pair) = app.book.pairs.get(i) {
                     m.action(
@@ -346,7 +371,7 @@ impl Desktop {
 
     pub(super) fn popup(&self, menu: Menu, pos: Point<Pixels>, cx: &Context<Self>) -> Div {
         let p = self.palette;
-        let width = width_of(menu);
+        let width = width_of(menu).min(self.layout.width - 16.);
         let m = self.menu_items(menu, cx);
         let rightward = matches!(
             menu,
@@ -389,6 +414,7 @@ impl Desktop {
                     .id("menu-items")
                     .role(Role::Menu)
                     .aria_label(match menu {
+                        Menu::Trash(_) => "Trash",
                         Menu::Workspace(_) => "Workspace",
                         Menu::Panes(_) => "Panes",
                         Menu::Placement => "Place pane",
@@ -405,6 +431,7 @@ impl Desktop {
                         Menu::Folder(_) => "Folder",
                         Menu::File(..) => "Selection",
                         Menu::Pair => "Both folders",
+                        Menu::Pin(_) => "Pinned folder",
                         Menu::RemovePair(_) => "Remove folder pair",
                         Menu::Beside(..) => "Nearby folders",
                         Menu::Past(_) => "History",

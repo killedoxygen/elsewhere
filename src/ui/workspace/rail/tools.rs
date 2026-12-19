@@ -13,14 +13,16 @@ pub(super) struct Tools {
     pub browsing: bool,
     pub expanded: bool,
     split: bool,
+    top: bool,
     last: bool,
     buttons: bool,
 }
 
 impl Tools {
-    pub fn new(d: &Desktop, side: PaneId, editing: bool) -> Self {
+    pub fn new(d: &Desktop, side: PaneId, rect: Rect, editing: bool) -> Self {
         let l = &d.layout;
-        let last = l.top(side) == 0. && l.left_of(side) + l.pane(side) >= l.width - 0.5;
+        let top = rect.y == 0.;
+        let last = top && rect.x + rect.width >= l.width - 0.5;
         let browsing = !editing
             && d.app.listing(side)
             && !d.comparing()
@@ -29,8 +31,9 @@ impl Tools {
             side,
             browsing,
             // Tight panes still offer history in the path menu and commands in More.
-            expanded: browsing && !l.compact && l.pane(side) >= EXPAND_FROM,
-            split: browsing && !d.app.folders.multiple() && l.pane(side) >= metric::COMPACT_BELOW,
+            expanded: browsing && !l.compact && rect.width >= EXPAND_FROM,
+            split: browsing && !d.app.folders.multiple() && rect.width >= metric::COMPACT_BELOW,
+            top,
             last,
             buttons: last && d.chrome.buttons,
         }
@@ -54,20 +57,30 @@ impl Tools {
     pub fn finish(&self, d: &Desktop, mut bar: Div, free: f32, cx: &Context<Desktop>) -> Div {
         let p = d.palette;
         let side = self.side;
-        if d.layout.top(side) == 0. {
-            bar = bar.child(kit::window::grip(("grip", side.0), cx));
-        } else {
-            bar = bar.child(div().flex_1());
-        }
-
-        // Never displace a tab or a click target when a job starts or finishes.
+        // Keep a draggable title bar on either side of the optional path.
+        let grip = |name: &'static str| {
+            let id = (name, side.0);
+            if self.top {
+                kit::window::grip(id, cx)
+            } else {
+                div().flex_1().id(id)
+            }
+        };
+        bar = bar.child(grip("grip"));
         let jobs = if self.last && d.layout.shelf == 0. {
             d.transfer_badge()
         } else {
             0
         };
         let activity = activity(jobs, free);
-        if matches!(activity, Activity::Button) {
+        let queue = matches!(activity, Activity::Button);
+        let room = free - 2. * (FACE + EDGE) - if queue { QUEUE + ACTIVITY_GAP } else { 0. };
+        if self.expanded
+            && let Some(path) = d.breadcrumbs(side, room, cx)
+        {
+            bar = bar.child(path).child(grip("after-path"));
+        }
+        if queue {
             bar = bar.child(d.queue_button(jobs, cx));
         }
         if self.split {
@@ -89,11 +102,8 @@ impl Tools {
                         d.split_pane(side, Axis::Columns)
                     })
                     .button_label("Split view")
-                    .when(d.menu.is_none(), |button| {
-                        button.hint(
-                            d.keys("Open another folder side by side", Cmd::SplitRight),
-                            p,
-                        )
+                    .rail_hint(d, || {
+                        d.keys("Open another folder side by side", Cmd::SplitRight)
                     }),
             );
         }
@@ -107,9 +117,7 @@ impl Tools {
                             d.pane_command(side, cmd);
                         })
                         .button_label(cmd.title())
-                        .when(d.menu.is_none(), |button| {
-                            button.hint(d.keys(cmd.title(), cmd), p)
-                        }),
+                        .rail_hint(d, || d.keys(cmd.title(), cmd)),
                 );
             }
         }
@@ -124,9 +132,7 @@ impl Tools {
                 )
                 .mb(px(LIFT))
                 .button_label(format!("View, {}", mode.label()))
-                .when(d.menu.is_none(), |button| {
-                    button.hint(format!("Change view ({})", mode.label()), p)
-                }),
+                .rail_hint(d, || format!("Change view ({})", mode.label())),
             );
         }
 
@@ -142,19 +148,20 @@ impl Tools {
                     .bg(p.accent),
             )
         });
-        let name = if marked {
+        let name: SharedString = if marked {
             format!(
                 "More, {} pending",
                 kit::format::count(jobs, "transfer", "transfers")
             )
+            .into()
         } else {
-            "More actions".to_owned()
+            "More actions".into()
         };
         bar = bar.child(
             d.menu_button(more, ("more", side.0), Menu::More(side), cx)
                 .mb(px(LIFT))
-                .button_label(name.clone())
-                .when(d.menu.is_none(), |button| button.hint(name, p)),
+                .rail_hint(d, || name.clone())
+                .button_label(name),
         );
         if self.buttons {
             bar = bar.child(kit::window::buttons(d.chrome.maximized, p, cx).mb(px(LIFT)));
@@ -183,6 +190,74 @@ fn activity(jobs: usize, free: f32) -> Activity {
 }
 
 impl Desktop {
+    /// Keep the nearest folders. The ellipsis opens the complete path menu.
+    fn breadcrumbs(&self, side: PaneId, room: f32, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        const CHEVRON: f32 = 16.;
+        let tab = self.app.folders.front(side);
+        let pane = &tab.folder;
+        if room < 160. || pane.path == pane.home {
+            return None;
+        }
+        let p = self.palette;
+        let mut steps = words::crumbs::upward(&pane.path, &pane.home).peekable();
+        let mut links = Vec::new();
+        let mut left = room;
+        // Even long names leave a parent, the current folder and the overflow button.
+        let limit = ((room - FACE) / 2. - CHEVRON).min(144.);
+        while let Some(step) = steps.next() {
+            let end = step.location == pane.home || steps.peek().is_none();
+            let width = (self.wide(&step.name, PLAIN) + 12.).clamp(FACE, limit);
+            if left < width + if end { 0. } else { FACE + CHEVRON } {
+                links.push(
+                    self.menu_button(
+                        control(Icon::More, p),
+                        "path-more",
+                        Menu::Ancestors(side),
+                        cx,
+                    )
+                    .button_label("Show earlier folders")
+                    .rail_hint(self, || "Show earlier folders"),
+                );
+                break;
+            }
+            let id = ("crumb", links.len());
+            let current = links.is_empty();
+            let text = label(step.name).text_color(if current { p.ink } else { p.ink_2 });
+            let face = kit::control_face(text, p).w(px(width)).px(px(6.));
+            let path = step.location.label();
+            let verb = if current {
+                "Edit current path"
+            } else {
+                "Go to"
+            };
+            let hint = match tab.host() {
+                Some(host) => format!("{verb} {path} on {host}"),
+                None => format!("{verb} {path}"),
+            };
+            let button = if current {
+                face.tap(id, cx, move |d: &mut Self| d.open_path(side))
+            } else {
+                face.action(id, cx, Action::Navigate(side, step.location))
+            };
+            links.push(button.button_label(hint.clone()).rail_hint(self, || hint));
+            if end {
+                break;
+            }
+            left -= width + CHEVRON;
+        }
+        if links.len() < 2 {
+            return None;
+        }
+        let mut trail = row().flex_none().mb(px(LIFT)).id(("breadcrumbs", side.0));
+        for (i, link) in links.into_iter().rev().enumerate() {
+            if i > 0 {
+                trail = trail.child(glyph(Icon::ChevronRight, p.ink_3).size(px(CHEVRON)));
+            }
+            trail = trail.child(link);
+        }
+        Some(trail)
+    }
+
     pub(super) fn navigation(&self, side: PaneId, expanded: bool, cx: &Context<Self>) -> Piece {
         let p = self.palette;
         let pane = self.app.pane(side);
@@ -214,22 +289,18 @@ impl Desktop {
                 );
                 continue;
             };
-            let name = if *to == pane.home {
-                "Home".into()
-            } else {
-                to.leaf()
-            };
-            let title = if cmd == Cmd::Parent {
-                "Up"
-            } else {
-                cmd.title()
-            };
             group = group.child(
                 control(icon, p)
                     .action((cmd.title(), side.0), cx, Action::History(side, nav))
                     .button_label(cmd.title())
-                    .when(self.menu.is_none(), |button| {
-                        button.hint(self.keys(&format!("{title} to {name}"), cmd), p)
+                    .rail_hint(self, || {
+                        let name = words::crumbs::name(to, &pane.home);
+                        let title = if cmd == Cmd::Parent {
+                            "Up"
+                        } else {
+                            cmd.title()
+                        };
+                        self.keys(&format!("{title} to {name}"), cmd)
                     }),
             );
         }

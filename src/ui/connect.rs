@@ -6,12 +6,12 @@ mod choices;
 pub(in crate::ui) mod form;
 mod layout;
 mod meeting;
-use self::layout::{PickerLayout, TITLE_GAP, TITLE_HEIGHT};
+pub(super) use self::layout::PickerLayout;
+use self::layout::{TITLE_GAP, TITLE_HEIGHT};
 pub(super) use meeting::Choice;
 
 use super::*;
 use engine::{address::Request, remote::Transport, tailscale::Devices};
-use explorer::Location;
 use words::picker::{self, Candidate, Source};
 use workspace::RAIL;
 
@@ -105,8 +105,7 @@ impl Desktop {
         let Some(address) = picker::resolve(selected, &tab_state.ask.address) else {
             return;
         };
-        let source = selected.map(|row| row.source);
-        let pair = source.and_then(|s| s.pair(&self.app.book));
+        let pair = selected.and_then(|row| row.source.pair(&self.app.book));
         let folder = picker::local_path(&address);
         if folder.is_none()
             && pair.is_none()
@@ -148,7 +147,7 @@ impl Desktop {
             }
             return;
         }
-        let request = pair.map(|pair| pair.route(matches!(source, Some(Source::Saved(_)))));
+        let request = pair.map(|pair| pair.route(true));
         self.dismiss();
         match request {
             Some(request) => self.app.open_request(request, Some(tab)),
@@ -191,10 +190,14 @@ impl Desktop {
     }
 
     /// Keep the same picker mounted until the folder or a sign-in prompt is ready.
-    pub(super) fn where_to(&mut self, id: TabId, cx: &mut Context<Self>) -> Div {
+    pub(super) fn where_to(
+        &mut self,
+        side: PaneId,
+        layout: PickerLayout,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let id = self.app.folders.front(side).id;
         self.choices.entry(id).or_default();
-        let side = self.app.folders.side_of(id).unwrap_or(self.shown());
-        let layout = self.picker_layout(side);
         let rows = self.candidates(id);
         let hot = self.cursor(id, &rows);
         let Some(tab) = self.app.folders.tab(id) else {
@@ -267,23 +270,16 @@ impl Desktop {
         )))
     }
 
-    /// Ask the system for a folder on this computer and open it on one side.
-    pub(super) fn browse_folder(&mut self, side: PaneId, cx: &mut Context<Self>) {
+    pub(super) fn browse_folder(&mut self, tab: TabId, cx: &mut Context<Self>) {
         self.menu = None;
-        let tab = self.app.folders.front(side).id;
-        PathPicker::Folder("Choose folder").open(cx, move |d, result, _| {
-            if d.app.folders.side_of(tab) != Some(side) || !d.app.folders.is_front(tab) {
-                return;
-            }
-            match result {
-                Ok(path) if d.app.folders.front(side).is_here() => {
-                    d.apply(Action::Navigate(side, Location::Local(path)));
-                }
-                Ok(path) => d.apply(Action::OpenHere(side, path)),
-                Err(()) => d
-                    .app
-                    .notice("Couldn’t open the system file picker. Type the path instead."),
-            }
+        if self.app.folders.tab(tab).is_none() {
+            return;
+        }
+        PathPicker::Folder("Choose folder").open(cx, move |d, result, _| match result {
+            Ok(path) => d.app.picked_folder(tab, path),
+            Err(()) => d
+                .app
+                .notice("Couldn’t open the system file picker. Type the path instead."),
         });
     }
 }

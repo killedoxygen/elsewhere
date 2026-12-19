@@ -44,7 +44,7 @@ fn visible<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) ->
         return grid::rows(range, lines.count(), &look, |at, width| {
             let shown = item(at);
             let tile = grid::tile(&shown, width, &look, host, key);
-            row::react(tile, &shown, key, folder.generation, &look, cx)
+            row::react(tile, &shown, key, folder, &look, cx)
         });
     }
 
@@ -60,7 +60,7 @@ fn visible<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) ->
                 row::draw(&shown, &lines, at, key, &look, details, cx)
             };
             let name = &shown.entry.name;
-            let row = row::react(shape, &shown, key, folder.generation, &look, cx).when(
+            let row = row::react(shape, &shown, key, folder, &look, cx).when(
                 !compact && look.name_hints && name.chars().count() > 24,
                 |s| s.hint(name.clone(), look.palette),
             );

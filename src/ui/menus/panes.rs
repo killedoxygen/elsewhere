@@ -48,9 +48,11 @@ impl Desktop {
         }
         let place = m.bound(Icon::Sidebar, "Place new pane…", Cmd::Place);
         m.add(place, move |d| d.start_placement(pane));
-        m.add(
-            m.bound(Icon::Plus, Cmd::NewTab.title(), Cmd::NewTab),
-            move |d| d.apply(Action::NewTab(pane)),
+        m.bound_action(
+            Icon::Plus,
+            Cmd::NewTab.title(),
+            Cmd::NewTab,
+            Action::NewTab(pane),
         );
         m.pane(pane, Cmd::SplitRight, Icon::ArrowRight);
         m.pane(pane, Cmd::SplitDown, Icon::Downloads);

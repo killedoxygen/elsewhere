@@ -40,8 +40,8 @@ pub enum Dialog {
     ImportSites(engine::book::sites::Import),
     Edits,
     Delete(Arc<Selection>),
-    /// A host still has files crossing, and its last tab is being closed.
-    Leave(String),
+    /// Closing these tabs would pause transfers on one or more hosts.
+    Leave(crate::model::Closing),
     /// Closing the window would stop what is crossing.
     Quit {
         restart: bool,
@@ -139,6 +139,7 @@ pub enum Field {
 /// A menu that is open, and what it is about.
 #[derive(Clone, Copy)]
 pub enum Menu {
+    Trash(usize),
     Workspace(PaneId),
     Panes(PaneId),
     Placement,
@@ -164,6 +165,7 @@ pub enum Menu {
     /// Both folders: compare, save as a pair, swap, browse together.
     Pair,
     RemovePair(usize),
+    Pin(usize),
     /// The folders beside one part of a path.
     Beside(PaneId, usize),
     /// Where the folder on one side has been.

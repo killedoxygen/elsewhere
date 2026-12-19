@@ -226,7 +226,21 @@ impl Desktop {
                     n => format!("Delete {n}").into(),
                 }
             }
-            Dialog::Leave(host) => {
+            Dialog::Leave(closing) if closing.tabs.len() > 1 => {
+                let names = closing
+                    .hosts
+                    .iter()
+                    .map(|host| words::paths::host_label(&app.book, host))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                body = body.child(self.sentence(
+                    format!("Close {} tabs?", closing.tabs.len()),
+                    format!("Transfers on {names} will pause. You can resume them later."),
+                ));
+                "Close tabs".into()
+            }
+            Dialog::Leave(closing) => {
+                let host = &closing.hosts[0];
                 let name = words::paths::host_label(&app.book, host);
                 let crossing = app.crossing(host);
                 let running = app
@@ -297,7 +311,7 @@ impl Desktop {
         if let Some(after) = after {
             body = body.child(after);
         }
-        let cancel = if matches!(dialog, Dialog::Leave(_)) {
+        let cancel = if matches!(&dialog, Dialog::Leave(closing) if closing.tabs.len() == 1) {
             "Keep it open"
         } else {
             "Cancel"
@@ -349,10 +363,9 @@ impl Desktop {
                 self.app.remove(&items, false);
                 return self.dismiss();
             }
-            Dialog::Leave(host) => {
+            Dialog::Leave(closing) => {
                 self.dismiss();
-                self.close_fields();
-                return self.app.disconnect(&host);
+                return self.close_tabs(closing);
             }
             Dialog::Quit { restart } => Action::Quit { restart },
             Dialog::Review { source, both } => Action::Sync(if both {

@@ -11,7 +11,6 @@ pub enum Source {
     Local,
     Site,
     Saved(usize),
-    Recent(usize),
     Config,
     Tailnet,
     /// Exactly what was typed, for a host listed nowhere.
@@ -32,7 +31,6 @@ pub fn local_path(raw: &str) -> Option<std::path::PathBuf> {
 impl Source {
     pub fn pair(self, book: &Book) -> Option<&Pair> {
         match self {
-            Self::Recent(i) => book.recent.get(i),
             Self::Saved(i) => book.pairs.get(i),
             _ => None,
         }
@@ -116,7 +114,7 @@ pub fn candidates(hosts: &[Host], devices: Option<&[Device]>, raw: &str) -> Vec<
     rows
 }
 
-/// Saved pairs precede recent folders. Keep a single result for a pinned location.
+/// Offer explicitly saved sites and pairs before aliases and devices.
 pub fn with_places(
     book: &Book,
     hosts: &[Host],
@@ -133,11 +131,10 @@ pub fn with_places(
         }];
     }
     let needle = raw.trim().to_lowercase();
+    let matches = |s: &str| needle.is_empty() || s.to_lowercase().contains(&needle);
     let mut list = Vec::new();
     for site in &book.sites {
-        if site.name.to_lowercase().contains(&needle)
-            || site.address.to_lowercase().contains(&needle)
-        {
+        if matches(&site.name) || matches(&site.address) {
             list.push(Candidate {
                 name: site.name.clone(),
                 address: site.address.clone(),
@@ -147,32 +144,15 @@ pub fn with_places(
             });
         }
     }
-    for (saved, places) in [(true, &book.pairs), (false, &book.recent)] {
-        for (index, pair) in places.iter().enumerate() {
-            if !saved && book.pairs.iter().any(|p| p.same(pair)) {
-                continue;
-            }
-            if !needle.is_empty()
-                && ![
-                    pair.name.as_str(),
-                    &pair.label(),
-                    &pair.local.display().to_string(),
-                ]
-                .iter()
-                .any(|s| s.to_lowercase().contains(&needle))
-            {
-                continue;
-            }
+    for (index, pair) in book.pairs.iter().enumerate() {
+        let destination = pair.label();
+        if matches(&pair.name) || matches(&destination) || matches(&pair.local.to_string_lossy()) {
             list.push(Candidate {
                 name: pair.name.clone(),
                 address: format!("{} on {}", pair.remote, pair.host),
-                destination: pair.label(),
+                destination,
                 online: true,
-                source: if saved {
-                    Source::Saved(index)
-                } else {
-                    Source::Recent(index)
-                },
+                source: Source::Saved(index),
             });
         }
     }

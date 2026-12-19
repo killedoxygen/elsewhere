@@ -5,7 +5,11 @@ use super::{Host, Intent, Key, Look};
 use crate::{Folder, Kind, Location};
 use gpui::{prelude::*, *};
 use kit::{Icon, PLAIN, Palette, glyph, label, measure, surface};
-use std::{cell::RefCell, path::PathBuf, pin::Pin};
+use std::{
+    cell::{Cell, OnceCell, RefCell},
+    path::PathBuf,
+    pin::Pin,
+};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -27,8 +31,13 @@ pub enum Dropped {
 #[derive(Clone, Debug)]
 pub enum Destination {
     Folder,
-    Row(usize),
-    Column(Location),
+    Path(Location),
+}
+
+// A move is always explicit, including when a second modifier is held or
+// a different application supplied the paths. Native drags offer copies.
+fn move_requested(modifiers: Modifiers) -> bool {
+    modifiers == Modifiers::shift()
 }
 
 /// Resolve a selection only once the pointer moves far enough to start a drag.
@@ -39,6 +48,14 @@ pub(super) enum Pickup {
 }
 
 impl Pickup {
+    // A branch of a tree or an adjacent column can be dragged back into
+    // the same pane's main folder. Ordinary rows are already there.
+    fn outside_root(&self, folder: &Folder) -> bool {
+        matches!(self, Self::Single(..))
+            || (folder.mode() == crate::folder::Mode::Tree
+                && folder.selected_roots().any(|row| folder.depth(row) > 0))
+    }
+
     fn items(&self, folder: &Folder) -> Vec<(Location, Kind)> {
         match self {
             Self::Single(at, kind) => vec![(at.clone(), *kind)],
@@ -108,7 +125,9 @@ fn uris(paths: FileDragPaths) -> anyhow::Result<String> {
 struct Dragged {
     owner: EntityId,
     from: Key,
+    outside_root: Cell<bool>,
     files: RefCell<Option<Dropped>>,
+    preview: OnceCell<Entity<DragLabel>>,
     #[cfg(target_os = "linux")]
     source: RefCell<Option<x11::Source>>,
     #[cfg(any(windows, target_os = "macos"))]
@@ -120,7 +139,9 @@ impl Dragged {
         Self {
             owner,
             from,
+            outside_root: Cell::new(false),
             files: RefCell::default(),
+            preview: OnceCell::new(),
             #[cfg(target_os = "linux")]
             source: RefCell::default(),
             #[cfg(any(windows, target_os = "macos"))]
@@ -276,6 +297,7 @@ pub(super) fn draggable<H: Host>(
                         [(file, _)] => file.leaf(),
                         _ => format!("{} items", items.len()),
                     };
+                    dragged.outside_root.set(pickup.outside_root(folder));
                     dragged.files.replace(Some(Dropped::Rows {
                         from: key,
                         root: folder.path.clone(),
@@ -290,14 +312,10 @@ pub(super) fn draggable<H: Host>(
                 })
                 .ok()
                 .flatten();
-            let text = payload.unwrap_or_default();
-            let width = (measure(w.text_system(), &text, 13., PLAIN).ceil() + 46.).min(240.);
-            cx.new(|_| Preview {
-                text: text.into(),
-                width,
-                offset,
-                palette,
-            })
+            let preview =
+                cx.new(|_| drag_label(payload.unwrap_or_default(), Icon::Copy, offset, palette));
+            let _ = dragged.preview.set(preview.clone());
+            preview
         },
     )
     .external_drag_payload(move |drag: &Dragged, _w, cx| {
@@ -336,9 +354,27 @@ pub fn receive<H: Host, E: InteractiveElement>(
 ) -> E {
     let owner = cx.entity_id();
     let folder = matches!(onto, Destination::Folder);
-    let accepts = move |drag: &Dragged| drag.owner == owner && (drag.from != key || !folder);
+    let accepts = move |drag: &Dragged| {
+        drag.owner == owner && (drag.from != key || !folder || drag.outside_root.get())
+    };
+    let host = cx.weak_entity();
+    let hover = onto.clone();
     let external = onto.clone();
-    area.drag_over::<Dragged>(move |style, drag, _, _| {
+    // Capture visits the pane before its children, so the innermost matching
+    // folder supplies the label. The pointer position expires stale labels.
+    area.on_drag_move(move |e: &DragMoveEvent<Dragged>, _, cx| {
+        let drag = e.drag(cx);
+        if e.bounds.contains(&e.event.position)
+            && accepts(drag)
+            && let Some(view) = drag.preview.get().cloned()
+            && let Ok(target) = host.read_with(cx, |host, _| host.drop_name(key, &hover, drag.from))
+        {
+            view.update(cx, |preview, _| {
+                preview.target = target.map(|name| (e.event.position, name));
+            });
+        }
+    })
+    .drag_over::<Dragged>(move |style, drag, _, _| {
         if accepts(drag) {
             highlight(style)
         } else {
@@ -355,6 +391,7 @@ pub fn receive<H: Host, E: InteractiveElement>(
                 Intent::Drop {
                     files,
                     onto: onto.clone(),
+                    moving: move_requested(w.modifiers()),
                 },
                 w,
                 cx,
@@ -369,6 +406,7 @@ pub fn receive<H: Host, E: InteractiveElement>(
             Intent::Drop {
                 files,
                 onto: external.clone(),
+                moving: false,
             },
             w,
             cx,
@@ -377,21 +415,44 @@ pub fn receive<H: Host, E: InteractiveElement>(
     }))
 }
 
-struct Preview {
+/// A label that follows a drag, independent of where the row was grabbed.
+pub fn drag_label(text: String, icon: Icon, offset: Point<Pixels>, palette: Palette) -> DragLabel {
+    DragLabel {
+        text: text.into(),
+        icon,
+        target: None,
+        offset,
+        palette,
+    }
+}
+
+pub struct DragLabel {
     text: SharedString,
-    width: f32,
+    icon: Icon,
+    target: Option<(Point<Pixels>, String)>,
     offset: Point<Pixels>,
     palette: Palette,
 }
 
-impl Render for Preview {
+impl Render for DragLabel {
     fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         // GPUI anchors a drag to the origin of the entire grabbed row. Cancel
         // that offset so even a grab on the date column follows the pointer.
         let mouse = w.mouse_position();
         let size = w.viewport_size();
-        let x = if mouse.x + px(self.width + 14.) > size.width {
-            px(-self.width - 12.).max(px(4.) - mouse.x)
+        let p = self.palette;
+        let (icon, color, text) = match &self.target {
+            Some((at, name)) if *at == mouse && move_requested(w.modifiers()) => {
+                (Icon::ArrowRight, p.accent, format!("Move to {name}").into())
+            }
+            Some((at, name)) if *at == mouse => {
+                (Icon::Copy, p.ink_2, format!("Copy to {name}").into())
+            }
+            _ => (self.icon, p.ink_2, self.text.clone()),
+        };
+        let width = (measure(w.text_system(), &text, 13., PLAIN).ceil() + 46.).min(280.);
+        let x = if mouse.x + px(width + 14.) > size.width {
+            px(-width - 12.).max(px(4.) - mouse.x)
         } else {
             px(12.)
         };
@@ -400,20 +461,19 @@ impl Render for Preview {
         } else {
             12.
         };
-        let p = self.palette;
         let body = surface(p, kit::Layer::Drag)
             .flex_row()
             .items_center()
             .gap(px(5.))
-            .w(px(self.width))
+            .w(px(width))
             .h(px(30.))
             .font_family("Inter")
             .font_weight(PLAIN)
             .text_color(p.ink)
             .text_size(px(13.))
             .px(px(9.))
-            .child(glyph(Icon::Copy, p.ink_2).size(px(18.)).flex_none())
-            .child(label(self.text.clone()));
+            .child(glyph(icon, color).size(px(18.)).flex_none())
+            .child(label(text));
         div().child(
             div()
                 .relative()

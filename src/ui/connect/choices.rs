@@ -11,7 +11,6 @@ fn heading(source: Source) -> &'static str {
         Source::Local => "On this computer",
         Source::Site => "Saved sites",
         Source::Saved(_) => "Pairs",
-        Source::Recent(_) => "Recently",
         Source::Config => "SSH config",
         Source::Tailnet => "On your tailnet",
         Source::Typed => "As typed",
@@ -19,6 +18,18 @@ fn heading(source: Source) -> &'static str {
 }
 
 impl Desktop {
+    fn choice_frame(&self, icon: Icon, selected: bool, live: bool) -> Div {
+        let p = self.palette;
+        row()
+            .flex_none()
+            .rounded(px(kit::radius::CONTROL))
+            .pl(px(kit::line::EDGE))
+            .pr(px(kit::line::GAP))
+            .gap(px(kit::line::GAP))
+            .when(selected, |s| s.bg(p.hover))
+            .child(glyph(icon, if live { p.ink_2 } else { p.ink_4 }).size(px(24.)))
+    }
+
     fn choice(
         &self,
         icon: Icon,
@@ -28,19 +39,12 @@ impl Desktop {
         live: bool,
     ) -> Div {
         let p = self.palette;
-        row()
+        self.choice_frame(icon, selected, live)
             .h(px(if self.app.folders.empty() {
                 32.
             } else {
                 metric::ROW
             }))
-            .flex_none()
-            .rounded(px(kit::radius::CONTROL))
-            .pl(px(kit::line::EDGE))
-            .pr(px(kit::line::GAP))
-            .gap(px(8.))
-            .when(selected, |s| s.bg(p.hover))
-            .child(glyph(icon, if live { p.ink_2 } else { p.ink_4 }).size(px(24.)))
             .child(
                 label(name)
                     .when(address.is_empty(), |name| name.flex_1())
@@ -71,16 +75,9 @@ impl Desktop {
 
     fn expanded_choice(&self, icon: Icon, name: &str, address: &str, selected: bool) -> Div {
         let p = self.palette;
-        row()
-            .flex_none()
+        self.choice_frame(icon, selected, true)
             .min_h(px(44.))
-            .rounded(px(kit::radius::CONTROL))
-            .pl(px(kit::line::EDGE))
-            .pr(px(kit::line::GAP))
             .py(px(4.))
-            .gap(px(8.))
-            .when(selected, |s| s.bg(p.hover))
-            .child(glyph(icon, p.ink_2).size(px(24.)))
             .child(
                 col()
                     .flex_1()
@@ -186,7 +183,6 @@ impl Desktop {
             let icon = match source {
                 Source::Local => Icon::Folder,
                 Source::Config if config.is_some_and(|e| e.tailnet) => Icon::Devices,
-                Source::Recent(_) => Icon::Clock,
                 Source::Site | Source::Saved(_) => Icon::Bookmark,
                 Source::Tailnet => Icon::Devices,
                 _ => Icon::Host,
@@ -298,7 +294,7 @@ impl Desktop {
                     list = list.child(
                         self.picker_option(Icon::Folder, "Choose a folder…", "")
                             .tap(("choose-folder", tab), cx, move |d: &mut Self| {
-                                d.pending_browse = Some(side)
+                                d.pending_browse = Some(tab)
                             })
                             .button_label("Choose a folder"),
                     );

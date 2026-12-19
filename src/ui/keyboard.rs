@@ -263,6 +263,7 @@ impl Desktop {
             Cmd::Cut => self.apply(Action::Cut(side)),
             Cmd::Paste => self.apply(Action::Paste(side)),
             Cmd::Duplicate => self.apply(Action::Duplicate(side)),
+            Cmd::Undo | Cmd::Redo => self.app.undo(cmd == Cmd::Redo),
             Cmd::Refresh => self.apply(Action::Refresh(side)),
             Cmd::Back => self.apply(Action::History(side, Nav::Back)),
             Cmd::Forward => self.apply(Action::History(side, Nav::Forward)),
@@ -294,27 +295,27 @@ impl Desktop {
         let chosen = pane.selected.len();
         let one = (chosen == 1).then(|| pane.selected.iter().next()).flatten();
         match cmd {
-            Some(Cmd::Menus) => self.open_menu(
-                Menu::Workspace(s),
-                point(
-                    px(self.layout.left_of(s) + 32.),
-                    px(self.layout.top(s) + workspace::RAIL),
-                ),
-            ),
+            Some(Cmd::Menus) => self.open_menu(Menu::Workspace(s), self.layout.toolbar_anchor(s)),
+            Some(Cmd::Undo | Cmd::Redo) if e.is_held => (),
+            None if !cfg!(target_os = "macos") && key == "y" && m.control && !m.alt && !m.shift => {
+                if !e.is_held {
+                    self.app.undo(true);
+                }
+            }
             _ if key == "menu" || matches!(cmd, Some(Cmd::SelectionMenu | Cmd::FolderMenu)) => {
                 if e.is_held {
                     return true;
                 }
+                let r = self.layout.rect(s);
                 let (menu, offset) = match focus {
                     Some(row) if cmd != Some(Cmd::FolderMenu) && row < pane.rows() => {
                         (Menu::File(s, row), 32.)
                     }
-                    _ => (Menu::Folder(s), self.layout.pane(s) - 24.),
+                    _ => (Menu::Folder(s), r.width - 24.),
                 };
-                let x = self.layout.left_of(s) + offset;
                 self.open_menu(
                     menu,
-                    point(px(x), px(self.layout.top(s) + workspace::RAIL + 4.)),
+                    point(px(r.x + offset), px(r.y + workspace::RAIL + 4.)),
                 );
             }
             _ if key == "insert" && cfg!(windows) && m.shift => self.apply(Action::Paste(s)),
@@ -365,10 +366,8 @@ impl Desktop {
                 self.apply(Action::Open(s, focus.unwrap()))
             }
             Some(Cmd::Beside) => {
-                let at = point(
-                    px(self.layout.left_of(s) + 60.),
-                    px(self.layout.top(s) + workspace::RAIL - 6.),
-                );
+                let r = self.layout.rect(s);
+                let at = point(px(r.x + 60.), px(r.y + workspace::RAIL - 6.));
                 self.open_beside(s, at);
             }
             _ if key == "backspace" && self.typing_in(id).is_none() => {

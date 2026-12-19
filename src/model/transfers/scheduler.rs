@@ -47,6 +47,10 @@ impl Model {
             progress.configure(self.preferences.verify_copies, self.bandwidth.clone());
             progress.file_options(self.file_limit.clone(), self.preferences.preserve_modified);
             let moving = std::mem::take(&mut job.moving);
+            let group = job.copy_group;
+            if group.is_some() && !task.resume && task.policy == Policy::Ask {
+                progress.track_output();
+            }
             if moving {
                 progress.prepare_move();
             }
@@ -65,6 +69,12 @@ impl Model {
                 }else{
                     Err(anyhow::anyhow!("The transport or server identity changed. Reconnect to the original site or review the address and start a new transfer."))
                 };
+                if let Some(output) = progress.take_output()
+                    && result.is_ok() && progress.skipped.load(Relaxed) == 0
+                    && let Node::Local(path) = &task.to
+                {
+                    send.send(Event::Copied(undo::Changes::copy(path.clone(), output, group)));
+                }
                 if moving && result.is_ok() {
                     let cleanup = task.finish_move(&engine.pool, &progress).await
                         .context("Copied, but couldn’t finish the move. Check the original.");

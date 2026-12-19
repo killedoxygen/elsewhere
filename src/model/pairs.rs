@@ -29,24 +29,6 @@ impl Model {
         })
     }
 
-    pub(super) fn remember(&mut self) {
-        if self
-            .folders
-            .pair()
-            .iter()
-            .any(|&side| self.pane(side).loading)
-        {
-            return;
-        }
-        if let Some(pair) = self.pair()
-            && !self.book.private
-            && self.book.recent.first() != Some(&pair)
-        {
-            self.book.remember(pair);
-            self.save_book();
-        }
-    }
-
     pub fn save_book(&self) {
         if let Some(history) = &self.history {
             history.save(|pending| pending.book = Some(self.book.clone()));

@@ -1,6 +1,7 @@
 //! Measure the whole split tree before placing anything. When space runs
 //! out, only the presentation changes. The tree and ratios are untouched.
 use super::{Axis, PaneId, Tile, metric};
+use gpui::{Pixels, Point, point, px};
 
 const MIN_HEIGHT: f32 = 190.;
 
@@ -197,14 +198,10 @@ impl Layout {
                 height: self.height,
             })
     }
-    pub fn pane(&self, id: PaneId) -> f32 {
-        self.rect(id).width
-    }
-    pub fn left_of(&self, id: PaneId) -> f32 {
-        self.rect(id).x
-    }
-    pub fn top(&self, id: PaneId) -> f32 {
-        self.rect(id).y
+
+    pub fn toolbar_anchor(&self, id: PaneId) -> Point<Pixels> {
+        let r = self.rect(id);
+        point(px(r.x + 32.), px(r.y + metric::TOOLBAR))
     }
 }
 
@@ -219,15 +216,15 @@ mod tests {
         tree.split(a, b, Direction::Right);
         tree.split(b, c, Direction::Down);
         let layout = Layout::new(1240., 768., 200., &tree, c, false);
-        assert_eq!(layout.pane(a), 520.);
-        assert_eq!(layout.left_of(c), 720.);
-        assert_eq!(layout.top(c), 384.);
+        assert_eq!(layout.rect(a).width, 520.);
+        assert_eq!(layout.rect(c).x, 720.);
+        assert_eq!(layout.rect(c).y, 384.);
         assert_eq!(layout.dividers[1].fraction(0., 576.), 0.75);
         let small = Layout::new(390., 435., 0., &tree, c, false);
         assert_eq!(small.panes.len(), 1);
-        assert_eq!(small.pane(c), 390.);
+        assert_eq!(small.rect(c).width, 390.);
         let again = Layout::new(1240., 768., 200., &tree, c, false);
-        assert_eq!(again.top(c), 384.);
+        assert_eq!(again.rect(c).y, 384.);
         assert_eq!(again.rect(a).height, 768.);
     }
 

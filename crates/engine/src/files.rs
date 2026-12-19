@@ -1,8 +1,11 @@
 //! Read and change folders, on this computer and through a session.
-use crate::{remote::Remote, transfer::Stamp};
+use crate::{
+    remote::Remote,
+    transfer::{Stamp, Version},
+};
 use anyhow::{Context, Result, bail};
 use explorer::{Entry, Kind, Location, join};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What this computer says about one path, without following a link.
 pub fn local_entry(path: &Path) -> Result<Entry> {
@@ -21,6 +24,10 @@ pub fn local_entry(path: &Path) -> Result<Entry> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
+        // A hard link shares its inode with other independently selectable names.
+        if attr.ino() != 0 && (attr.is_dir() || attr.nlink() == 1) {
+            entry.details.file_id = Some((attr.dev(), attr.ino()));
+        }
         entry.details.owner = Some(attr.uid());
         entry.details.group = Some(attr.gid());
     }
@@ -194,19 +201,25 @@ pub enum Edit {
     Rename(String, String),
     /// Remove for good. A folder goes with everything in it.
     Delete(String, Kind),
-    /// Move to this computer's trash, where it can be put back from.
-    Trash(String),
     /// Take something from another folder of the same place into this one, under the
     /// name it has.
     Take(Location),
 }
 
+pub mod bin;
 mod removal;
 use removal::remove_tree;
 
-pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<()> {
+/// A successful local edit, with the original identity needed to reverse it.
+pub struct Receipt {
+    pub path: PathBuf,
+    pub version: Version,
+    pub previous: Option<PathBuf>,
+}
+
+pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<Option<Receipt>> {
     for name in match &op {
-        Edit::NewFolder(name) | Edit::NewFile(name) | Edit::Delete(name, _) | Edit::Trash(name) => {
+        Edit::NewFolder(name) | Edit::NewFile(name) | Edit::Delete(name, _) => {
             vec![name.as_str()]
         }
         Edit::Rename(old, new) => vec![old.as_str(), new.as_str()],
@@ -217,52 +230,76 @@ pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<(
     let exists = || anyhow::anyhow!("A file or folder with that name already exists");
     match dir {
         Location::Local(dir) => {
-            use tokio::fs;
-            // A separate exists check races with other file managers.
-            let rename = |from: std::path::PathBuf, to: std::path::PathBuf| async move {
-                let result =
-                    tokio::task::spawn_blocking(move || renamore::rename_exclusive(from, to))
-                        .await?;
-                match result {
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(exists()),
-                    Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
-                        bail!("That is on another disk. Copy it there, then remove it here.")
-                    }
-                    other => Ok(other?),
-                }
-            };
-            match op {
-                Edit::NewFolder(name) => fs::create_dir(dir.join(name)).await?,
-                Edit::NewFile(name) => {
-                    let made = fs::OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .open(dir.join(name))
-                        .await;
-                    match made {
-                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                            return Err(exists());
+            let dir = dir.clone();
+            return tokio::task::spawn_blocking(move || {
+                use std::fs;
+                // Keep the edit and its receipt together. Never look up a newly
+                // created file by name after dropping its handle.
+                let rename = |from: PathBuf, path: PathBuf| {
+                    let version = Version::read(&from)?;
+                    match renamore::rename_exclusive(&from, &path) {
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(exists()),
+                        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+                            bail!("That is on another disk. Copy it there, then remove it here.")
                         }
-                        other => drop(other?),
+                        other => {
+                            other?;
+                            Ok(Some(Receipt {
+                                path,
+                                version,
+                                previous: Some(from),
+                            }))
+                        }
+                    }
+                };
+                match op {
+                    Edit::NewFolder(name) => {
+                        let path = dir.join(name);
+                        fs::create_dir(&path)?;
+                        let version = Version::read(&path)?;
+                        Ok(Some(Receipt {
+                            path,
+                            version,
+                            previous: None,
+                        }))
+                    }
+                    Edit::NewFile(name) => {
+                        let path = dir.join(name);
+                        let file = match fs::File::create_new(&path) {
+                            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                                return Err(exists());
+                            }
+                            other => other?,
+                        };
+                        let version = Version::from_metadata(&file.metadata()?)?;
+                        Ok(Some(Receipt {
+                            path,
+                            version,
+                            previous: None,
+                        }))
+                    }
+                    Edit::Rename(old, new) => rename(dir.join(old), dir.join(new)),
+                    Edit::Take(Location::Local(from)) => {
+                        let target = dir.join(from.file_name().context("Nothing to move")?);
+                        anyhow::ensure!(
+                            !dir.starts_with(&from),
+                            "A folder cannot be moved into itself."
+                        );
+                        rename(from, target)
+                    }
+                    Edit::Take(_) => bail!("That is in another place. Copy it instead."),
+                    Edit::Delete(name, kind) => {
+                        let path = dir.join(name);
+                        if kind == Kind::Folder {
+                            fs::remove_dir_all(path)?;
+                        } else {
+                            fs::remove_file(path)?;
+                        }
+                        Ok(None)
                     }
                 }
-                Edit::Rename(old, new) => rename(dir.join(old), dir.join(new)).await?,
-                Edit::Take(Location::Local(from)) => {
-                    let name = from.file_name().context("Nothing to move")?.to_owned();
-                    anyhow::ensure!(
-                        !dir.starts_with(&from),
-                        "A folder cannot be moved into itself."
-                    );
-                    rename(from, dir.join(name)).await?
-                }
-                Edit::Take(_) => bail!("That is in another place. Copy it instead."),
-                Edit::Delete(name, Kind::Folder) => fs::remove_dir_all(dir.join(name)).await?,
-                Edit::Delete(name, _) => fs::remove_file(dir.join(name)).await?,
-                Edit::Trash(name) => {
-                    let path = dir.join(name);
-                    tokio::task::spawn_blocking(move || trash::delete(path)).await??
-                }
-            }
+            })
+            .await?;
         }
         Location::Remote(dir) => {
             let remote = remote.context("Disconnected")?;
@@ -276,9 +313,8 @@ pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<(
             };
             match op {
                 Edit::Delete(name, kind) => {
-                    return remove_tree(remote, &path(&name), kind).await;
+                    remove_tree(remote, &path(&name), kind).await?;
                 }
-                Edit::Trash(_) => bail!("Only this computer has a trash."),
                 Edit::Take(Location::Remote(from)) => {
                     let name = from.rsplit('/').next().context("Nothing to move")?;
                     anyhow::ensure!(
@@ -302,7 +338,7 @@ pub async fn edit(dir: &Location, remote: Option<&Remote>, op: Edit) -> Result<(
             }
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Whether two folders of this computer are on one volume, where moving between them
@@ -322,52 +358,6 @@ pub fn same_volume(a: &std::path::Path, b: &std::path::Path) -> bool {
         a.components().next() == b.components().next()
     }
 }
-
-/// Put back what was last moved to the trash from these paths. Not every system can.
-pub fn restore(paths: &[std::path::PathBuf]) -> Result<()> {
-    #[cfg(any(target_os = "windows", all(unix, not(target_os = "macos"))))]
-    {
-        let items: Vec<_> = trash::os_limited::list()?
-            .into_iter()
-            .filter(|item| paths.contains(&item.original_path()))
-            .collect();
-        anyhow::ensure!(!items.is_empty(), "It is no longer in the trash.");
-        // Only the newest of each path: an older one of the same name stays binned.
-        let mut newest = std::collections::HashMap::new();
-        for item in items {
-            let slot = newest
-                .entry(item.original_path())
-                .or_insert_with(|| item.clone());
-            if item.time_deleted > slot.time_deleted {
-                *slot = item;
-            }
-        }
-        anyhow::ensure!(
-            paths.iter().all(|path| newest.contains_key(path)),
-            "Some items are no longer in the trash."
-        );
-        for path in newest.keys() {
-            match path.symlink_metadata() {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-                Err(e) => return Err(e.into()),
-                Ok(_) => bail!("A file or folder already exists at {}.", path.display()),
-            }
-        }
-        trash::os_limited::restore_all(newest.into_values())?;
-        Ok(())
-    }
-    #[cfg(not(any(target_os = "windows", all(unix, not(target_os = "macos")))))]
-    {
-        let _ = paths;
-        bail!("Open the Trash to put it back.")
-    }
-}
-
-/// Whether this system can put back what it moved to the trash.
-pub const CAN_RESTORE: bool = cfg!(any(
-    target_os = "windows",
-    all(unix, not(target_os = "macos"))
-));
 
 #[cfg(test)]
 mod tests;

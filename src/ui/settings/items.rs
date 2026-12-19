@@ -115,7 +115,7 @@ impl Desktop {
                 history::REMEMBER,
                 Check(!app.book.private, Desktop::change_history),
             )
-            .note("Turning this off clears recent places and transfer history"),
+            .note("Turning this off clears past transfers and saved tabs"),
         ];
         if !app.book.private {
             rows.push(Item::new(
@@ -126,8 +126,7 @@ impl Desktop {
                 }),
             ));
         }
-        if !app.book.recent.is_empty()
-            || !app.jobs.group(Group::Finished).is_empty()
+        if !app.jobs.group(Group::Finished).is_empty()
             || !app.jobs.group(Group::Failed).is_empty()
             || prefs.reopen_tabs
         {
@@ -137,7 +136,7 @@ impl Desktop {
                     history::CLEAR,
                     Button("Clear", Desktop::request_clear),
                 )
-                .note("Forgets recent places, past transfers and the saved tab layout"),
+                .note("Forgets past transfers and the saved tab layout"),
             );
         }
         rows.extend([

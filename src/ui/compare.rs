@@ -5,7 +5,7 @@ use crate::model::{Comparison, Line};
 use engine::compare::{Change, Difference};
 use explorer::{
     Kind,
-    view::{Host, Look, Mark},
+    view::{Look, Mark},
 };
 use kit::format;
 use std::ops::Range;
@@ -38,9 +38,7 @@ fn note(row: &Change, side: Side) -> String {
 impl Desktop {
     /// What the headings say beside Name while comparing: how much of it is the same.
     pub(super) fn comparison_summary(&self, side: Side) -> Option<String> {
-        let Comparison::Ready(plan, _) = &self.app.comparison else {
-            return None;
-        };
+        let (plan, _) = self.app.comparison.ready()?;
         if (side != Side::Left && !self.layout.compact) || plan.roots.is_empty() {
             return Some(String::new());
         }
@@ -51,25 +49,10 @@ impl Desktop {
         ))
     }
 
-    /// The word for sending from one side: it depends on what is on each.
-    fn sending(&self, from: Side) -> &'static str {
-        let here = |side: Side| {
-            self.app
-                .folders
-                .front(self.app.folders.member(side))
-                .is_here()
-        };
-        match (here(from), here(from.opposite())) {
-            (true, false) => "upload",
-            (false, true) => "download",
-            _ => "copy across",
-        }
-    }
-
     pub(super) fn compare(&self, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let mut list = col().flex_1().min_h_0();
-        let Comparison::Ready(plan, table) = &self.app.comparison else {
+        let Some((plan, table)) = self.app.comparison.ready() else {
             let (say, qualify, stop) = match &self.app.comparison {
                 Comparison::Error(e) => (
                     "The folders could not be compared.".to_owned(),
@@ -95,21 +78,27 @@ impl Desktop {
                     ))),
             );
         };
+        let pair = self.app.folders.pair();
+        let local = pair.map(|id| self.app.folders.front(id).is_here());
         let mut header = row()
             .h(px(34.))
             .flex_none()
             .border_b_1()
             .border_color(p.line);
-        for s in [Side::Left, Side::Right]
-            .into_iter()
-            .filter(|&s| self.visible(self.app.folders.member(s)))
-        {
+        for (s, id) in [Side::Left, Side::Right].into_iter().zip(pair) {
+            if !self.visible(id) {
+                continue;
+            }
             let total = table.totals(s);
             let n = total.count;
             let all = n == total.offered.len();
-            let width = self.layout.pane(self.app.folders.member(s));
+            let width = self.layout.rect(id).width;
             let narrow = width < 410.;
-            let verb = self.sending(s);
+            let (verb, word) = match (local[s as usize], local[s.opposite() as usize]) {
+                (true, false) => ("upload", "Upload"),
+                (false, true) => ("download", "Download"),
+                _ => ("copy across", "Copy"),
+            };
             let text = if plan.rows.is_empty() {
                 "The two folders are the same".into()
             } else if narrow {
@@ -128,14 +117,11 @@ impl Desktop {
                     ("all", s as usize),
                     cx,
                     move |d: &mut Self| {
-                        let rows = d
-                            .app
-                            .comparison
-                            .table()
-                            .map(|table| table.totals(s).offered.iter().collect())
-                            .unwrap_or_default();
+                        let Some((_, table)) = d.app.comparison.ready() else {
+                            return;
+                        };
                         d.apply(Action::TickRows {
-                            rows,
+                            rows: table.totals(s).offered.iter().collect(),
                             source: s,
                             on: !all,
                         })
@@ -149,8 +135,6 @@ impl Desktop {
                 })
                 .child(div().flex_1());
             if n > 0 {
-                let mut word = verb.split(' ').next().unwrap_or(verb).to_owned();
-                word[..1].make_ascii_uppercase();
                 section = section.child(
                     primary(format!("{word} {n}"), p)
                         .h(px(22.))
@@ -175,12 +159,18 @@ impl Desktop {
                     "comparison",
                     n,
                     cx.processor(|this, range: Range<usize>, _, cx| {
+                        let pair = this.app.folders.pair();
+                        let visible = pair.map(|id| this.visible(id));
+                        let columns = pair.map(|id| {
+                            let key = this.app.folders.front(id).id;
+                            (id, this.folder_look(key, id, None))
+                        });
                         range
                             .map(|i| {
                                 let mut line = row().h(px(metric::ROW)).w_full();
                                 for s in [Side::Left, Side::Right] {
-                                    if this.visible(this.app.folders.member(s)) {
-                                        line = line.child(this.compare_cell(i, s, cx));
+                                    if visible[s as usize] {
+                                        line = line.child(this.compare_cell(i, s, &columns, cx));
                                     }
                                 }
                                 line
@@ -198,7 +188,7 @@ impl Desktop {
 
     /// Tick or clear what a line stands for, or open a folder line to show what is in it.
     pub(super) fn toggle_comparison(&mut self, side: Side, index: usize, expand: bool) {
-        let Comparison::Ready(plan, table) = &mut self.app.comparison else {
+        let Some((plan, table)) = self.app.comparison.ready_mut() else {
             return;
         };
         let Some(&line) = table.lines.get(index) else {
@@ -221,25 +211,22 @@ impl Desktop {
 
     /// One side of one line: the file as its folder would list it, with a tick box before
     /// it and, for a folder with differences inside, the chevron that shows them.
-    fn compare_cell(&self, i: usize, s: Side, cx: &Context<Self>) -> Div {
-        let cell = div()
-            .h_full()
-            .w(px(self.layout.pane(self.app.folders.member(s))))
-            .flex_none();
-        let Comparison::Ready(plan, table) = &self.app.comparison else {
+    fn compare_cell(
+        &self,
+        i: usize,
+        s: Side,
+        columns: &[(PaneId, Look); 2],
+        cx: &Context<Self>,
+    ) -> Div {
+        let (id, look) = &columns[s as usize];
+        let cell = div().h_full().w(px(look.width)).flex_none();
+        let Some((plan, table)) = self.app.comparison.ready() else {
             return cell;
         };
         let Some(&line) = table.lines.get(i) else {
             return cell;
         };
         let p = self.palette;
-        let look = |side: Side| Look {
-            width: self.layout.pane(self.app.folders.member(s)),
-            ..Host::look(
-                self,
-                self.app.folders.front(self.app.folders.member(side)).id,
-            )
-        };
         let entry = |side| match line {
             Line::Same(i) | Line::Group(i) => plan.roots[i].entry(side),
             Line::Direct(i) | Line::Child(i) => plan.rows[i].entry(side),
@@ -255,22 +242,23 @@ impl Desktop {
                 dim: true,
                 ..Default::default()
             };
+            let (other_id, other_look) = &columns[s.opposite() as usize];
+            let other_look = Look {
+                width: look.width,
+                ..other_look.clone()
+            };
             return cell.child(kit::slot(
-                explorer::view::listed(other, &mark, false, &look(s.opposite()))
+                explorer::view::listed(other, &mark, false, &other_look)
                     .check_kept()
                     .indent(nested)
                     .lead_kept()
                     .into_div()
-                    .action(
-                        ("other", i),
-                        cx,
-                        Action::Focus(self.app.folders.member(s.opposite())),
-                    ),
+                    .action(("other", i), cx, Action::Focus(*other_id)),
             ));
         };
         let coverage = table.coverage(plan, line, s);
         let selected = coverage.selected > 0;
-        let focus = table.cursor == Some(i) && s == self.app.folders.side(self.shown());
+        let focus = table.cursor == Some(i) && *id == self.shown();
         let (description, receiving) = match line {
             Line::Same(_) => (String::new(), false),
             Line::Group(root) => (
@@ -288,7 +276,7 @@ impl Desktop {
             dim: matches!(line, Line::Same(_)),
             ..Default::default()
         };
-        let mut shown = explorer::view::listed(e, &mark, false, &look(s))
+        let mut shown = explorer::view::listed(e, &mark, false, look)
             .indent(nested)
             .marked(focus);
         shown = if coverage.total > 0 {
@@ -324,7 +312,7 @@ impl Desktop {
     /// Keys while the two folders are being compared.
     pub(super) fn compare_key(&mut self, key: &str, command: bool) {
         let side = self.app.folders.side(self.shown());
-        let Some(table) = self.app.comparison.table_mut() else {
+        let Some((_, table)) = self.app.comparison.ready_mut() else {
             if key == "escape" {
                 self.apply(Action::CloseCompare);
             }

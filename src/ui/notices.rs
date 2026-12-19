@@ -258,12 +258,14 @@ impl Desktop {
 
     fn notice(&mut self, w: &Window, cx: &Context<Self>) -> Option<Div> {
         let now = Instant::now();
-        let trash = self
-            .binned
-            .filter(|at| now.duration_since(*at) < OFFER && !self.app.binned.is_empty());
-        self.binned = trash;
-        let (start, duration, body) = if let Some(at) = trash {
-            (at, OFFER, self.trash_offer(cx).into_any_element())
+        let offer = self
+            .app
+            .changes
+            .offer
+            .filter(|(at, _)| now.duration_since(*at) < OFFER);
+        self.app.changes.offer = offer;
+        let (start, duration, body) = if let Some((at, count)) = offer {
+            (at, OFFER, self.trash_offer(count, cx).into_any_element())
         } else {
             let (message, at) = self.app.notice.as_ref()?;
             if now.duration_since(*at) >= MESSAGE {
@@ -306,14 +308,13 @@ impl Desktop {
             .child(body)
     }
 
-    fn trash_offer(&self, cx: &Context<Self>) -> Div {
+    fn trash_offer(&self, count: usize, cx: &Context<Self>) -> Div {
         let p = self.palette;
-        let count = self.app.binned.len();
         let words = match count {
             1 => "1 item moved to Trash".to_owned(),
             n => format!("{n} items moved to Trash"),
         };
-        let mut toast = surface(p, kit::Layer::Popover)
+        let toast = surface(p, kit::Layer::Popover)
             .flex_row()
             .items_center()
             .max_w(px(self.notice_width()))
@@ -323,19 +324,18 @@ impl Desktop {
             .gap(px(8.))
             .child(glyph(Icon::Trash, p.ink_2))
             .child(word(words));
-        if engine::files::CAN_RESTORE {
-            toast = toast.child(
-                kit::secondary("Undo", p).tap("undo-trash", cx, |d: &mut Self| {
-                    d.binned = None;
-                    d.app.restore()
-                }),
-            );
-        }
-        toast.child(
-            control(Icon::Close, p)
-                .size(px(24.))
-                .tap("close-trash", cx, |d: &mut Self| d.binned = None),
-        )
+        toast
+            .child(
+                kit::secondary("Undo", p)
+                    .tap("undo-trash", cx, |d: &mut Self| d.app.undo(false))
+                    .button_label("Undo Move to Trash"),
+            )
+            .child(
+                control(Icon::Close, p)
+                    .size(px(24.))
+                    .tap("close-trash", cx, |d: &mut Self| d.app.changes.offer = None)
+                    .button_label("Dismiss"),
+            )
     }
 }
 

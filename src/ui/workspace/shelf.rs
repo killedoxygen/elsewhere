@@ -1,10 +1,17 @@
 //! The shelf: places here, hosts elsewhere, saved pairs, and at its foot transfers and
 //! settings. It can be put away; everything on it is also reachable from a tab.
 use super::*;
+use engine::transfer::Node;
 use kit::heading;
 use words::places::add_folder;
 
 pub(super) const FOOT: f32 = 9.;
+
+struct PinDrag {
+    owner: EntityId,
+    slot: usize,
+    node: Node,
+}
 
 /// Something on the shelf: a place, a host, a pair. The one you are in is filled.
 fn entry(icon: Icon, name: impl Into<SharedString>, current: bool, p: Palette) -> kit::Line {
@@ -66,6 +73,14 @@ impl Desktop {
             queue = queue.trail(word(crossing.to_string()).text_color(p.accent));
         }
         side.child(
+            entry(Icon::Trash, "Trash", false, p)
+                .into_row()
+                .tap("trash", cx, |d: &mut Self| {
+                    d.open_menu(Menu::Trash(0), point(px(20.), px(d.layout.height - 98.)))
+                })
+                .button_label("Trash"),
+        )
+        .child(
             queue
                 .into_row()
                 .tap("all-transfers", cx, |d: &mut Self| d.view.transfers = true)
@@ -98,32 +113,105 @@ impl Desktop {
         }
     }
 
+    pub(in crate::ui) fn move_pin(&mut self, from: &Node, to: &Node) {
+        let prefs = &mut self.app.preferences;
+        if prefs.move_pin(from, to) && from.host().is_none() {
+            self.view.places = words::places::all(&prefs.kept);
+        }
+    }
+
     fn shelf_folders(&self, host: Option<&str>, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.palette;
         let mut places = self.places_on(host);
         let fronts = self.app.folders.fronts().filter_map(|(_, tab)| tab.node());
         let shown: Vec<_> = fronts.filter(|node| node.host() == host).collect();
         for node in &shown {
-            add_folder(&mut places, node.clone(), Icon::Folder);
+            add_folder(&mut places, node.clone(), None);
         }
         let mut list = col()
             .id(format!("folders-{}", host.unwrap_or_default()))
             .flex_none()
             .when(host.is_some(), |list| list.pl(px(kit::line::INDENT)));
+        let mut drives_heading = host.is_none();
+        let drop_key = match host {
+            Some(host) => self
+                .app
+                .folders
+                .host_tab(host)
+                .filter(|&id| self.accepts_drop(id)),
+            None => self
+                .app
+                .folders
+                .fronts()
+                .map(|(_, tab)| tab.id)
+                .find(|&id| self.accepts_drop(id)),
+        };
         for place in places {
+            if drives_heading && place.icon == Icon::Drive {
+                list = list.child(heading("Drives", p).mt(px(10.)));
+                drives_heading = false;
+            }
             let current = self.settings.is_none() && shown.contains(&place.node);
             let label = place.label();
             let hint = place.node.label();
-            list = list.child(
-                entry(place.icon, place.name, current, p)
-                    .into_row()
-                    .tap(hint.clone(), cx, move |d: &mut Self| {
-                        d.go_to_folder(place.node.clone(), None)
+            let node = place.node.clone();
+            let mut line = entry(place.icon, place.name.clone(), current, p);
+            if let Some(eject) = self.eject_button(&node, cx) {
+                line = line.trail(eject);
+            }
+            let mut item = line
+                .into_row()
+                .tap(hint.clone(), cx, move |d: &mut Self| {
+                    d.go_to_folder(node.clone(), None)
+                })
+                .button_label(label)
+                .aria_selected(current);
+            if let Some(key) = drop_key {
+                item = view::receive(
+                    item,
+                    key,
+                    view::Destination::Path(place.node.location()),
+                    move |s| s.bg(p.selected),
+                    cx,
+                );
+            }
+            if let Some(slot) = place.pin {
+                let owner = cx.entity_id();
+                let drag = PinDrag {
+                    owner,
+                    slot,
+                    node: place.node.clone(),
+                };
+                let target = place.node.clone();
+                item = item
+                    .context_menu(Menu::Pin(slot), cx)
+                    .on_drag(drag, move |_, offset, _, cx| {
+                        cx.new(|_| {
+                            view::drag_label(place.name.to_string(), Icon::Bookmark, offset, p)
+                        })
                     })
-                    .button_label(label)
-                    .aria_selected(current)
-                    .hint(hint, p),
-            );
+                    .drag_over::<PinDrag>(move |s, pin, _, _| {
+                        if pin.owner != owner
+                            || pin.slot == slot
+                            || pin.node.host() != target.host()
+                        {
+                            return s;
+                        }
+                        let s = s.border_color(p.accent);
+                        if pin.slot < slot {
+                            s.border_b_2()
+                        } else {
+                            s.border_t_2()
+                        }
+                    })
+                    .on_drop(cx.listener(move |d, pin: &PinDrag, _, cx| {
+                        if pin.owner == owner {
+                            d.move_pin(&pin.node, &place.node);
+                            cx.notify();
+                        }
+                    }));
+            }
+            list = list.child(item.hint(hint, p));
         }
         list
     }

@@ -1,10 +1,37 @@
 //! Reading folders: going somewhere, coming back, opening what is listed.
-use super::{Stage, TabId};
+use super::{Stage, Tab, TabId};
 use crate::model::PaneId;
-use crate::model::{Event, Model, sessions::home_folders};
+use crate::model::{Event, Model, events::Listed, sessions::home_folders};
 use anyhow::Context;
-use engine::{files, transfer::Node};
+use engine::{
+    files,
+    transfer::{Node, Pool},
+};
 use explorer::{Folder, Kind, Location, folder::Nav};
+
+impl Tab {
+    pub(in crate::model) fn read_folder(
+        &self,
+        pool: &Pool,
+        nav: Nav,
+        dest: Location,
+        link: Option<std::path::PathBuf>,
+    ) -> impl Future<Output = Listed> + Send + 'static + use<> {
+        let conn = self.host().and_then(|host| pool.get(host)).cloned();
+        let prepare = self.folder.prepare(nav);
+        let home = conn.is_some().then(|| self.folder.home.clone());
+        async move {
+            async {
+                let (path, entries) = files::list(&dest, conn.as_deref()).await?;
+                let shortcuts = (home.as_ref() == Some(&path)).then(|| home_folders(&entries));
+                let (path, listing) = files::prepare(prepare, path, entries).await?;
+                anyhow::Ok((path, listing, shortcuts, link))
+            }
+            .await
+            .with_context(|| format!("Could not open {}", dest.label()))
+        }
+    }
+}
 
 impl Model {
     /// The folder in front on one side.
@@ -32,36 +59,32 @@ impl Model {
     }
 
     pub(in crate::model) fn list(&mut self, id: TabId, nav: Nav, dest: Location, follow: bool) {
+        self.list_with_link(id, nav, dest, follow, None);
+    }
+
+    pub(in crate::model) fn list_with_link(
+        &mut self,
+        id: TabId,
+        nav: Nav,
+        dest: Location,
+        follow: bool,
+        link: Option<std::path::PathBuf>,
+    ) {
         if !matches!(nav, Nav::Refresh) && self.folders.is_front(id) {
             self.close_comparison();
         }
         let Some(tab) = self.folders.tab_mut(id) else {
             return;
         };
-        let conn = match tab.host() {
-            Some(host) => match self.pool.get(host) {
-                Some(session) => Some(session.clone()),
-                None => return,
-            },
-            None => None,
-        };
+        if tab.host().is_some_and(|host| !self.pool.contains_key(host)) {
+            return;
+        }
         let pane = &mut tab.folder;
         pane.generation += 1;
         let generation = pane.generation;
         pane.loading = true;
-        let prepare = pane.prepare(nav);
-        let home = conn.is_some().then(|| pane.home.clone());
-        self.dispatch(async move {
-            let result = async {
-                let (path, entries) = files::list(&dest, conn.as_deref()).await?;
-                let shortcuts = (home.as_ref() == Some(&path)).then(|| home_folders(&entries));
-                let (path, listing) = files::prepare(prepare, path, entries).await?;
-                anyhow::Ok((path, listing, shortcuts))
-            }
-            .await
-            .with_context(|| format!("Could not open {}", dest.label()));
-            Event::Listed(id, generation, nav, follow, result)
-        });
+        let read = tab.read_folder(&self.pool, nav, dest, link);
+        self.dispatch(async move { Event::Listed(id, generation, nav, follow, read.await) });
     }
 
     pub fn refresh(&mut self, side: PaneId) {
@@ -84,6 +107,44 @@ impl Model {
         };
         if let Some(path) = path {
             self.navigate(side, nav, path);
+        }
+    }
+
+    /// An ejected mount point may now be a writable folder on a different drive.
+    /// Clear stale rows immediately, including tabs behind the one in front.
+    pub fn volume_removed(&mut self, root: &std::path::Path) {
+        let gone = |at: &Location| matches!(at, Location::Local(p) if p.starts_with(root));
+        if self
+            .search
+            .as_ref()
+            .is_some_and(|s| gone(&s.root.location()))
+        {
+            self.search = None;
+        }
+        if self
+            .linked
+            .as_ref()
+            .is_some_and(|p| p.local.starts_with(root))
+        {
+            self.linked = None;
+        }
+        let mut reset = Vec::new();
+        for tab in self.folders.iter_mut().filter(|tab| tab.is_here()) {
+            let f = &mut tab.folder;
+            f.back.retain(|p| !gone(p));
+            f.forward.retain(|p| !gone(p));
+            if gone(&f.path) {
+                // A background transfer target must never silently become Home.
+                tab.ticked = false;
+                f.loaded(Nav::Refresh, f.home.clone(), Vec::new());
+                reset.push(tab.id);
+            }
+        }
+        for id in reset {
+            if self.folders.is_front(id) {
+                self.close_comparison();
+            }
+            self.refresh_tab(id);
         }
     }
 
@@ -170,10 +231,7 @@ impl Model {
             .folders
             .iter()
             // A tree can be showing the folder under the one it is on.
-            .filter(|tab| {
-                tab.node()
-                    .is_some_and(|shown| &shown == folder || folder.within(&shown))
-            })
+            .filter(|tab| tab.node().is_some_and(|shown| folder.at_or_within(&shown)))
             .map(|tab| tab.id)
             .collect();
         for id in showing {

@@ -1,6 +1,7 @@
 //! A tab always keeps its address below the rail. In short tiles the gaps
 //! tighten so the list can still show several destinations.
-use super::{Desktop, PaneId, RAIL, metric};
+use super::{Desktop, RAIL, metric};
+use crate::ui::layout::Rect;
 use gpui::{Pixels, Point, point, px};
 
 pub(super) const TITLE_HEIGHT: f32 = 28.;
@@ -8,7 +9,7 @@ pub(super) const TITLE_GAP: f32 = 10.;
 const TAB_FIELD_MAX: f32 = 512.;
 pub(super) const FIELD_INSET: f32 = 2.;
 
-pub(super) struct PickerLayout {
+pub(in crate::ui) struct PickerLayout {
     pub welcome: bool,
     pub width: f32,
     pub inset: f32,
@@ -19,7 +20,8 @@ pub(super) struct PickerLayout {
 }
 
 impl PickerLayout {
-    fn new(width: f32, height: f32, welcome: bool) -> Self {
+    pub(in crate::ui) fn new(rect: Rect, welcome: bool) -> Self {
+        let Rect { width, height, .. } = rect;
         if welcome {
             let field = (width - 32.).min(562.);
             return Self {
@@ -58,23 +60,13 @@ impl PickerLayout {
 }
 
 impl Desktop {
-    pub(super) fn picker_layout(&self, side: PaneId) -> PickerLayout {
-        let rect = self.layout.rect(side);
-        PickerLayout::new(rect.width, rect.height, self.app.folders.empty())
-    }
-
-    pub(in crate::ui) fn picker_gutter(&self, side: PaneId) -> f32 {
-        let page = self.picker_layout(side);
-        self.layout.pane(side) - page.width - page.inset
-    }
-
     /// Keep the protocol chooser just below the address field in any tile.
     pub(in crate::ui) fn protocol_anchor(&self) -> Point<Pixels> {
-        let side = self.app.folders.active;
-        let page = self.picker_layout(side);
+        let rect = self.layout.rect(self.app.folders.active);
+        let page = PickerLayout::new(rect, self.app.folders.empty());
         point(
-            px(self.layout.left_of(side) + page.inset),
-            px(self.layout.top(side) + RAIL + page.field_bottom() + 4.),
+            px(rect.x + page.inset),
+            px(rect.y + RAIL + page.field_bottom() + 4.),
         )
     }
 }

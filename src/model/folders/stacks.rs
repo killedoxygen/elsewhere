@@ -225,18 +225,24 @@ impl Folders {
         }
     }
 
+    // IDs increase on insertion. Moving tabs only changes each stack's order.
+    fn tab_index(&self, id: TabId) -> Option<usize> {
+        self.tabs.binary_search_by_key(&id, |tab| tab.id).ok()
+    }
+
     pub fn tab(&self, id: TabId) -> Option<&Tab> {
         if id == 0 && self.empty() {
             return Some(&self.start);
         }
-        self.tabs.iter().find(|tab| tab.id == id)
+        self.tabs.get(self.tab_index(id)?)
     }
 
     pub fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
         if id == 0 && self.empty() {
             return Some(&mut self.start);
         }
-        self.tabs.iter_mut().find(|tab| tab.id == id)
+        let index = self.tab_index(id)?;
+        self.tabs.get_mut(index)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Tab> {
@@ -268,6 +274,10 @@ impl Folders {
             .iter()
             .filter_map(|&id| self.tab(id))
     }
+    pub fn front_index(&self, pane: PaneId) -> Option<usize> {
+        let stack = &self.stacks[&pane];
+        stack.order.iter().position(|&id| id == stack.front)
+    }
     pub fn count(&self, pane: PaneId) -> usize {
         self.stacks[&pane].order.len()
     }
@@ -291,14 +301,11 @@ impl Folders {
             _ => Location::Remote(".".into()),
         };
         self.tabs.push(Tab::new(id, place, home));
+        let after = self.front_index(pane).map_or(0, |i| i + 1);
         let stack = self.stacks.get_mut(&pane).unwrap();
-        let after = stack
-            .order
-            .iter()
-            .position(|&other| other == stack.front)
-            .map_or(0, |i| i + 1);
         stack.order.insert(after, id);
-        self.bring(id);
+        stack.front = id;
+        self.focus(pane);
         id
     }
 
@@ -333,7 +340,7 @@ impl Folders {
     }
 
     pub fn close(&mut self, id: TabId) -> Option<Tab> {
-        let index = self.tabs.iter().position(|tab| tab.id == id)?;
+        let index = self.tab_index(id)?;
         self.detach(self.side_of(id)?, id);
         Some(self.tabs.remove(index))
     }

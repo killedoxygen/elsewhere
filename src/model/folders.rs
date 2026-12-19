@@ -27,7 +27,7 @@ pub use preview::{Preview, Versions};
 use super::{Axis, Direction, PaneId, Tile};
 use engine::transfer::Node;
 use explorer::{Folder, Location};
-use std::{collections::VecDeque, path::PathBuf, time::Instant};
+use std::{collections::VecDeque, time::Instant};
 
 pub type TabId = u64;
 
@@ -78,13 +78,9 @@ pub struct Tab {
     pub ask: Ask,
     /// Also receives what is sent across the seam while it stands behind.
     pub ticked: bool,
-    /// The path to show once the host answers.
-    pub(super) wanted: Option<String>,
     /// Where to go instead if the first folder cannot be read. Set when that folder was
     /// only remembered, not asked for.
     pub(super) retreat: Option<Location>,
-    /// Join this local folder to the first listing as a linked pair.
-    pub(super) link: Option<PathBuf>,
     /// Something landed here since the folder was last read.
     pub(super) changed: bool,
     /// Names that just arrived, to mark them for a moment.
@@ -101,9 +97,7 @@ impl Tab {
             folder: Folder::new(home),
             ask: Ask::default(),
             ticked: false,
-            wanted: None,
             retreat: None,
-            link: None,
             changed: false,
             arrivals: VecDeque::new(),
             opened: None,

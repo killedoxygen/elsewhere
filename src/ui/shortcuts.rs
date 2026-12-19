@@ -172,9 +172,13 @@ impl Desktop {
     pub(super) fn shortcut_modifiers(
         &mut self,
         event: &ModifiersChangedEvent,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if cx.has_active_drag() {
+            // Shift changes the drop operation even at a stationary pointer.
+            window.refresh();
+        }
         if self
             .shortcuts()
             .is_some_and(|b| !matches!(b.mode, Mode::Browse))

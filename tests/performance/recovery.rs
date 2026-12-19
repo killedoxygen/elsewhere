@@ -24,7 +24,14 @@ pub(super) fn exercise(
         }
         Ok(())
     };
-    app.drop_paths(paths.clone(), app.node(PaneId::SECOND).unwrap());
+    let upload = |app: &mut Model| {
+        let files = paths
+            .iter()
+            .map(|p| (Node::Local(p.clone()), Kind::File))
+            .collect();
+        app.drop_into(files, app.node(PaneId::SECOND).unwrap(), false);
+    };
+    upload(app);
     app.batch(Batch::Pause);
     app.clear_history();
     settle(app)?;
@@ -40,7 +47,7 @@ pub(super) fn exercise(
         );
         fs::write(path, "must not overwrite")?;
     }
-    app.drop_paths(paths, app.node(PaneId::SECOND).unwrap());
+    upload(app);
     settle(app)?;
     let conflicts: Vec<_> = app
         .jobs

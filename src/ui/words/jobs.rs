@@ -77,8 +77,7 @@ pub fn arriving(jobs: &Jobs, folder: &Node) -> Option<f32> {
     let mut any = false;
     for i in jobs.running() {
         let job = &jobs[i];
-        let to = job.task.to.parent();
-        if &to != folder && !to.within(folder) {
+        if !job.task.to.parent().at_or_within(folder) {
             continue;
         }
         any = true;

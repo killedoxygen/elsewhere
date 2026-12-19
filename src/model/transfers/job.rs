@@ -41,6 +41,8 @@ pub struct Job {
     /// Consumed by the first attempt. Never replay a delete after restart.
     #[serde(skip)]
     pub moving: bool,
+    #[serde(skip)]
+    pub(super) copy_group: Option<u64>,
 }
 
 impl Job {
@@ -63,6 +65,7 @@ impl Job {
             route: None,
             restart_required: false,
             moving: false,
+            copy_group: None,
         }
     }
     pub fn same_route(&self, pool: &Pool) -> bool {
@@ -232,7 +235,6 @@ impl Model {
         if self.preferences.reopen_tabs {
             self.reopen_tabs(false);
         }
-        self.book.recent.clear();
         self.visited.clear();
         self.jobs.retain(Job::retained);
         self.save_activity(true);

@@ -34,7 +34,9 @@ mod list;
 mod object;
 mod row;
 
-pub use drag::{Destination, DownloadedFiles, DragDownload, Dropped, RemoteDrag, receive};
+pub use drag::{
+    Destination, DownloadedFiles, DragDownload, Dropped, RemoteDrag, drag_label, receive,
+};
 pub use empty::{Empty, Mend};
 pub use headings::headings;
 pub use headings::summary;
@@ -210,6 +212,7 @@ pub enum Intent {
     Drop {
         files: Dropped,
         onto: Destination,
+        moving: bool,
     },
     /// The button under an empty folder's sentence was pressed.
     Mend,
@@ -270,6 +273,13 @@ pub trait Host: Sized + 'static {
     fn folder(&self, key: Key) -> Option<&Folder>;
     fn look(&self, key: Key) -> Look;
     fn state(&self, key: Key) -> &State;
+    /// Name of the folder under a drag, including its device when needed.
+    fn drop_name(&self, key: Key, onto: &Destination, _from: Key) -> Option<String> {
+        Some(match onto {
+            Destination::Folder => self.folder(key)?.path.leaf(),
+            Destination::Path(path) => path.leaf(),
+        })
+    }
     /// Report a failure after the gesture has left the source window.
     #[cfg(target_os = "linux")]
     fn drag_report(&self) -> impl Fn(String) + Send + 'static + use<Self> {
@@ -339,22 +349,6 @@ pub fn apply(folder: &mut Folder, intent: &Intent) -> bool {
         }
         _ => false,
     }
-}
-
-/// Unclipped content height along the leading edge, for hosts with floating
-/// controls. This uses the same item counts as the virtual lists.
-pub fn leading_height(folder: &Folder, width: f32, ghosts: usize) -> f32 {
-    let mut count = folder.rows() + ghosts;
-    match folder.mode() {
-        Mode::Icons => return 8. + count.div_ceil(grid::across(width)) as f32 * grid::TILE_HEIGHT,
-        Mode::Columns => {
-            if let Some(first) = columns::parents(folder, width).first() {
-                count = columns::branch_count(folder, first);
-            }
-        }
-        Mode::List | Mode::Tree => {}
-    }
-    4. + count as f32 * kit::metric::ROW
 }
 
 /// The body of a folder in its own layout: the rows, tiles or columns, or the sentence

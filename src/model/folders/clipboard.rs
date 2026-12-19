@@ -193,41 +193,7 @@ impl Model {
                 // Clipboard ownership can change between Cut and Paste. Never move a
                 // file from the system clipboard unless it was in that exact cut.
                 let moving = cut && items == self.clipboard.references;
-                if items
-                    .iter()
-                    .any(|(node, _)| &folder == node || folder.within(node))
-                {
-                    return self.notice("Choose a destination outside the folder you’re pasting.");
-                }
-                if !moving {
-                    return self.paste_copies(items, Some(&folder));
-                }
-                // Within one place a move is a rename. Across places, or across disks of
-                // this computer, it is a copy that removes what it copied once it has
-                // arrived.
-                let mut volumes = std::collections::HashMap::<Node, bool>::new();
-                let mut renames = |node: &Node| {
-                    if node.host() != folder.host() {
-                        return false;
-                    }
-                    let from = node.parent();
-                    *volumes
-                        .entry(from.clone())
-                        .or_insert_with(|| match (&from, &folder) {
-                            (Node::Local(from), Node::Local(to)) => {
-                                engine::files::same_volume(from, to)
-                            }
-                            _ => true,
-                        })
-                };
-                let (near, far): (Vec<_>, Vec<_>) =
-                    items.into_iter().partition(|(node, _)| renames(node));
-                for (node, _) in near {
-                    if node.parent() != folder {
-                        self.edit(folder.clone(), engine::files::Edit::Take(node.location()));
-                    }
-                }
-                self.move_to(far, folder);
+                self.paste_into(items, folder, moving);
             }
             Err(err) => self.notice(err.to_string()),
         }

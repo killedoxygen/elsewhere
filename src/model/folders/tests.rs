@@ -24,6 +24,30 @@ fn a_local_launch_has_one_focused_folder_and_no_peer() {
 }
 
 #[test]
+fn losing_a_drive_clears_its_background_transfer_target_and_history() {
+    let mut model = crate::model::Model::for_test();
+    let side = model.folders.active;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("usb");
+    let photos = Location::Local(root.join("photos"));
+    let other = Location::Local(dir.path().join("usb-backup"));
+    let home = Location::Local(dir.path().to_owned());
+    let first = model.folders.front(side).id;
+    model.pane_mut(side).home = home.clone();
+    model.pane_mut(side).path = photos.clone();
+    model.folders.open(side, Place::Here);
+    model.folders.tab_mut(first).unwrap().ticked = true;
+    model.pane_mut(side).path = other.clone();
+    model.pane_mut(side).back = vec![home.clone(), photos];
+    model.volume_removed(&root);
+    let tab = model.folders.tab(first).unwrap();
+    assert!(!tab.ticked);
+    assert_eq!(tab.folder.path, home);
+    assert_eq!(model.pane(side).path, other);
+    assert_eq!(model.pane(side).back, [home]);
+}
+
+#[test]
 fn a_new_tab_stands_after_the_front_one_and_comes_forward() {
     let mut f = split_folders();
     let downloads = f.open(PaneId::FIRST, Place::Here);

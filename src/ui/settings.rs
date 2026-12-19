@@ -315,11 +315,10 @@ impl Desktop {
                 self.activate_setting(command);
             }
         } else {
-            let names: Vec<_> = commands.iter().map(|c| c.0).collect();
-            if let Some(i) = nav.choose(&names, key, shift) {
+            let names = commands.iter().map(|c| c.0);
+            if let Some(i) = nav.choose(names, key, shift) {
                 let (name, _, row) = commands[i];
-                nav.select(i, name.into());
-                nav.scroll.scroll_to_item(row);
+                nav.select(i, name.into(), row);
             }
         }
     }

@@ -103,7 +103,10 @@ pub fn run() -> ! {
         [510., height],
         [400., if confirm { 146. } else { 188. }],
         move |w, cx| {
-            cx.set_reduce_motion(crate::model::Preferences::load().reduce_motion);
+            match crate::model::Preferences::load() {
+                Ok(settings) => cx.set_reduce_motion(settings.reduce_motion),
+                Err(error) => eprintln!("Couldn’t load preferences. {error:#}"),
+            }
             let focus = cx.focus_handle();
             let input = cx.new(|cx| Input::new(true, Palette::of(window::system_dark(w)), cx));
             if confirm {

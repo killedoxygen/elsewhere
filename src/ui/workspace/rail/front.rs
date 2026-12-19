@@ -1,5 +1,4 @@
-//! A tab identifies its location. The full address is available to edit or copy,
-//! and its parents are resolved on demand in the path menu.
+//! A tab identifies its location. The full address is available to edit or copy.
 use super::*;
 
 const START: f32 = 6.;
@@ -77,16 +76,7 @@ fn split(width: f32, name: f32, leaf: f32) -> (f32, f32, f32) {
 }
 
 pub(super) fn folder_name(tab: &Tab) -> String {
-    let pane = &tab.folder;
-    if pane.path == pane.home {
-        "Home".to_owned()
-    } else if matches!(&pane.path, Location::Remote(path) if path == "/")
-        || matches!(&pane.path, Location::Local(path) if path == std::path::Path::new("/"))
-    {
-        "Root".to_owned()
-    } else {
-        pane.path.leaf()
-    }
+    words::crumbs::name(&tab.folder.path, &tab.folder.home)
 }
 
 impl Desktop {
@@ -100,13 +90,12 @@ impl Desktop {
         end_button(Icon::Close, tone)
             .action(("close-tab", id), cx, Action::CloseTab(id))
             .button_label(label)
-            .when(self.menu.is_none(), |button| {
-                let hint = if id == self.app.folders.front(self.shown()).id {
+            .rail_hint(self, || {
+                if id == self.app.folders.front(self.shown()).id {
                     self.keys("Close tab", Cmd::Close)
                 } else {
                     "Close tab".to_owned()
-                };
-                button.hint(hint, self.palette)
+                }
             })
     }
 
@@ -146,7 +135,6 @@ impl Desktop {
         let p = self.palette;
         let front = self.app.folders.front(side);
         let id = front.id;
-        let path = front.folder.path.label();
         // Keep the close target intact as the label, mark and path menu yield.
         let width = (width - FACE).max(0.);
         // The connection title can open its own menu when window controls
@@ -171,17 +159,14 @@ impl Desktop {
                     .h(px(28.))
                     .flex_none()
                     .child(mark(face.icon, front.is_here(), p));
-            let what = front.host().unwrap_or(if front.is_here() {
-                "This computer"
-            } else {
-                "Connection"
-            });
             tab = tab.child(
                 self.menu_button(handle, ("tab", id), Menu::Tab(id), cx)
                     .button_label("Tab options")
                     .context_menu(Menu::Past(side), cx)
-                    .when(self.menu.is_none(), |button| {
-                        button.hint(what.to_owned(), p)
+                    .rail_hint(self, || match &front.place {
+                        Place::Here => "This computer".into(),
+                        Place::Asking => "Connection".into(),
+                        Place::Host(host) => host.clone(),
                     }),
             );
         }
@@ -209,17 +194,19 @@ impl Desktop {
                 .child(
                     self.menu_button(name, ("connection-tab", id), Menu::Tab(id), cx)
                         .button_label("New tab options")
-                        .when(self.menu.is_none(), |button| button.hint(face.name, p)),
+                        .rail_hint(self, || face.name),
                 )
                 .child(self.close_button(id, tone, cx));
         }
-        let tooltip = front
-            .host()
-            .map_or_else(|| path.clone(), |host| format!("{host}  {path}"));
+        let path = front.folder.path.label();
+        let tooltip = match front.host() {
+            Some(host) => format!("{host}  {path}"),
+            None => path,
+        };
         let title = name
             .tap(("address", id), cx, move |d: &mut Self| d.open_path(side))
             .button_label(format!("Edit path {tooltip}"))
-            .when(self.menu.is_none(), |button| button.hint(tooltip, p))
+            .rail_hint(self, || tooltip)
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |d, e: &MouseDownEvent, _, cx| {
@@ -234,9 +221,7 @@ impl Desktop {
             tab = tab.child(
                 self.menu_button(menu, ("ancestors", id), Menu::Ancestors(side), cx)
                     .button_label("Show path and enclosing folders")
-                    .when(self.menu.is_none(), |button| {
-                        button.hint("Show path and enclosing folders", p)
-                    }),
+                    .rail_hint(self, || "Show path and enclosing folders"),
             );
         }
         tab.child(self.close_button(id, tone, cx))

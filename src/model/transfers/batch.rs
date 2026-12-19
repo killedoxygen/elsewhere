@@ -14,31 +14,24 @@ impl Model {
     /// Transition all affected jobs before scheduling again or saving history.
     pub fn batch(&mut self, action: Batch) {
         let mut missing = BTreeSet::new();
-        let mut canceled = Vec::new();
         let group = if action == Batch::Resume {
             Group::Paused
         } else {
             Group::Active
         };
         for i in self.jobs.group(group).iter().collect::<Vec<_>>() {
-            let mut job = self.jobs.edit(i).unwrap();
-            if action == Batch::Resume {
-                missing.extend(job.prepare_retry(&self.pool, &self.attempts));
-                continue;
-            }
-            let cancel = action == Batch::Cancel
-                || (action == Batch::Close && (self.book.private || job.edit.is_some()));
-            if !cancel {
-                job.pause();
-            } else if matches!(job.status, Status::Running) {
-                job.progress.cancel.store(true, Relaxed);
+            if action == Batch::Cancel
+                || (action == Batch::Close && (self.book.private || self.jobs[i].edit.is_some()))
+            {
+                self.cancel_job(i);
             } else {
-                job.status = Status::Canceled;
-                canceled.push(i);
+                let mut job = self.jobs.edit(i).unwrap();
+                if action == Batch::Resume {
+                    missing.extend(job.prepare_retry(&self.pool, &self.attempts));
+                } else {
+                    job.pause();
+                }
             }
-        }
-        for index in canceled {
-            self.uploaded_edit(index);
         }
         for host in missing {
             self.reopen(&host);

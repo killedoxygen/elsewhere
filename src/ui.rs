@@ -14,6 +14,7 @@ mod sheets;
 mod shortcuts;
 mod state;
 mod transfers;
+mod volumes;
 mod wake;
 mod words;
 mod workspace;
@@ -70,10 +71,9 @@ pub struct Desktop {
     text_lists: std::cell::RefCell<[Option<(u64, ListState)>; 2]>,
     /// What the open info sheet shows.
     info: Option<sheets::Info>,
-    /// A side waiting for the system's folder picker, which needs the window to open.
-    pending_browse: Option<PaneId>,
-    /// When something was last moved to the trash, while putting it back is on offer.
-    binned: Option<std::time::Instant>,
+    /// The tab that asked for the system folder picker.
+    pending_browse: Option<TabId>,
+    trash: Option<crate::model::Trash>,
     dismissed_review: Option<notices::Pending>,
     update_notice_until: Option<std::time::Instant>,
     comparison: UniformListScrollHandle,
@@ -89,6 +89,7 @@ pub struct Desktop {
     column_drag: Option<explorer::view::Resize>,
     motion: motion::Motion,
     rails: HashMap<PaneId, workspace::RailMotion>,
+    volumes: volumes::Volumes,
     wake: wake::Wake,
 }
 
@@ -145,11 +146,13 @@ impl Desktop {
             cx.notify();
         })
         .detach();
-        cx.observe_window_activation(window, |this, w, _| {
+        cx.observe_window_activation(window, |this, w, cx| {
             if w.is_window_active() {
                 this.app.reload_hosts();
                 this.app.retry_due(true);
+                this.app.recheck_local();
             }
+            cx.notify();
         })
         .detach();
         cx.observe_window_appearance(window, |this, _, cx| {
@@ -222,7 +225,7 @@ impl Desktop {
             text_lists: Default::default(),
             info: None,
             pending_browse: None,
-            binned: None,
+            trash: None,
             dismissed_review: None,
             update_notice_until: None,
             comparison: Default::default(),
@@ -236,6 +239,7 @@ impl Desktop {
             column_drag: None,
             motion: motion::Motion::new(),
             rails: Default::default(),
+            volumes: volumes::Volumes::new(cx),
             wake: wake::Wake::default(),
         }
     }
@@ -323,7 +327,7 @@ impl Desktop {
         self.navigation = Default::default();
         if matches!(menu, Menu::Protocols) {
             self.navigation
-                .select(0, connect::form::Service::ALL[0].name().into())
+                .select(0, connect::form::Service::ALL[0].name().into(), 0)
         }
         self.menu = Some((menu, at));
     }
@@ -528,6 +532,21 @@ impl Render for Desktop {
         }) {
             self.app.search = None;
         }
+        // Keep one consistent Trash listing while paging, then release it.
+        if matches!(self.menu, Some((Menu::Trash(_), _))) && !self.app.changes.busy() {
+            self.trash.get_or_insert_with(|| self.app.trash_items());
+        } else {
+            self.trash = None;
+        }
+        // A live listing must never move a menu target, inline editor or drop target.
+        let hold = self.menu.is_some() || self.view.naming.is_some() || cx.has_active_drag();
+        let browsing = self.settings.is_none() && !self.comparing();
+        self.app.observe_folders(
+            self.layout.panes.iter().filter(|_| browsing).map(|p| p.0),
+            w.is_window_active(),
+            hold,
+            self.volumes.ejecting.as_deref(),
+        );
         self.land();
         self.choices
             .retain(|id, _| self.app.folders.tab(*id).is_some());
@@ -576,8 +595,8 @@ impl Render for Desktop {
                 });
             });
         }
-        if let Some(side) = self.pending_browse.take() {
-            self.browse_folder(side, cx);
+        if let Some(tab) = self.pending_browse.take() {
+            self.browse_folder(tab, cx);
         }
         self.update_motion(w, cx);
         let p = self.palette;
@@ -591,6 +610,19 @@ impl Render for Desktop {
             .on_key_down(cx.listener(Self::key))
             .on_modifiers_changed(cx.listener(Self::shortcut_modifiers))
             .on_drag_move(cx.listener(Self::drag_pane))
+            .on_drag_move(|e: &DragMoveEvent<ExternalPaths>, w, cx| {
+                // GPUI translates native file drags after deciding whether
+                // keyboard input suppresses hover. A drop needs a hovered
+                // target even if the pointer came straight from another app.
+                if w.last_input_was_keyboard() {
+                    let motion = e.event.clone();
+                    w.defer(cx, move |w, cx| {
+                        if cx.has_active_drag() && w.last_input_was_keyboard() {
+                            w.dispatch_event(PlatformInput::MouseMove(motion), cx);
+                        }
+                    });
+                }
+            })
             .on_drop(cx.listener(Self::drop_pane))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
                 if this.chrome.moved(e, w) {

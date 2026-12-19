@@ -30,8 +30,10 @@ impl Navigation {
         self.prefix.clear();
     }
 
-    pub(in crate::ui) fn select(&mut self, index: usize, name: SharedString) {
+    /// Command indexes skip headings and several commands may share a row.
+    pub(in crate::ui) fn select(&mut self, index: usize, name: SharedString, row: usize) {
         self.active = Some(Selection { index, name });
+        self.scroll.scroll_to_item(row);
     }
 
     pub(in crate::ui) fn selected_name(&self, name: &str) -> bool {
@@ -40,9 +42,9 @@ impl Navigation {
             .is_some_and(|s| s.name.as_ref() == name)
     }
 
-    pub(in crate::ui) fn choose(
+    pub(in crate::ui) fn choose<'a>(
         &mut self,
-        names: &[&str],
+        names: impl ExactSizeIterator<Item = &'a str> + Clone,
         key: &str,
         shift: bool,
     ) -> Option<usize> {
@@ -75,9 +77,14 @@ impl Navigation {
                     self.prefix.push_str(&ch);
                     current.unwrap_or(0)
                 };
-                return (0..n)
-                    .map(|i| (start + i) % n)
-                    .find(|&i| names[i].to_lowercase().starts_with(&self.prefix));
+                return names
+                    .enumerate()
+                    .cycle()
+                    .skip(start)
+                    .take(n)
+                    .find_map(|(i, name)| {
+                        name.to_lowercase().starts_with(&self.prefix).then_some(i)
+                    });
             }
             _ => return None,
         };
@@ -111,13 +118,10 @@ impl Desktop {
                 (command.run)(self, w, cx)
             }
         } else {
-            let names = items
-                .iter()
-                .map(|item| item.name.as_ref())
-                .collect::<Vec<_>>();
-            if let Some(i) = self.navigation.choose(&names, key, modifiers.shift) {
-                self.navigation.select(i, items[i].name.clone());
-                self.navigation.scroll.scroll_to_item(items[i].row);
+            let names = items.iter().map(|item| item.name.as_ref());
+            if let Some(i) = self.navigation.choose(names, key, modifiers.shift) {
+                self.navigation
+                    .select(i, items[i].name.clone(), items[i].row);
             }
         }
     }
@@ -129,7 +133,7 @@ mod tests {
     #[test]
     fn changed_menu_cannot_activate_a_different_command() {
         let mut nav = Navigation::default();
-        nav.select(1, "Keep both".into());
+        nav.select(1, "Keep both".into(), 3);
         let chosen = nav.active.unwrap();
         assert!(chosen.matches(1, &"Keep both".into()));
         assert!(!chosen.matches(1, &"Replace".into()));
@@ -140,16 +144,16 @@ mod tests {
     fn wraps_skips_and_searches() {
         let mut nav = Navigation::default();
         let names = ["Copy", "Copy path", "Paste", "Permissions"];
-        assert_eq!(nav.choose(&[], "up", false), None);
-        assert_eq!(nav.choose(&names, "tab", true), Some(3));
-        nav.select(3, names[3].into());
-        assert_eq!(nav.choose(&names, "down", false), Some(0));
-        nav.select(0, names[0].into());
-        assert_eq!(nav.choose(&names, "c", false), Some(1));
-        assert_eq!(nav.choose(&names, "p", false), None);
-        nav.choose(&names, "home", false);
-        let i = nav.choose(&names, "p", false).unwrap();
-        nav.select(i, names[i].into());
-        assert_eq!(nav.choose(&names, "e", false), Some(3));
+        assert_eq!(nav.choose(std::iter::empty(), "up", false), None);
+        assert_eq!(nav.choose(names.into_iter(), "tab", true), Some(3));
+        nav.select(3, names[3].into(), 3);
+        assert_eq!(nav.choose(names.into_iter(), "down", false), Some(0));
+        nav.select(0, names[0].into(), 0);
+        assert_eq!(nav.choose(names.into_iter(), "c", false), Some(1));
+        assert_eq!(nav.choose(names.into_iter(), "p", false), None);
+        nav.choose(names.into_iter(), "home", false);
+        let i = nav.choose(names.into_iter(), "p", false).unwrap();
+        nav.select(i, names[i].into(), i);
+        assert_eq!(nav.choose(names.into_iter(), "e", false), Some(3));
     }
 }
