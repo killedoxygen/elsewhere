@@ -15,6 +15,7 @@ pub(super) struct Parts {
     signer: Signer<Credential>,
     client: Client,
     account: String,
+    pub(super) recovery_dir: Option<std::path::PathBuf>,
 }
 
 impl Parts {
@@ -40,6 +41,9 @@ impl Parts {
             signer,
             client,
             account: a.user.clone(),
+            recovery_dir: crate::store::directory()
+                .ok()
+                .map(|dir| dir.join("multipart")),
         })
     }
 

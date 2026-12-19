@@ -40,9 +40,10 @@ impl Parts {
     }
 
     fn file(&self, path: &str) -> Result<PathBuf> {
-        let dir = dirs::config_dir()
-            .context("No folder for S3 recovery")?
-            .join("elsewhere/multipart");
+        let dir = self
+            .recovery_dir
+            .as_ref()
+            .context("No folder for S3 recovery")?;
         Ok(dir.join(format!("{}.json", self.key(path))))
     }
 
@@ -64,7 +65,11 @@ impl Parts {
             Err(e) => return Err(e.into()),
         };
         let state: Journal = serde_json::from_slice(&bytes)?;
-        if let Err(e) = self.abort(path, &state.upload).await
+        self.discard_upload(path, &state.upload).await
+    }
+
+    async fn discard_upload(&self, path: &str, upload: &str) -> Result<()> {
+        if let Err(e) = self.abort(path, upload).await
             && !e.is::<RestartRequired>()
         {
             return Err(e);
@@ -101,13 +106,16 @@ impl Parts {
         let result = self
             .send_parts(path, input, size, progress, &mut state)
             .await;
-        if result.is_ok() || result.as_ref().is_err_and(|e| e.is::<RestartRequired>()) {
-            if result.is_err() {
-                let _ = self.abort(path, &state.upload).await;
+        match &result {
+            Ok(_) => self.forget(path).await?,
+            Err(error) if error.is::<RestartRequired>() || progress.cancel.load(Relaxed) => {
+                if let Err(cleanup) = self.discard_upload(path, &state.upload).await {
+                    return result.with_context(|| {
+                        format!("Could not discard the saved S3 upload. {cleanup:#}")
+                    });
+                }
             }
-            let _ = tokio::fs::remove_file(file).await;
-        } else if progress.cancel.load(Relaxed) {
-            let _ = self.discard(path).await;
+            Err(_) => {}
         }
         result
     }
@@ -162,4 +170,26 @@ impl Parts {
         .await?;
         Ok(size)
     }
+}
+
+#[tokio::test]
+async fn failed_abort_keeps_the_original_upload_id() -> Result<()> {
+    // Reserve a loopback port without listening, so abort cannot succeed.
+    let socket = tokio::net::TcpSocket::new_v4()?;
+    socket.bind("127.0.0.1:0".parse()?)?;
+    let address = Address::parse(&format!("s3+http://test@{}/bucket", socket.local_addr()?))?;
+    let mut parts = Parts::new(&address, "fixture")?;
+    let root = tempfile::tempdir()?;
+    parts.recovery_dir = Some(root.path().to_owned());
+    let file = parts.file("/stage")?;
+    let record = r#"{"upload":"original","size":3,"confirmed":[]}"#;
+    std::fs::write(&file, record)?;
+    let mut input: Reader = Box::new(tokio::io::empty());
+    let error = parts
+        .upload("/stage", &mut input, 0, &Progress::default())
+        .await
+        .unwrap_err();
+    assert!(error.is::<RestartRequired>() && error.to_string().contains("Could not discard"));
+    assert_eq!(std::fs::read_to_string(file)?, record);
+    Ok(())
 }
