@@ -5,7 +5,8 @@ mod openssh;
 pub mod storage;
 pub mod vault;
 use crate::address::service::{Address, Protocol};
-use crate::{hosts::Destination, transfer::Stamp};
+use crate::hosts::{Destination, Host};
+use crate::transfer::Stamp;
 use anyhow::Result;
 use russh_sftp::{
     client::{Config, SftpSession, error::Error},
@@ -189,29 +190,28 @@ impl Transport {
         }
     }
 
-    pub fn choose(address: &str, system: bool, aliases: &[crate::hosts::Host]) -> Self {
+    pub fn choose(address: &str, system: bool, aliases: &[Host]) -> Self {
         if let Some(p) = Protocol::from_address(address) {
-            return Self::Storage(p);
+            Self::Storage(p)
+        } else if matches!(ssh_target(address, system, aliases), Ok(None)) {
+            Self::OpenSsh
+        } else {
+            Self::BuiltIn
         }
-        if system || address.starts_with("wsl://") {
-            return Self::OpenSsh;
-        }
-        if let Ok(target) = Destination::parse(address)
-            && let Some(alias) = alias_for(&target, aliases)
-            && alias.resolve(&target).is_none()
-        {
-            return Self::OpenSsh;
-        }
-        Self::BuiltIn
     }
 }
 
-fn alias_for<'a>(
-    target: &Destination,
-    aliases: &'a [crate::hosts::Host],
-) -> Option<&'a crate::hosts::Host> {
-    let name = target.host.rsplit('@').next()?;
-    aliases.iter().find(|h| h.alias.eq_ignore_ascii_case(name))
+// None leaves the original address to OpenSSH. Invalid direct addresses stay errors.
+fn ssh_target(address: &str, system: bool, aliases: &[Host]) -> Result<Option<Destination>> {
+    if system || address.starts_with("wsl://") {
+        return Ok(None);
+    }
+    let target = Destination::parse(address)?;
+    let (_, name) = target.user_host();
+    match aliases.iter().find(|h| h.alias.eq_ignore_ascii_case(name)) {
+        Some(alias) => Ok(alias.resolve(&target)),
+        None => Ok(Some(target)),
+    }
 }
 
 impl Remote {
@@ -238,40 +238,35 @@ impl Remote {
         ui: native::Prompt,
         allow_system: bool,
     ) -> Result<(Self, oneshot::Receiver<()>)> {
-        let aliases = if Protocol::from_address(address).is_some() || system {
+        if Protocol::from_address(address).is_some() {
+            let a = Address::parse(address)?;
+            let (storage, pending) = storage::Storage::connect(&a, ui).await?;
+            let (mut session, mut stop) =
+                Self::with_backend(Backend::Storage(Box::new(storage)), None);
+            if !a.cleartext && !a.user.is_empty() {
+                session.account = Some(a.session)
+            }
+            session.pending = std::sync::Mutex::new(pending);
+            let (notify, exit) = oneshot::channel();
+            tokio::spawn(async move {
+                let _ = stop.changed().await;
+                let _ = notify.send(());
+            });
+            return Ok((session, exit));
+        }
+        let aliases = if system {
             Vec::new()
         } else {
             tokio::task::spawn_blocking(crate::hosts::discover).await?
         };
-        match Transport::choose(address, system, &aliases) {
-            Transport::BuiltIn => {
-                let target = Destination::parse(address)?;
-                let target = alias_for(&target, &aliases)
-                    .and_then(|alias| alias.resolve(&target))
-                    .unwrap_or(target);
-                native::connect(target, ui).await
-            }
-            Transport::Storage(_) => {
-                let a = Address::parse(address)?;
-                let (storage, pending) = storage::Storage::connect(&a, ui).await?;
-                let (mut session, mut stop) =
-                    Self::with_backend(Backend::Storage(Box::new(storage)), None);
-                if !a.cleartext && !a.user.is_empty() {
-                    session.account = Some(a.session)
-                }
-                session.pending = std::sync::Mutex::new(pending);
-                let (notify, exit) = oneshot::channel();
-                tokio::spawn(async move {
-                    let _ = stop.changed().await;
-                    let _ = notify.send(());
-                });
-                Ok((session, exit))
-            }
-            Transport::OpenSsh if allow_system => Self::connect(address).await,
-            Transport::OpenSsh => anyhow::bail!(
-                "This route needs system OpenSSH. Use a direct address for unattended transfers."
-            ),
+        if let Some(target) = ssh_target(address, system, &aliases)? {
+            return native::connect(target, ui).await;
         }
+        anyhow::ensure!(
+            allow_system,
+            "This route needs system OpenSSH. Use a direct address for unattended transfers."
+        );
+        Self::connect(address).await
     }
 }
 
@@ -280,7 +275,7 @@ mod tests {
     use super::*;
     #[test]
     fn direct_connections_do_not_require_an_executable() {
-        let aliases = [crate::hosts::Host {
+        let aliases = [Host {
             alias: "studio".into(),
             ..Default::default()
         }];

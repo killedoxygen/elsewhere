@@ -30,6 +30,13 @@ impl Protocol {
             Self::S3 => "S3",
         }
     }
+    pub fn default_port(self, cleartext: bool) -> u16 {
+        match self {
+            Self::Ftp | Self::Ftps => 21,
+            _ if cleartext => 80,
+            _ => 443,
+        }
+    }
 }
 
 pub struct Address {
@@ -80,11 +87,7 @@ impl Address {
             Host::Ipv6(ip) => ip.to_string(),
             _ => host.to_string(),
         };
-        let port = url.port().unwrap_or(match protocol {
-            Protocol::Ftp | Protocol::Ftps => 21,
-            _ if cleartext => 80,
-            _ => 443,
-        });
+        let port = url.port().unwrap_or(protocol.default_port(cleartext));
         ensure!(port > 0, "Invalid port");
         let scheme = if cleartext { "http" } else { "https" };
         let mut endpoint = format!("{scheme}://{host}:{port}");

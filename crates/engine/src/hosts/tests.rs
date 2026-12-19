@@ -122,10 +122,12 @@ fn literal_routes_honor_overrides_and_keep_managed_routes_intact() -> Result<()>
         Transport::choose("studio", false, &hosts),
         Transport::BuiltIn
     );
-    assert_eq!(
-        Transport::choose("gated", false, &hosts),
-        Transport::OpenSsh
-    );
+    for address in ["gated", "lee@gated:2200"] {
+        assert_eq!(
+            Transport::choose(address, false, &hosts),
+            Transport::OpenSsh
+        );
+    }
     assert_eq!(
         Transport::choose("studio", true, &hosts),
         Transport::OpenSsh

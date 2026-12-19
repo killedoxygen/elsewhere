@@ -11,6 +11,13 @@ pub struct Destination {
 }
 
 impl Destination {
+    pub(crate) fn user_host(&self) -> (Option<&str>, &str) {
+        match self.host.split_once('@') {
+            Some((user, host)) => (Some(user), host),
+            None => (None, &self.host),
+        }
+    }
+
     pub fn parse(input: &str) -> Result<Self> {
         let input = input.trim();
         let (user, address) = match input.rsplit_once('@') {
@@ -100,11 +107,7 @@ impl Host {
             return None;
         }
         let name = self.hostname.as_ref()?;
-        let login = typed
-            .host
-            .split_once('@')
-            .map(|(user, _)| user)
-            .or(self.user.as_deref());
+        let login = typed.user_host().0.or(self.user.as_deref());
         let target = login.map_or_else(|| name.clone(), |user| format!("{user}@{name}"));
         let mut parsed = Destination::parse(&target).ok()?;
         if parsed.port.is_some() || name.contains('@') {

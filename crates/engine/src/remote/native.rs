@@ -16,6 +16,7 @@ use russh::{
 };
 use russh_sftp::client::SftpSession;
 use std::{
+    borrow::Cow,
     sync::{Arc, OnceLock},
     time::Duration,
 };
@@ -71,12 +72,10 @@ pub(super) async fn connect(
     target: Destination,
     prompt: Prompt,
 ) -> Result<(Remote, oneshot::Receiver<()>)> {
-    let (user, host) = match target.host.split_once('@') {
-        Some((user, host)) => (user.to_owned(), host),
-        None => (
-            whoami::username().context("Enter a username before the host")?,
-            target.host.as_str(),
-        ),
+    let (user, host) = target.user_host();
+    let user = match user {
+        Some(user) => Cow::Borrowed(user),
+        None => Cow::Owned(whoami::username().context("Enter a username before the host")?),
     };
     let port = target.port.unwrap_or(22);
     let trust = Trust::new(host, port)?;
