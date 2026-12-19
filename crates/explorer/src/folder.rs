@@ -54,6 +54,22 @@ impl Mode {
 /// How many parents the columns layout reads ahead of being asked.
 const ANCESTORS: usize = 3;
 
+/// A visible focus or range anchor may have been toggled out of the selection.
+struct Marks {
+    selected: bool,
+    focus: bool,
+    anchor: bool,
+}
+
+// Include creation time where available, since a removed inode can be reused.
+type FileId = ((u64, u64), Option<std::time::SystemTime>);
+
+#[derive(Default)]
+struct Chosen {
+    names: HashMap<String, Marks>,
+    files: HashMap<FileId, Marks>,
+}
+
 pub struct Folder {
     pub home: Location,
     pub path: Location,
@@ -211,33 +227,43 @@ impl Folder {
         }
     }
 
-    /// The selected rows by their path under this folder, with whether each holds the
-    /// focus and the anchor. Rows move when a listing changes; names do not.
-    fn chosen(&self) -> HashMap<String, (bool, bool)> {
-        self.selected
-            .iter()
-            .map(|i| {
-                (
-                    self.relative(i).into_owned(),
-                    (self.focus == Some(i), self.anchor == Some(i)),
-                )
-            })
-            .collect()
+    fn chosen(&self) -> Chosen {
+        let mut kept = Chosen::default();
+        for row in self.selected.iter().chain(self.focus).chain(self.anchor) {
+            let marks = Marks {
+                selected: self.selected.contains(&row),
+                focus: self.focus == Some(row),
+                anchor: self.anchor == Some(row),
+            };
+            let details = self.at(row).details;
+            if let Some(id) = details.file_id {
+                kept.files.insert((id, details.created), marks);
+            } else {
+                kept.names.insert(self.relative(row).into_owned(), marks);
+            }
+        }
+        kept
     }
 
-    fn choose(&mut self, kept: HashMap<String, (bool, bool)>) {
-        if kept.is_empty() {
+    fn choose(&mut self, kept: Chosen) {
+        if kept.names.is_empty() && kept.files.is_empty() {
             return;
         }
         for i in 0..self.rows() {
-            if let Some(&(focus, anchor)) = kept.get(self.relative(i).as_ref()) {
+            let details = self.at(i).details;
+            let marks = match details.file_id {
+                Some(id) => kept.files.get(&(id, details.created)),
+                None => kept.names.get(self.relative(i).as_ref()),
+            };
+            let Some(marks) = marks else { continue };
+            if marks.selected {
                 self.toggle(i);
-                if focus {
-                    self.focus = Some(i);
-                }
-                if anchor {
-                    self.anchor = Some(i);
-                }
+            }
+            if marks.focus {
+                self.focus = Some(i);
+            }
+            if marks.anchor {
+                self.anchor = Some(i);
             }
         }
     }
@@ -291,12 +317,14 @@ impl Folder {
         if self.mode == mode {
             return;
         }
-        let kept = self.chosen();
-        self.clear_selection();
+        // List, icons and columns share row indexes, including selection ranges.
+        let remap = (self.nested() || mode == Mode::Tree).then(|| self.chosen());
         self.mode = mode;
-        self.reflow();
-        // Only what is still on show can stay chosen.
-        self.choose(kept);
+        if let Some(kept) = remap {
+            self.clear_selection();
+            self.reflow();
+            self.choose(kept);
+        }
         self.scroll_to = self.focus.or(Some(0));
     }
 
@@ -316,17 +344,16 @@ impl Folder {
         let focus = self.focus;
         let anchor = self.anchor;
         self.filter();
+        let remap = |folder: &Self, row| {
+            let previous = display_row(row, folders, old.len(), folder.descending);
+            let pos = folder.visible.binary_search(&old[previous]).ok()?;
+            Some(folder.position(pos))
+        };
+        self.focus = focus.and_then(|row| remap(self, row));
+        self.anchor = anchor.and_then(|row| remap(self, row));
         for row in selected.iter() {
-            let previous = display_row(row, folders, old.len(), self.descending);
-            if let Ok(pos) = self.visible.binary_search(&old[previous]) {
-                let now = self.position(pos);
+            if let Some(now) = remap(self, row) {
                 self.toggle(now);
-                if focus == Some(row) {
-                    self.focus = Some(now);
-                }
-                if anchor == Some(row) {
-                    self.anchor = Some(now);
-                }
             }
         }
         self.scroll_to = self.focus;
@@ -474,11 +501,15 @@ impl Folder {
         })
     }
 
-    /// The selected entries with their paths under this folder.
-    pub fn selected_paths(&self) -> Vec<(String, &Entry)> {
+    /// Selected roots in display order, with paths relative to this folder.
+    pub fn iter_selected_paths(&self) -> impl Iterator<Item = (String, &Entry)> {
         self.selected_roots()
             .map(|i| (self.relative(i).into_owned(), self.at(i)))
-            .collect()
+    }
+
+    /// The selected entries with their paths under this folder.
+    pub fn selected_paths(&self) -> Vec<(String, &Entry)> {
+        self.iter_selected_paths().collect()
     }
 
     pub fn select_all(&mut self) {
@@ -773,10 +804,9 @@ impl Folder {
         (self.at(row).kind == Kind::Folder).then(|| self.location(row))
     }
 
-    /// The listings this layout shows and nobody has asked for yet. They count as being
-    /// read from now on: read each and hand it to [`Folder::supply`].
-    pub fn wanted(&mut self) -> Vec<Location> {
-        let mut wanted: Vec<Location> = match self.mode {
+    /// Other folders whose contents this layout shows.
+    pub fn shown_branches(&self) -> Vec<Location> {
+        match self.mode {
             Mode::Tree => self.tree.open.iter().cloned().collect(),
             Mode::Columns => {
                 let mut near = self.ancestors(ANCESTORS);
@@ -784,7 +814,13 @@ impl Folder {
                 near
             }
             Mode::List | Mode::Icons => Vec::new(),
-        };
+        }
+    }
+
+    /// The listings this layout shows and nobody has asked for yet. They count as being
+    /// read from now on: read each and hand it to [`Folder::supply`].
+    pub fn wanted(&mut self) -> Vec<Location> {
+        let mut wanted = self.shown_branches();
         // After a refresh everything on show is read again, and stays drawn meanwhile.
         let again = std::mem::take(&mut self.stale);
         wanted.retain(|at| again || !self.branches.contains_key(at));

@@ -13,6 +13,8 @@ pub enum Kind {
 /// particular a server error is not evidence that a link is broken.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Details {
+    /// Device and inode, when one directory entry uniquely identifies the file.
+    pub file_id: Option<(u64, u64)>,
     pub owner: Option<u32>,
     pub group: Option<u32>,
     pub created: Option<SystemTime>,

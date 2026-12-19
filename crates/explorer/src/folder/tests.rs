@@ -32,6 +32,31 @@ fn focus_follows_selected_files_when_the_listing_refreshes() {
 }
 
 #[test]
+fn selection_in_an_open_branch_follows_a_rename_and_ignores_a_replacement() {
+    let path = Location::Local("/".into());
+    let mut folder = Folder::new(path.clone());
+    folder.set_mode(Mode::Tree);
+    folder.loaded(
+        Nav::Refresh,
+        path.clone(),
+        vec![Entry::new("dir", Kind::Folder)],
+    );
+    folder.unfold(0, true);
+    let at = path.child("dir");
+    let file = |name: &str, inode| {
+        let mut entry = Entry::new(name, Kind::File);
+        entry.details.file_id = Some((1, inode));
+        entry
+    };
+    folder.supply(at.clone(), Ok(vec![file("old", 4)]));
+    folder.select(1, false, false);
+    folder.supply(at, Ok(vec![file("old", 5), file("renamed", 4)]));
+    assert_eq!(folder.selected.iter().collect::<Vec<_>>(), [2]);
+    assert_eq!(folder.focus, Some(2));
+    assert_eq!(folder.anchor, Some(2));
+}
+
+#[test]
 fn returning_to_parent_reveals_the_previous_folder_in_every_view() {
     for mode in Mode::ALL {
         let home = Location::Remote("/home/demo".into());
@@ -95,12 +120,19 @@ fn visibility_follows_each_pane_and_keeps_the_selection() {
     assert_eq!(left.anchor, Some(1));
     assert_eq!(right.visible.len(), 1);
     assert_eq!(right.focus, Some(0));
+    // Deselecting the anchor still leaves it available for a Shift range.
+    right.select(0, false, true);
+    right.set_mode(Mode::Icons);
+    right.toggle_hidden();
+    right.select(0, true, false);
+    assert_eq!(right.selected.len(), 2);
     left.loaded(Nav::Refresh, path, files());
     assert_eq!(left.visible.len(), 2);
     left.select(0, false, true);
     left.toggle_hidden();
     assert_eq!(left.selection().next().unwrap().name, "notes");
     assert_eq!(left.focus, None);
+    assert_eq!(left.anchor, None);
 }
 
 #[test]
@@ -338,7 +370,11 @@ fn a_tree_opens_folders_in_place_and_selects_across_depths() {
     assert_eq!(folder.parent_row(2), Some(0));
     assert_eq!(folder.location(2), src.child("main.ts"));
     folder.select(2, false, false);
-    folder.select(4, true, false);
+    folder.select(2, false, true);
+    folder.toggle_hidden();
+    assert_eq!(folder.focus, Some(3));
+    assert!(folder.selected.is_empty());
+    folder.select(5, true, false);
     assert_eq!(folder.selected.len(), 3);
     assert_eq!(folder.selected_bytes(), 14);
     // Closing the folder drops what was chosen inside it and keeps the rest.
