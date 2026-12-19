@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Use a private D-Bus session and a disposable keyring for synthetic data.
 set -euo pipefail
-binary=$(cargo test --locked --no-run --message-format=json | python3 -c '
-import sys, json
-print(next(r["executable"] for r in map(json.loads, sys.stdin)
-           if r.get("executable") and r["target"]["name"] == "elsewhere"))
-')
+binary=$(cargo test --locked --no-run --message-format=json |
+    python3 "$(dirname "$0")/cargo_artifact.py" engine)
+# The Rust test runner exits successfully even if its filter matches nothing.
+"$binary" --ignored --list isolated_keychain | grep '::isolated_keychain: test$' >/dev/null
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 mkdir -p "$root/run" "$root/data" "$root/config" "$root/cache"

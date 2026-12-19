@@ -5,8 +5,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 if [[ ${1:-} == --* ]]; then
     binary=$(cargo test --manifest-path "$here/../../Cargo.toml" --locked --release \
         --config profile.release.lto=false --no-run --message-format=json-render-diagnostics |
-        python3 -c 'import json,sys; print([v["executable"] for v in map(json.loads,sys.stdin)
-            if v.get("executable") and v["target"]["name"] == "elsewhere"][0])')
+        python3 "$here/../cargo_artifact.py" elsewhere)
 else
     binary=${1:?Use --netem MBPS RTT_MS, --loss [SEED] [PERCENT], --disconnect, --shared, --limited or --host SSH_ALIAS}
     shift
