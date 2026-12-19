@@ -181,11 +181,12 @@ impl Transfer {
         let (created, entries) =
             tokio::join!(self.ensure_folder(&to, pool, meta, resume), from.list(pool));
         created?;
+        progress.created(&to, &to).await;
+        progress.folder_started.store(true, Relaxed);
         let entries = entries?;
         if let Some(source) = original {
             progress.made_directory(from.clone(), to.clone(), source, entries.len());
         }
-        progress.folder_started.store(true, Relaxed);
         Ok((from, to, entries))
     }
 

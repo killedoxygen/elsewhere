@@ -95,7 +95,7 @@ impl Node {
     /// For short remote files another read at EOF would open a full read-ahead
     /// window. Check the listing against a fresh stat instead of guessing at EOF.
     pub async fn compare_digest(&self, pool: &Pool, listed: &Entry) -> Result<Fingerprint> {
-        if listed.size > 128 * 1024 {
+        if listed.size > super::SMALL_COMPARE_LIMIT {
             return self.digest(pool).await;
         }
         if let Self::Local(path) = self {

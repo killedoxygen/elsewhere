@@ -217,12 +217,22 @@ async fn a_retained_stage_does_not_authorize_republishing_after_a_lost_reply() -
     task.resume = true;
     let part = partial_path(&task)?;
     fs::write(&part, b"sent")?;
-    let error = task.run(engine(), Arc::default()).await.unwrap_err();
-    assert!(error.is::<Conflict>());
+    let conflict = task
+        .run(engine(), Arc::default())
+        .await
+        .unwrap_err()
+        .downcast::<Conflict>()?;
     assert_eq!(fs::read(&dst)?, b"edit");
+    task.discard_partial(&Pool::new()).await?;
     assert_eq!(fs::read(&part)?, b"sent");
 
-    fs::write(&dst, b"sent")?;
+    // Explicit approval can replace the destination, never a reused staging name.
+    let mut replacement = task.clone();
+    replacement.resolve(&conflict, Policy::Replace);
+    fs::write(&part, b"new owner")?;
+    replacement.run(engine(), Arc::default()).await?;
+    assert_eq!(fs::read(&dst)?, b"sent");
+    assert_eq!(fs::read(&part)?, b"new owner");
     let progress = Arc::<Progress>::default();
     task.run(engine(), progress.clone()).await?;
     assert_eq!(progress.reused.load(Relaxed), 4);
@@ -247,5 +257,30 @@ async fn same_size_replacement_with_restored_mtime_invalidates_the_revision() ->
     fs::rename(other, &dst)?;
     assert_eq!(stamp, node.file(&pool).await?);
     assert_ne!(original, Revision::capture(&node, &pool, true).await?);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn retry_enters_a_created_folder_after_a_failed_listing() -> Result<()> {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let dir = tempfile::tempdir()?;
+    let (mut task, source, destination) = local_copy(&dir);
+    task.kind = Kind::Folder;
+    fs::create_dir(&source)?;
+    // Force strict listing to fail even when the tests run as root.
+    let bad_name = source.join(OsStr::from_bytes(b"\xff"));
+    fs::write(&bad_name, b"copy")?;
+    let progress = Arc::<Progress>::default();
+    let error = task.run(engine(), progress.clone()).await.unwrap_err();
+    assert!(error.to_string().contains("Unsupported local file name"));
+    assert!(destination.is_dir());
+
+    fs::rename(bad_name, source.join("file"))?;
+    // The desktop queue derives retry eligibility from this checkpoint.
+    task.resume = progress.folder_started.load(Relaxed);
+    task.run(engine(), Arc::default()).await?;
+    assert_eq!(fs::read(destination.join("file"))?, b"copy");
     Ok(())
 }

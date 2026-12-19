@@ -21,6 +21,12 @@ enum Saved {
     Directory { children: usize },
 }
 
+impl Manifest {
+    fn record(&self, item: Publication) {
+        self.0.lock().unwrap().get_or_insert_default().push(item);
+    }
+}
+
 impl Progress {
     pub fn prepare_move(&self) {
         self.verify.store(true, Relaxed);
@@ -37,39 +43,40 @@ impl Progress {
             return Ok(());
         };
         let saved = task.to.file(pool).await?;
-        manifest
-            .0
-            .lock()
-            .unwrap()
-            .get_or_insert_default()
-            .push(Publication {
-                from: task.from.clone(),
-                to: task.to.clone(),
-                source: source.clone(),
-                saved: Saved::File(saved),
-            });
+        manifest.record(Publication {
+            from: task.from.clone(),
+            to: task.to.clone(),
+            source: source.clone(),
+            saved: Saved::File(saved),
+        });
         Ok(())
     }
 
     pub(super) fn made_directory(&self, from: Node, to: Node, source: Stamp, children: usize) {
         if let Some(manifest) = self.movement.get() {
-            manifest
-                .0
-                .lock()
-                .unwrap()
-                .get_or_insert_default()
-                .push(Publication {
-                    from,
-                    to,
-                    saved: Saved::Directory { children },
-                    source,
-                });
+            manifest.record(Publication {
+                from,
+                to,
+                source,
+                saved: Saved::Directory { children },
+            });
         }
     }
 }
 
 impl Publication {
-    async fn review(&self, pool: &Pool, progress: Option<&Progress>) -> Result<()> {
+    async fn remove_original(&self, pool: &Pool, progress: &Progress) -> Result<()> {
+        progress.check()?;
+        if self.source.kind == Kind::Folder {
+            return self.from.remove_empty(pool).await;
+        }
+        // Earlier reviews may be stale by the time this file is reached.
+        self.review(pool, progress).await?;
+        progress.check()?;
+        self.from.remove_file(pool).await
+    }
+
+    async fn review(&self, pool: &Pool, progress: &Progress) -> Result<()> {
         let (original, copy) = tokio::try_join!(self.from.stamp(pool), self.to.stamp(pool))?;
         ensure!(
             original.as_ref() == Some(&self.source),
@@ -77,25 +84,13 @@ impl Publication {
             self.from.name()
         );
         let matches = match &self.saved {
-            Saved::File(saved) => {
-                if copy.as_ref() != Some(saved) {
-                    false
-                } else if let Some(progress) = progress {
-                    // Remote clocks often have one-second precision. A same-size edit
-                    // can pass both metadata checks while other files are copying.
-                    progress
-                        .same_file(
-                            (&self.from, &self.source),
-                            (&self.to, saved),
-                            pool,
-                            None,
-                            None,
-                        )
-                        .await?
-                } else {
-                    true
-                }
+            Saved::File(saved) if copy.as_ref() == Some(saved) => {
+                // Remote clocks can miss same-size edits within one second.
+                let source = (&self.from, &self.source);
+                let target = (&self.to, saved);
+                progress.same_file(source, target, pool, None, None).await?
             }
+            Saved::File(_) => false,
             Saved::Directory { children } => {
                 ensure!(
                     !self
@@ -140,21 +135,18 @@ impl Transfer {
                 == progress.verified.load(Relaxed),
             "Some copies could not be verified."
         );
-        for item in &items {
+        // The last item is removed first. Its file check already runs immediately
+        // before unlink, so even a single-file move needs only one final read.
+        for (index, item) in items.iter().enumerate() {
+            if index + 1 == items.len() && matches!(item.saved, Saved::File(_)) {
+                break;
+            }
             progress.check()?;
-            item.review(pool, Some(progress)).await?;
+            item.review(pool, progress).await?;
         }
-        progress.check()?;
         // Parents are recorded before their children. Never recurse here.
         for item in items.into_iter().rev() {
-            progress.check()?;
-            if item.source.kind == Kind::Folder {
-                item.from.remove_empty(pool).await?;
-            } else {
-                item.review(pool, None).await?;
-                progress.check()?;
-                item.from.remove_file(pool).await?;
-            }
+            item.remove_original(pool, progress).await?;
         }
         Ok(())
     }
@@ -251,6 +243,36 @@ mod tests {
                 assert!(src.join("other").exists(), "{case}");
             }
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_edit_after_preflight_prevents_unlinking_the_original() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (task, src, dest) = crate::transfer::tests::local_copy(&dir);
+        let pool = Pool::new();
+        fs::write(&src, b"saved")?;
+        fs::write(&dest, b"saved")?;
+        let source = task.from.file(&pool).await?;
+        let timestamp = source.modified.unwrap();
+        let item = Publication {
+            source,
+            saved: Saved::File(task.to.file(&pool).await?),
+            from: task.from,
+            to: task.to,
+        };
+        let progress = Progress::default();
+        item.review(&pool, &progress).await?;
+
+        // Simulate an edit while the rest of the tree is being reviewed.
+        fs::write(&src, b"edits")?;
+        fs::File::options()
+            .write(true)
+            .open(&src)?
+            .set_modified(timestamp)?;
+        assert_eq!(item.from.file(&pool).await?, item.source);
+        assert!(item.remove_original(&pool, &progress).await.is_err());
+        assert_eq!(fs::read(src)?, b"edits");
         Ok(())
     }
 }

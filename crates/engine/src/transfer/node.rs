@@ -128,6 +128,9 @@ impl Node {
             self.host().unwrap_or(""),
         ))
     }
+    pub fn at_or_within(&self, folder: &Self) -> bool {
+        self == folder || self.within(folder)
+    }
     /// Whether this path is inside `folder`, at any depth.
     pub fn within(&self, folder: &Self) -> bool {
         match (self, folder) {

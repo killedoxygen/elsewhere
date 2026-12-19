@@ -8,13 +8,27 @@ use std::sync::atomic::Ordering::Relaxed;
 impl Transfer {
     /// Abandon any unfinished provider upload before discarding its staging key.
     pub async fn discard_partial(&self, pool: &Pool) -> Result<()> {
+        if !self.resume || self.kind != Kind::File {
+            return Ok(());
+        }
         let temp = self.partial()?;
+        // A lost rename reply leaves neither the presence nor the absence of
+        // the destination as proof of ownership of the old staging name.
+        // Only a journaled upload ID can still be abandoned in that case.
+        if self.publish_pending && self.to.stamp(pool).await?.is_some() {
+            return Ok(());
+        }
         if let Node::Remote(_, path) = &temp
             && let Some(s) = temp.storage(pool)
         {
             s.discard_upload(path).await?;
         }
-        if temp.stamp(pool).await?.is_some() {
+        if !self.publish_pending
+            && temp
+                .stamp(pool)
+                .await?
+                .is_some_and(|s| s.kind == Kind::File)
+        {
             temp.remove_file(pool).await?;
         }
         Ok(())
@@ -183,6 +197,7 @@ impl Transfer {
             if self.kind == Kind::File {
                 progress.publishing.store(true, Relaxed);
             }
+            progress.created(&self.to, &temp).await;
             publishing = true;
             temp.publish(&self.to, pool, &target, progress.checkpoints.load(Relaxed))
                 .await?;

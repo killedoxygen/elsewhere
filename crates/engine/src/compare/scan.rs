@@ -1,4 +1,5 @@
 use super::*;
+use crate::transfer::SMALL_COMPARE_LIMIT;
 use anyhow::{Result, ensure};
 use std::{collections::BTreeMap, sync::Arc};
 use tokio::{sync::Semaphore, task::JoinSet};
@@ -163,7 +164,11 @@ pub async fn scan_filtered(
                 if checks.len() >= small_limit {
                     plan.rows.extend(checks.join_next().await.unwrap()??);
                 }
-                let large = row.entries.iter().flatten().any(|e| e.size > 128 * 1024);
+                let large = row
+                    .entries
+                    .iter()
+                    .flatten()
+                    .any(|e| e.size > SMALL_COMPARE_LIMIT);
                 let streams = streams.clone();
                 let sessions = pool.clone();
                 checks.spawn(async move {

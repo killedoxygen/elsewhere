@@ -43,14 +43,17 @@ impl Transfer {
                 .is_some_and(super::Guard::needs_readback)
     }
 
+    fn allows_auxiliary(&self, progress: &Progress) -> bool {
+        self.fresh_copy() && progress.bandwidth.get().is_none()
+    }
+
     pub(super) fn same_server<'a>(
         &self,
         pool: &'a Pool,
         progress: &Progress,
     ) -> Option<(&'a Channels, std::time::Duration)> {
         let host = self.from.host()?;
-        if self.to.host() != Some(host) || !self.fresh_copy() || progress.bandwidth.get().is_some()
-        {
+        if self.to.host() != Some(host) || !self.allows_auxiliary(progress) {
             return None;
         }
         let server = pool.get(host)?;
@@ -64,10 +67,7 @@ impl Transfer {
         let (Node::Local(_), Node::Remote(host, _)) = (&self.from, &self.to) else {
             return;
         };
-        if entries.len() <= PARALLEL_FILES
-            || !self.fresh_copy()
-            || progress.bandwidth.get().is_some()
-        {
+        if entries.len() <= PARALLEL_FILES || !self.allows_auxiliary(progress) {
             return;
         }
         let mut files = entries
@@ -97,7 +97,6 @@ impl Transfer {
         };
         progress.check()?;
         let pool = &engine.pool;
-        let ordinary = self.fresh_copy();
         let server = self.same_server(pool, progress).filter(|_| source.size > 0);
         let host = match (&self.from, &self.to) {
             (Node::Local(_), Node::Remote(host, _)) | (Node::Remote(host, _), Node::Local(_)) => {
@@ -108,7 +107,7 @@ impl Transfer {
         // One block per file bounds memory. The primary stream handles
         // throttling, empty virtual files, guarded replacements and resumes.
         let batch = host
-            .filter(|_| ordinary && progress.bandwidth.get().is_none() && fits_batch(source.size))
+            .filter(|_| self.allows_auxiliary(progress) && fits_batch(source.size))
             .and_then(|s| s.channels.as_ref().map(|channels| (channels, s.latency())));
         let acquire = async {
             if let Some((channels, latency)) = server {
@@ -140,7 +139,8 @@ impl Transfer {
             })
         };
         // Only prefetch a lookup when an existing name stops the copy.
-        let lookup = (server.is_some() || (ordinary && engine.slots.available_permits() == 0))
+        let lookup = (server.is_some()
+            || (self.fresh_copy() && engine.slots.available_permits() == 0))
             .then(|| {
                 self.to
                     .host()

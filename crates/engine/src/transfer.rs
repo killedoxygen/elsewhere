@@ -8,6 +8,8 @@ mod moving;
 mod node;
 mod options;
 pub use options::Bandwidth;
+mod output;
+pub use output::{Output, Version};
 mod parallel;
 mod parents;
 pub mod permissions;
@@ -32,6 +34,9 @@ use std::sync::{
 pub use stream::{Fingerprint, Reader};
 use tokio::sync::Semaphore;
 
+// Larger files use a streaming digest and a comparison permit.
+pub(crate) const SMALL_COMPARE_LIMIT: u64 = 128 * 1024;
+
 #[derive(Default)]
 pub struct Progress {
     pub bytes: AtomicU64,
@@ -40,6 +45,7 @@ pub struct Progress {
     files: OnceLock<Arc<FileLimit>>,
     preserve_modified: AtomicBool,
     movement: OnceLock<moving::Manifest>,
+    output: OnceLock<std::sync::Mutex<Option<Output>>>,
     bandwidth: OnceLock<Arc<Bandwidth>>,
     pub verified: AtomicU64,
     pub digest: OnceLock<String>,
@@ -182,7 +188,13 @@ impl Transfer {
         }
     }
     pub fn resolve(&mut self, conflict: &Conflict, policy: Policy) {
-        self.publish_pending = false;
+        if self.publish_pending {
+            // Approval is for the destination. A lost rename reply may have
+            // left the previous staging name in someone else's hands.
+            self.id = fastrand::u64(..);
+            self.confirmed = None;
+            self.publish_pending = false;
+        }
         self.policy = policy;
         if self.kind != Kind::File {
             return;
