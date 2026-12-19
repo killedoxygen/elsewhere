@@ -17,6 +17,16 @@ pub enum Content {
     Details(String),
 }
 
+async fn read_prefix(file: &Node, pool: &Pool, limit: u64) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    file.reader(pool)
+        .await?
+        .take(limit)
+        .read_to_end(&mut bytes)
+        .await?;
+    Ok(bytes)
+}
+
 pub async fn read(file: Node, pool: Pool) -> Result<Content> {
     let Some(meta) = file.stamp(&pool).await? else {
         return Ok(Content::Details("This file is no longer available.".into()));
@@ -44,12 +54,8 @@ pub async fn read(file: Node, pool: Pool) -> Result<Content> {
             "Images over 16 MB can be downloaded to open locally.".into(),
         ));
     }
-    let mut data = vec![];
-    file.reader(&pool)
-        .await?
-        .take(if image { IMAGE_LIMIT } else { TEXT_LIMIT + 1 })
-        .read_to_end(&mut data)
-        .await?;
+    let limit = if image { IMAGE_LIMIT } else { TEXT_LIMIT + 1 };
+    let mut data = read_prefix(&file, &pool, limit).await?;
     if data.starts_with(b"%PDF-") {
         return pdf::Document::open(file, pool, meta.size).await;
     }
@@ -95,12 +101,7 @@ pub async fn thumbnail(file: &Node, pool: &Pool) -> Result<RgbaImage> {
         is_picture(file.name()) && file.file(pool).await?.size <= limit,
         "Image unavailable"
     );
-    let mut bytes = Vec::new();
-    file.reader(pool)
-        .await?
-        .take(limit + 1)
-        .read_to_end(&mut bytes)
-        .await?;
+    let bytes = read_prefix(file, pool, limit + 1).await?;
     anyhow::ensure!(
         bytes.len() as u64 <= limit,
         "Image exceeds the thumbnail limit"

@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tokio::io::AsyncReadExt;
+use tokio::{io::AsyncReadExt, process::Command, runtime::Runtime};
 
 const LIMIT: u64 = 64 * 1024 * 1024;
 
@@ -66,7 +66,16 @@ impl WorkingCopy {
     }
 }
 
-pub fn launch(path: &Path, preference: Option<&str>) -> Result<()> {
+fn start(command: &mut Command) -> std::io::Result<()> {
+    let mut child = command.spawn()?;
+    tokio::spawn(async move {
+        let _ = child.wait().await;
+    });
+    Ok(())
+}
+
+pub fn launch(runtime: &Runtime, path: &Path, preference: Option<&str>) -> Result<()> {
+    let _guard = runtime.enter();
     if let Some(editor) = preference {
         let literal = editor.trim_matches('"');
         let mut cmd = if Path::new(literal).is_file() {
@@ -76,24 +85,17 @@ pub fn launch(path: &Path, preference: Option<&str>) -> Result<()> {
         }
         .into_iter();
         let program = cmd.next().context("Enter an editor command")?;
-        std::process::Command::new(program)
-            .args(cmd)
-            .arg(path)
-            .spawn()
-            .context("Could not start the configured editor")?;
-        return Ok(());
+        return start(Command::new(program).args(cmd).arg(path))
+            .context("Could not start the configured editor");
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open")
-            .arg("-e")
-            .arg(path)
-            .spawn()?;
+        start(Command::new("open").arg("-e").arg(path))?;
         Ok(())
     }
     #[cfg(windows)]
     {
-        open::with_detached(path, "notepad.exe")?;
+        start(&mut open::with_command(path, "notepad.exe").into())?;
         Ok(())
     }
     #[cfg(not(any(windows, target_os = "macos")))]
@@ -101,7 +103,7 @@ pub fn launch(path: &Path, preference: Option<&str>) -> Result<()> {
         if let Ok(visual) = std::env::var("VISUAL")
             && !visual.is_empty()
         {
-            return launch(path, Some(&visual));
+            return launch(runtime, path, Some(&visual));
         }
         for editor in [
             "gnome-text-editor",
@@ -112,7 +114,7 @@ pub fn launch(path: &Path, preference: Option<&str>) -> Result<()> {
             "pluma",
             "code",
         ] {
-            if std::process::Command::new(editor).arg(path).spawn().is_ok() {
+            if start(Command::new(editor).arg(path)).is_ok() {
                 return Ok(());
             }
         }

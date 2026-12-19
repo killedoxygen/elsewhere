@@ -254,12 +254,8 @@ async fn openssh_folder_access_links_permissions_and_thumbnails() -> Result<()> 
     assert_eq!(details("missing").target_exists, Some(false));
     assert!(details("photo.png").owner.is_some() && details("photo.png").group.is_some());
     let pool = Pool::from([("studio".into(), Arc::new(remote))]);
-    assert_eq!(
-        crate::preview::thumbnail(&folder.child("photo.png")?, &pool)
-            .await?
-            .width(),
-        216
-    );
+    let photo = folder.child("photo.png")?;
+    assert_eq!(crate::preview::thumbnail(&photo, &pool).await?.width(), 216);
     let plan = permissions::Plan::prepare(vec![folder], &pool, || false).await?;
     assert_eq!((plan.count(), plan.skipped), (2, 2));
     plan.apply(&pool, 0o700).await?;

@@ -49,7 +49,7 @@ impl Model {
                 .map(|e| &e.copy.file),
         };
         if let Some(file) = already {
-            if let Err(e) = editor::launch(file, self.book.editor.as_deref()) {
+            if let Err(e) = editor::launch(&self.runtime, file, self.book.editor.as_deref()) {
                 self.notice(e.to_string())
             }
             return;
@@ -74,7 +74,7 @@ impl Model {
         {
             return;
         }
-        if let Err(e) = editor::launch(&copy.file, self.book.editor.as_deref()) {
+        if let Err(e) = editor::launch(&self.runtime, &copy.file, self.book.editor.as_deref()) {
             self.notice(e.to_string());
             return;
         }
