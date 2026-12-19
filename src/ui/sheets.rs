@@ -140,10 +140,10 @@ impl Desktop {
             Dialog::Find(side) => {
                 let name = app.pane(*side).path.leaf();
                 body = body.child(self.sentence(
-                    format!("Look below {name}"),
-                    "for names that match. A star stands for anything and a question mark for one character.",
+                    format!("Search {name} and its subfolders"),
+                    "Enter part of a name. Use * for any text or ? for one character.",
                 ));
-                "Look".into()
+                "Search".into()
             }
             Dialog::Rename(items) => {
                 let count = items.names.len();
@@ -278,7 +278,7 @@ impl Desktop {
                     Some(pair) => {
                         let (local, remote) = words::paths::of_pair(app, &pair);
                         format!(
-                            "{} and {} on {} open together from the shelf.",
+                            "{} and {} on {} open together from the sidebar.",
                             local.path,
                             remote.path,
                             words::paths::host_label(&app.book, &pair.host)

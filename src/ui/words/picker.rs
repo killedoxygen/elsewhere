@@ -1,4 +1,4 @@
-//! Everywhere you could connect to, filtered by what has been typed.
+//! Local paths and connection destinations for the new tab picker.
 use engine::{
     book::{Book, Pair},
     hosts::Host,
@@ -8,6 +8,7 @@ use engine::{
 /// Where a candidate came from. Shown as the caption above its group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
+    Local,
     Site,
     Saved(usize),
     Recent(usize),
@@ -15,6 +16,17 @@ pub enum Source {
     Tailnet,
     /// Exactly what was typed, for a host listed nowhere.
     Typed,
+}
+
+/// Only unambiguous folder paths take precedence over a server or saved site.
+/// Don't inspect the filesystem while typing, even for a network-mounted path.
+pub fn local_path(raw: &str) -> Option<std::path::PathBuf> {
+    let path = std::path::Path::new(raw.trim());
+    if path.is_absolute() {
+        return Some(path.to_owned());
+    }
+    let relative = path.strip_prefix("~").ok()?;
+    Some(dirs::home_dir()?.join(relative))
 }
 
 impl Source {
@@ -111,6 +123,15 @@ pub fn with_places(
     devices: Option<&[Device]>,
     raw: &str,
 ) -> Vec<Candidate> {
+    if local_path(raw).is_some() {
+        return vec![Candidate {
+            name: raw.trim().to_owned(),
+            address: String::new(),
+            destination: raw.trim().to_owned(),
+            source: Source::Local,
+            online: true,
+        }];
+    }
     let needle = raw.trim().to_lowercase();
     let mut list = Vec::new();
     for site in &book.sites {
@@ -176,7 +197,9 @@ pub fn default_cursor(rows: &[Candidate], raw: &str) -> Option<usize> {
                 .position(|r| r.source == Source::Config && r.destination.starts_with(raw));
         }
         if raw.contains(['/', ':']) {
-            return rows.iter().position(|r| r.source == Source::Typed);
+            return rows
+                .iter()
+                .position(|r| matches!(r.source, Source::Local | Source::Typed));
         }
         rows.iter().position(|r| r.online)
     }
@@ -193,7 +216,7 @@ pub fn resolve(selected: Option<&Candidate>, raw: &str) -> Option<String> {
         return None;
     }
     Some(match row.source {
-        Source::Typed | Source::Site => row.destination.clone(),
+        Source::Local | Source::Typed | Source::Site => row.destination.clone(),
         _ => format!("{}{}", split_login(raw).0, row.destination),
     })
 }
@@ -208,6 +231,29 @@ mod tests {
             dns: format!("{name}.example.ts.net"),
             address: address.into(),
             online,
+        }
+    }
+
+    #[test]
+    fn local_paths_are_not_logins_or_remote_addresses() {
+        let dir = std::env::temp_dir().join("photo@home");
+        let name = dir.to_string_lossy();
+        let rows = with_places(&Book::default(), &[], None, &name);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].source, Source::Local);
+        assert_eq!(default_cursor(&rows, &name), Some(0));
+        assert_eq!(resolve(rows.first(), &name).as_deref(), Some(name.as_ref()));
+        assert_eq!(
+            local_path("~/My files"),
+            dirs::home_dir().map(|h| h.join("My files"))
+        );
+        for remote in [
+            "studio",
+            "studio:~/photos",
+            "sftp://sam@studio/files",
+            "~studio",
+        ] {
+            assert!(local_path(remote).is_none());
         }
     }
 

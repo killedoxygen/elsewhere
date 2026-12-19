@@ -15,7 +15,7 @@ use explorer::Location;
 use words::picker::{self, Candidate, Source};
 use workspace::RAIL;
 
-pub(super) const ADDRESS_HINT: &str = "Host, alias or user@host";
+pub(super) const ADDRESS_HINT: &str = "Folder path, server or SSH alias";
 
 impl Desktop {
     /// What a tab's question could be answered with, given what has been typed.
@@ -107,7 +107,9 @@ impl Desktop {
         };
         let source = selected.map(|row| row.source);
         let pair = source.and_then(|s| s.pair(&self.app.book));
-        if pair.is_none()
+        let folder = picker::local_path(&address);
+        if folder.is_none()
+            && pair.is_none()
             && let Err(error) = Request::parse(&address)
         {
             if let Some(tab) = self.app.folders.tab_mut(tab) {
@@ -121,14 +123,15 @@ impl Desktop {
                 .folders
                 .fronts()
                 .find_map(|(_, tab)| tab.is_here().then(|| tab.folder.path.label()));
-            let (local, remote) = match pair {
-                Some(pair) => (Some(pair.local.display().to_string()), pair.label()),
-                None => (here, address),
+            let (local, remote) = match (folder, pair) {
+                (Some(path), _) => (Some(path), None),
+                (_, Some(pair)) => (Some(pair.local.clone()), Some(pair.label())),
+                _ => (here.map(Into::into), Some(address)),
             };
             let spawned = std::env::current_exe().and_then(|exe| {
                 std::process::Command::new(exe)
                     .args(local)
-                    .arg(remote)
+                    .args(remote)
                     .spawn()
             });
             match spawned {
@@ -136,6 +139,12 @@ impl Desktop {
                     std::thread::spawn(move || child.wait());
                 }
                 Err(e) => self.app.notice(e.to_string()),
+            }
+            return;
+        }
+        if let Some(path) = folder {
+            if let Some(side) = self.app.folders.side_of(tab) {
+                self.apply(Action::OpenHere(side, path));
             }
             return;
         }

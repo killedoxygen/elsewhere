@@ -8,6 +8,7 @@ const NAME_SHARE: f32 = 0.34;
 
 fn heading(source: Source) -> &'static str {
     match source {
+        Source::Local => "On this computer",
         Source::Site => "Saved sites",
         Source::Saved(_) => "Pairs",
         Source::Recent(_) => "Recently",
@@ -183,6 +184,7 @@ impl Desktop {
                 .then(|| self.app.catalog.entry(&candidate.destination))
                 .flatten();
             let icon = match source {
+                Source::Local => Icon::Folder,
                 Source::Config if config.is_some_and(|e| e.tailnet) => Icon::Devices,
                 Source::Recent(_) => Icon::Clock,
                 Source::Site | Source::Saved(_) => Icon::Bookmark,
@@ -290,6 +292,15 @@ impl Desktop {
                         self.picker_option(place.icon, place.name, address.path)
                             .action(id, cx, Action::open_folder(side, place.node))
                             .button_label(label),
+                    );
+                }
+                if host.is_none() {
+                    list = list.child(
+                        self.picker_option(Icon::Folder, "Choose a folder…", "")
+                            .tap(("choose-folder", tab), cx, move |d: &mut Self| {
+                                d.pending_browse = Some(side)
+                            })
+                            .button_label("Choose a folder"),
                     );
                 }
             }

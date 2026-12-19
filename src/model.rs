@@ -180,14 +180,19 @@ impl Model {
             app.restore_tabs(tabs);
             return Ok(app);
         }
+        let local = &mut app.folders.front_mut(PaneId::FIRST).folder;
+        local.show_hidden = app.preferences.show_hidden;
+        local.folders_first = app.preferences.folders_first;
         app.refresh(PaneId::FIRST);
-        let asking = app.folders.front(PaneId::SECOND).id;
-        if let Some(tab) = app.folders.tab_mut(asking) {
+        // An explicit connection (or a launch error to correct) needs a picker.
+        if start.remote.is_some() || start.error.is_some() {
+            let side = app.folders.split(PaneId::FIRST, Axis::Columns);
+            let tab = app.folders.front_mut(side);
             tab.ask.error = start.error;
-        }
-        app.folders.focus(PaneId::SECOND);
-        if let Some(target) = start.remote {
-            app.connect(asking, target);
+            let id = tab.id;
+            if let Some(target) = start.remote {
+                app.connect(id, target);
+            }
         }
         Ok(app)
     }

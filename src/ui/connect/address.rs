@@ -40,7 +40,7 @@ impl Desktop {
             (
                 field,
                 if layout.width < 320. {
-                    "Host or alias"
+                    "Folder or server"
                 } else {
                     ADDRESS_HINT
                 },

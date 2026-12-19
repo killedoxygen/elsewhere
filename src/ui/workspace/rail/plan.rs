@@ -107,15 +107,14 @@ pub(super) fn plan(m: &Measured) -> Plan {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{EDGE, OTHER_MAX};
+    use super::super::{EDGE, OTHER_MAX, tools};
     use super::*;
     use kit::window::{BUTTONS, LIGHTS};
 
     #[test]
     fn bounded_under_fractional_resize_and_native_window_controls() {
         for width in (300..=840).map(|i| i as f32 + 0.5) {
-            // Up, View and More hold their positions. The compact peer,
-            // window controls and overflow all need their own real slots.
+            // Reserve room for window controls and any compact peer.
             for (chrome, compact) in [
                 (LIGHTS + EDGE + metric::CONTROL + 6., false),
                 (EDGE * 2. + BUTTONS, false),
@@ -127,11 +126,20 @@ mod tests {
                     continue;
                 }
                 for editing in [true, false] {
-                    let fixed = chrome + 3. * metric::CONTROL + super::super::tools::UP_GAP;
+                    let mut fixed = chrome + metric::CONTROL; // More
+                    if !editing {
+                        fixed += 2. * metric::CONTROL + tools::UP_GAP; // Up and View
+                        if !compact && width >= tools::EXPAND_FROM {
+                            fixed += 4. * metric::CONTROL; // History, New folder and Search
+                        }
+                        if !compact && width >= metric::COMPACT_BELOW {
+                            fixed += tools::SPLIT;
+                        }
+                    }
                     let m = Measured {
                         room: width - fixed,
-                        before: vec![62., 154.],
-                        after: vec![69., 100.],
+                        before: vec![78., 170.],
+                        after: vec![85., 116.],
                         face: 246.,
                         editing,
                     };

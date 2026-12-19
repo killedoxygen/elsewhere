@@ -114,14 +114,19 @@ impl Tabs {
         for (pane, stack) in self.stacks {
             let mut selected = None;
             for (position, node) in stack.locations.into_iter().enumerate() {
-                let id = folders.open(PaneId(pane), Place::Asking);
+                // Open local tabs with the same Home as a fresh window so
+                // the Home label and ~/ paths work after a restart too.
+                let place = match &node {
+                    Some(Node::Local(path)) if path.is_absolute() => Place::Here,
+                    _ => Place::Asking,
+                };
+                let id = folders.open(PaneId(pane), place);
                 if position == stack.front {
                     selected = Some(id)
                 }
                 let tab = folders.tab_mut(id).unwrap();
                 match &node {
-                    Some(Node::Local(path)) if path.is_absolute() => {
-                        tab.place = Place::Here;
+                    Some(Node::Local(path)) if tab.is_here() => {
                         tab.folder.path = Location::Local(path.clone());
                     }
                     Some(Node::Remote(host, _))
@@ -194,10 +199,26 @@ impl Model {
 mod tests {
     use super::*;
     #[test]
+    fn a_single_local_tab_keeps_its_home_on_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Location::Local(dir.path().into());
+        let here = home.child("Documents");
+        let before = Folders::new(home.clone(), here.clone());
+        let mut after = Folders::new(home.clone(), home.clone());
+        Tabs::capture(&before).install(&mut after);
+        assert_eq!(after.panes(), [PaneId::FIRST]);
+        assert_eq!(after.other(after.active), None);
+        let tab = after.front(after.active);
+        assert_eq!(tab.folder.home, home);
+        assert_eq!(tab.folder.path, here);
+    }
+
+    #[test]
     fn round_trip_keeps_order_and_focus_without_pending_input_or_ticks() {
         let here = Location::Local(std::env::temp_dir());
         let new = || Folders::new(here.clone(), here.clone());
         let mut before = new();
+        before.split(PaneId::FIRST, super::super::Axis::Columns);
         let other = before.open(PaneId::SECOND, Place::Host("studio".into()));
         before.tab_mut(other).unwrap().folder.path = Location::Remote("/photos".into());
         let next = before.open(PaneId::FIRST, Place::Here);
@@ -246,6 +267,7 @@ mod tests {
         let here = Location::Local(std::env::temp_dir());
         let new = || Folders::new(here.clone(), here.clone());
         let mut before = new();
+        before.split(PaneId::FIRST, super::super::Axis::Columns);
         let bottom = before.split(PaneId::SECOND, super::super::Axis::Rows);
         before.tree.rotate(PaneId::FIRST);
         before.open(bottom, Place::Here);

@@ -7,7 +7,7 @@ if [[ ${1:-} != --in-xvfb ]]; then
 fi
 source "$(dirname "$0")/workspace-fixture.sh"
 mkdir -p "$XDG_CONFIG_HOME/elsewhere"
-printf '{"system_ssh":true}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
+printf '{"system_ssh":true,"shelf":false}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
 cat > "$HOME/.ssh/config" <<'CONFIG'
 Host studio archive
     HostName files.tailabc.ts.net

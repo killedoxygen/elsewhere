@@ -74,7 +74,7 @@ open_behind() {
 }
 
 start_workspace() {
-    "$app" "$1" "$2" &
+    "$app" "$@" &
     pid=$!
     win=$(timeout 15s xdotool search --sync --onlyvisible --name '^Elsewhere$' | head -n1)
     xdotool windowfocus "$win"

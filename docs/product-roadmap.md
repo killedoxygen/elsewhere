@@ -1,5 +1,7 @@
 # Elsewhere engineering priorities
 
+The [file manager design](file-manager.md) proposes priorities for everyday browsing, safe changes, desktop integration and advanced workflows.
+
 The desktop and [headless commands](automation.md) share provider sessions, comparison plans, transfer guards and staged publication. A release decision should consider the guarantees each server actually provides. The [provider limits](automation.md#provider-limits) describe the current boundaries.
 
 ## Implemented and exercised locally

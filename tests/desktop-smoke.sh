@@ -20,7 +20,7 @@ trap cleanup EXIT
 source "$(dirname "$0")/openssh-fixture.sh" "$root"
 # The synthetic tailnet peer and its retry are served by the ssh wrapper.
 mkdir -p "$XDG_CONFIG_HOME/elsewhere"
-echo '{"system_ssh":true}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
+echo '{"system_ssh":true,"shelf":false}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
 printf 'from local\n' > "$HOME/upload.txt"
 printf 'from server\n' > "$root/remote/download.txt"
 export ELSEWHERE_TAILSCALE_SOCKET="$root/local.sock"
@@ -72,6 +72,9 @@ win=$(timeout 15s xdotool search --sync --onlyvisible --name '^Elsewhere$' | hea
 xdotool windowfocus "$win"
 xdotool windowsize "$win" 1240 768
 sleep 1
+# A plain launch starts on the local folder. Open a destination beside it.
+xdotool key ctrl+backslash
+sleep .4
 # Asking for tailnet devices opts in to reading the device list. The fake peer
 # fails deliberately so we can exercise the inline Retry, then connect elsewhere.
 xdotool type --delay 25 'demo@stu'

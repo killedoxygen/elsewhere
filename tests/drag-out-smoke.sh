@@ -11,7 +11,7 @@ source "$(dirname "$0")/drag-fixture.sh"
 export TMPDIR="$root"
 
 mkdir -p "$XDG_CONFIG_HOME/elsewhere"
-printf '{"system_ssh":true}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
+printf '{"system_ssh":true,"shelf":false}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
 echo nested > "$remote/assets/child.txt"
 echo special > "$local_dir/Z café #1.txt"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'

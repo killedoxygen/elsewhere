@@ -24,7 +24,7 @@ capture() {
     python3 "$(dirname "$0")/layout.py" "$win" "$scale" "$1" "$2" "$3"
 }
 mkdir -p "$XDG_CONFIG_HOME/elsewhere"
-printf '{"reduce_motion":true,"dark":true,"bandwidth_kib":256}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
+printf '{"reduce_motion":true,"dark":true,"shelf":false,"bandwidth_kib":256}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
 touch "$remote"/test-{01..35}
 # The short first screen and wide lines below it distinguish real scrolling
 # from a clipped list that never responds to a wheel event.
@@ -87,7 +87,7 @@ capture dark 1240 preview-end
 key Escape
 test ! -e "$local_dir/server.txt"
 # Use the actual Up control in this pane, then re-enter the selected folder.
-click "$(pixels 642)" "$(pixels 18)"
+click "$(pixels 698)" "$(pixels 18)"
 sleep .35
 key Return
 sleep .35
@@ -216,7 +216,7 @@ long="$local_dir/assets/long-folder-name-with-extra-details-for-a-particular-dep
 mkdir -p "$long"
 echo red > "$long/red.txt"
 echo blue > "$long/blue.txt"
-printf '{"reduce_motion":true,"dark":true}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
+printf '{"reduce_motion":true,"dark":true,"shelf":false}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
 start_workspace "$long" "studio:~/sites/Atlas"
 size 1240
 capture dark 1240 long

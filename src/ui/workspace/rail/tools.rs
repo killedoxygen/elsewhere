@@ -4,18 +4,21 @@ use super::*;
 use explorer::folder::{Mode, Nav};
 
 pub(super) const UP_GAP: f32 = 4.;
+pub(super) const EXPAND_FROM: f32 = 480.;
+pub(super) const SPLIT: f32 = 96.;
 const ACTIVITY_GAP: f32 = 8.;
 
 pub(super) struct Tools {
     side: PaneId,
     pub browsing: bool,
-    dismiss: bool,
+    pub expanded: bool,
+    split: bool,
     last: bool,
     buttons: bool,
 }
 
 impl Tools {
-    pub fn new(d: &Desktop, side: PaneId, listing: bool, editing: bool) -> Self {
+    pub fn new(d: &Desktop, side: PaneId, editing: bool) -> Self {
         let l = &d.layout;
         let last = l.top(side) == 0. && l.left_of(side) + l.pane(side) >= l.width - 0.5;
         let browsing = !editing
@@ -25,21 +28,27 @@ impl Tools {
         Self {
             side,
             browsing,
-            // Only the welcome page has no tab to close.
-            dismiss: !listing && !d.app.folders.empty(),
+            // Tight panes still offer history in the path menu and commands in More.
+            expanded: browsing && !l.compact && l.pane(side) >= EXPAND_FROM,
+            split: browsing && !d.app.folders.multiple() && l.pane(side) >= metric::COMPACT_BELOW,
             last,
             buttons: last && d.chrome.buttons,
         }
     }
 
-    /// The fixed end contains More and, at most, one context-specific control.
+    /// Reserve the trailing controls before allocating tab slots.
     pub fn width(&self) -> f32 {
-        let controls = if self.browsing || self.dismiss {
+        let controls = if self.expanded {
+            4.
+        } else if self.browsing {
             2.
         } else {
             1.
         };
-        controls * FACE + EDGE + if self.buttons { BUTTONS } else { 0. }
+        controls * FACE
+            + EDGE
+            + if self.split { SPLIT } else { 0. }
+            + if self.buttons { BUTTONS } else { 0. }
     }
 
     pub fn finish(&self, d: &Desktop, mut bar: Div, free: f32, cx: &Context<Desktop>) -> Div {
@@ -61,18 +70,50 @@ impl Tools {
         if matches!(activity, Activity::Button) {
             bar = bar.child(d.queue_button(jobs, cx));
         }
-        if self.dismiss {
-            let id = d.app.folders.front(side).id;
+        if self.split {
+            let panes = row().gap(px(2.)).children((0..2).map(|_| {
+                div()
+                    .w(px(6.))
+                    .h(px(12.))
+                    .rounded(px(1.5))
+                    .border_1()
+                    .border_color(p.ink_2)
+            }));
             bar = bar.child(
-                control(Icon::Close, p)
+                kit::control_face(panes, p)
+                    .w(px(SPLIT))
+                    .gap(px(6.))
                     .mb(px(LIFT))
-                    .action(("dismiss-tab", id), cx, Action::CloseTab(id))
-                    .button_label("Close tab")
+                    .child(word("Split view").text_color(p.ink_2))
+                    .tap("split-view", cx, move |d: &mut Desktop| {
+                        d.split_pane(side, Axis::Columns)
+                    })
+                    .button_label("Split view")
                     .when(d.menu.is_none(), |button| {
-                        button.hint(d.keys("Close tab", Cmd::Close), p)
+                        button.hint(
+                            d.keys("Open another folder side by side", Cmd::SplitRight),
+                            p,
+                        )
                     }),
             );
-        } else if self.browsing {
+        }
+        if self.expanded {
+            for (icon, cmd) in [(Icon::NewFolder, Cmd::NewFolder), (Icon::Search, Cmd::Find)] {
+                bar = bar.child(
+                    control(icon, p)
+                        .mb(px(LIFT))
+                        .tap((cmd.title(), side.0), cx, move |d: &mut Desktop| {
+                            d.app.folders.focus(side);
+                            d.pane_command(side, cmd);
+                        })
+                        .button_label(cmd.title())
+                        .when(d.menu.is_none(), |button| {
+                            button.hint(d.keys(cmd.title(), cmd), p)
+                        }),
+                );
+            }
+        }
+        if self.browsing {
             let mode = d.app.pane(side).mode();
             bar = bar.child(
                 d.menu_button(
@@ -142,38 +183,57 @@ fn activity(jobs: usize, free: f32) -> Activity {
 }
 
 impl Desktop {
-    pub(super) fn up_button(&self, side: PaneId, cx: &Context<Self>) -> Piece {
+    pub(super) fn navigation(&self, side: PaneId, expanded: bool, cx: &Context<Self>) -> Piece {
         let p = self.palette;
         let pane = self.app.pane(side);
-        let up = if let Some(parent) = pane.path.parent() {
-            let name = if parent == pane.home {
+        let width = FACE * if expanded { 3. } else { 1. } + UP_GAP;
+        let mut group = row().flex_none().w(px(width)).mb(px(LIFT));
+        let parent = pane.path.parent();
+        let controls = [
+            (Icon::Back, Cmd::Back, Nav::Back, pane.back.last()),
+            (
+                Icon::Forward,
+                Cmd::Forward,
+                Nav::Forward,
+                pane.forward.last(),
+            ),
+            (Icon::Up, Cmd::Parent, Nav::Go, parent.as_ref()),
+        ];
+        for (icon, cmd, nav, destination) in controls {
+            if !expanded && cmd != Cmd::Parent {
+                continue;
+            }
+            let Some(to) = destination else {
+                group = group.child(
+                    row()
+                        .justify_center()
+                        .child(glyph(icon, p.ink_3))
+                        .size(px(FACE))
+                        .flex_none()
+                        .opacity(0.35),
+                );
+                continue;
+            };
+            let name = if *to == pane.home {
                 "Home".into()
             } else {
-                parent.leaf()
+                to.leaf()
             };
-            control(Icon::Up, p)
-                .mb(px(LIFT))
-                .action(("up", side.0), cx, Action::History(side, Nav::Go))
-                .button_label("Up one folder")
-                .when(self.menu.is_none(), |button| {
-                    button.hint(format!("Up to {name} (Alt ↑)"), p)
-                })
-                .into_any_element()
-        } else {
-            // Reserve the same space at the filesystem root.
-            row()
-                .justify_center()
-                .child(glyph(Icon::Up, p.ink_3))
-                .size(px(metric::CONTROL))
-                .mb(px(LIFT))
-                .flex_none()
-                .opacity(0.35)
-                .into_any_element()
-        };
-        Piece::new(
-            FACE + UP_GAP,
-            row().flex_none().w(px(FACE + UP_GAP)).child(up),
-        )
+            let title = if cmd == Cmd::Parent {
+                "Up"
+            } else {
+                cmd.title()
+            };
+            group = group.child(
+                control(icon, p)
+                    .action((cmd.title(), side.0), cx, Action::History(side, nav))
+                    .button_label(cmd.title())
+                    .when(self.menu.is_none(), |button| {
+                        button.hint(self.keys(&format!("{title} to {name}"), cmd), p)
+                    }),
+            );
+        }
+        Piece::new(width, group)
     }
 
     pub(super) fn add_tab(&self, side: PaneId, cx: &Context<Self>) -> Stateful<Div> {

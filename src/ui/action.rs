@@ -264,8 +264,9 @@ impl Desktop {
                 app.save_jobs();
             }
             Action::NewTab(side) => {
-                app.close_comparison();
-                app.folders.open(side, Place::Asking);
+                self.close_fields();
+                self.app.close_comparison();
+                self.app.folders.open(side, Place::Asking);
                 self.refresh_picker();
             }
             Action::OpenHere(side, path) => {
@@ -456,7 +457,12 @@ impl Desktop {
             let host = host.to_owned();
             return self.ask(Dialog::Leave(host), "");
         }
-        self.close_fields();
+        let owns_rail = self.view.rail.is_some_and(|(side, _)| {
+            self.app.folders.side_of(id) == Some(side) && self.app.folders.is_front(id)
+        });
+        if owns_rail || self.view.naming.as_ref().is_some_and(|n| n.tab == id) {
+            self.close_fields();
+        }
         self.states.remove(&id);
         self.app.close_tab(id);
         if self.app.folders.empty() {

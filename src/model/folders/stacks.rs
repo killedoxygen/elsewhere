@@ -36,8 +36,6 @@ impl Folders {
         folders.stacks.insert(PaneId::FIRST, Stack::default());
         folders.open(PaneId::FIRST, Place::Here);
         folders.front_mut(PaneId::FIRST).folder.path = here;
-        folders.split(PaneId::FIRST, Axis::Columns);
-        folders.focus(PaneId::FIRST);
         folders
     }
 

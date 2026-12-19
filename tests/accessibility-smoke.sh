@@ -85,9 +85,47 @@ press() {
     sleep .3
 }
 
+# Browse from a clean launch without relying on any keyboard shortcuts.
+mkdir -p "$HOME/Documents" "$XDG_CONFIG_HOME"
+printf 'XDG_DOCUMENTS_DIR="%s/Documents"\n' "$HOME" > "$XDG_CONFIG_HOME/user-dirs.dirs"
+start_workspace
+accessible button "Edit path $HOME"
+accessible button "Search subfolders"
+press "New tab"
+accessible button "Choose a folder"
+press "Documents"
+accessible button "Edit path $HOME/Documents"
+press "Close tab, Home"
+press "New folder"
+xdotool type --delay 40 Example
+key Return
+accessible "list item" "Example"
+test -d "$HOME/Documents/Example"
+press "Up one folder"
+press "Back"
+accessible button "Edit path $HOME/Documents"
+press "Forward"
+accessible button "Edit path $HOME"
+press "Split view"
+press "Documents"
+accessible button "Edit path $HOME"
+press "Close tab, Documents"
+press "Connect to server"
+accessible button "Edit path $HOME"
+press "Close tab"
+press "Close tab, Home"
+accessible button "Open Home"
+xdotool type --delay 35 "$HOME/Documents"
+key Return
+accessible "list item" "Example"
+press "Hide sidebar"
+kill "$pid"
+wait "$pid" || true
+pid=
+
 mkdir -p "$root/studio/Documents"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
-key ctrl+b
+press "Show sidebar"
 accessible button "Atlas on studio" SELECTED
 press "Show folders on archive"
 accessible button "Home on archive"
@@ -99,10 +137,9 @@ press "Show folders on studio"
 press "Documents on studio"
 accessible button "Edit path studio $root/studio/Documents"
 accessible button "Edit path $local_dir"
-key alt+Left
+press "Back"
 accessible button "Atlas on studio" SELECTED
-key ctrl+b
-sleep .3
+press "Hide sidebar"
 accessible "button" "Up one folder"
 accessible "button" "View, List"
 accessible "button" "More actions"
@@ -133,13 +170,13 @@ key Escape Escape
 focus "list item" "Home.txt" SELECTED
 # The add key previews the same destination when dragged. Dropping back
 # in the middle keeps the selection. A corner still opens just one pane.
-pick_up 187 18
+pick_up 274 18
 drag_to 310 680
 accessible "button" "Open new pane"
 drag_to 310 370
 xdotool mouseup 1
 focus "list item" "Home.txt" SELECTED
-pick_up 187 18
+pick_up 274 18
 drag_to 570 64
 xdotool mouseup 1
 accessible "button" "Close tab"

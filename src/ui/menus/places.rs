@@ -174,7 +174,7 @@ impl Desktop {
                     }
                 }
             }
-            m.action(Icon::Copy, "Open again behind", Action::Again(id));
+            m.action(Icon::Copy, "Duplicate tab", Action::Again(id));
         }
         match &tab.place {
             Place::Host(host) => {
@@ -227,11 +227,11 @@ impl Desktop {
         }
         m.gap();
         m.pane_layout(side);
-        m.add(m.bound(Icon::Close, "Close", Cmd::Close), move |d| {
+        m.add(m.bound(Icon::Close, "Close tab", Cmd::Close), move |d| {
             d.apply(Action::CloseTab(id))
         });
         if app.folders.count(side) > 1 {
-            m.action(Icon::Close, "Close the others", Action::CloseOthers(id));
+            m.action(Icon::Close, "Close other tabs", Action::CloseOthers(id));
         }
     }
 

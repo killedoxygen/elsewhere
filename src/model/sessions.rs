@@ -201,13 +201,14 @@ impl Model {
 
     /// A folder on this computer, in a tab of its own on one side.
     pub fn open_here(&mut self, side: PaneId, path: PathBuf) {
-        let tab = if let Some(id) = self.reusable_tab(side) {
-            self.settle(id, Place::Here);
-            id
-        } else {
-            self.folders.open(side, Place::Here)
-        };
-        self.list(tab, Nav::Go, Location::Local(path), false);
+        let id = self
+            .reusable_tab(side)
+            .unwrap_or_else(|| self.folders.open(side, Place::Asking));
+        self.settle(id, Place::Here);
+        // A fresh tab has no previous visit to Home. Keep the requested
+        // path visible and editable even if the first listing fails.
+        self.folders.front_mut(side).folder.path = Location::Local(path);
+        self.refresh_tab(id);
     }
 
     /// Turn a tab that was asking into one that lists.

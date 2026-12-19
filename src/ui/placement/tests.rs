@@ -3,9 +3,7 @@ use Direction::*;
 
 fn single() -> Folders {
     let home = explorer::Location::Local(".".into());
-    let mut f = Folders::new(home.clone(), home);
-    f.join();
-    f
+    Folders::new(home.clone(), home)
 }
 
 fn show(plan: &mut Placement, f: &Folders, width: f32, height: f32) -> Layout {

@@ -39,14 +39,13 @@ def inspect(frame):
                 for y in (80, 108):
                     assert ink(offset, 40, y - 8, 100, y + 8) > 40, (name, offset, y)
             return
-        # Two minimum-width panes on the right, one with an overflow menu.
-        for offset, add in ((600, 209), (920, 179)):
-            # The entire title fits, even with a background tab. Both
-            # rails have an add button and a close button.
-            assert ink(offset, 44, 8, 145, 28) > 210, (name, offset)
-            assert ink(offset, 133, 9, 146, 19) > 6, (name, offset)
-            assert ink(offset, add - 12, 6, add + 12, 29) > 12, (name, offset)
-            assert ink(offset, 256, 6, 284, 30) > 12, (name, offset)
+        # Two narrow panes on the right. The first can fit a background
+        # folder and its own close button before the New tab label.
+        assert ink(600, 101, 9, 117, 26) > 10, name
+        for offset, close in ((600, 227), (920, 109)):
+            assert ink(offset, close - 67, 8, close - 12, 28) > 95, (name, offset)
+            assert ink(offset, close - 8, 9, close + 8, 26) > 10, (name, offset)
+            assert ink(offset, close + 22, 6, close + 46, 29) > 12, (name, offset)
             assert ink(offset, 14, 53, 35, 75) > 15, (name, offset)
         # A slow server takes only the field. Escape restores the original
         # partial query, without expanding it to the matched destination.
@@ -78,8 +77,9 @@ def inspect(frame):
             colors = mark.getcolors(mark.width * mark.height)
             assert any(min(rgb) > 185 for _, rgb in colors), name
             assert all(max(rgb) - min(rgb) < 16 for _, rgb in colors), name
-            # Sample the recessed fill, rounded end and space past the width cap.
-            clear = part(230, y, 310, y + height)
+            # Sample the fill beyond the folder/server hint, the rounded end
+            # and the space past the width cap.
+            clear = part(270, y, 350, y + height)
             assert max(high for _, high in clear.getextrema()) < 95, name
             low, high = part(270, y + 13, 280, y + 15).getextrema()[0]
             assert 32 <= low <= high <= 41, (name, low, high)
@@ -192,7 +192,7 @@ def inspect(frame):
     if state in ("idle", "selection", "long"):
         # Both location marks stay the same size and sit on a common
         # baseline, even when the name is long or the focus changes.
-        for x, local in [(80, True), (w / (2 * scale) + 46, False)]:
+        for x, local in [(136, True), (w / (2 * scale) + 102, False)]:
             region = frame.crop(tuple(round(v * scale) for v in (x - 3, 0, x + 26, 36)))
             def mark(rgb):
                 return min(rgb) > 210 if local else rgb[0] > 210 and rgb[1] < 130
@@ -202,15 +202,17 @@ def inspect(frame):
             xs, ys = zip(*points)
             assert 20 <= (max(xs) - min(xs) + 1) / scale <= 25, (name, local, min(xs), max(xs))
             assert abs((max(ys) + min(ys) + 1) / (2 * scale) - 18) <= 1.5, (name, local)
-        # Idle panes have exactly two trailing buttons. The leading Up
-        # arrow is tested by actually navigating with it in layout-smoke.
+        # New folder, Search, View and More hold their positions. The leading
+        # Up arrow is tested by actually navigating with it in layout-smoke.
         def rail_ink(start, end):
             crop = frame.crop(tuple(round(v * scale) for v in (start, 4, end, 32)))
             return sum(n for n, rgb in crop.getcolors(crop.width * crop.height)
                        if max(rgb) > 102)
 
         for right in (620, 1240):
-            assert rail_ink(right - 150, right - 64) == 0, name
+            assert rail_ink(right - 150, right - 120) == 0, name
+            assert rail_ink(right - 120, right - 92) > 12 * scale ** 2, name
+            assert rail_ink(right - 92, right - 64) > 12 * scale ** 2, name
             assert rail_ink(right - 64, right - 36) > 12 * scale ** 2, name
             assert rail_ink(right - 36, right - 8) > 4 * scale ** 2, name
         # There must be no solid band of local or remote colour underneath.

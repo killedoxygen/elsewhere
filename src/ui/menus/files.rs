@@ -19,6 +19,9 @@ impl Desktop {
             self.folder_commands(m, side);
             m.gap();
         }
+        if !self.view.shelf {
+            m.run(Icon::Host, "Connect to server…", Desktop::connect_to_server);
+        }
         m.pane_layout(side);
         let jobs = self.transfer_badge();
         let mut transfers = m.item(Icon::Transfers, "Transfers");
@@ -109,8 +112,8 @@ impl Desktop {
             m.gap();
         }
         m.pane(side, Cmd::Refresh, Icon::Refresh);
-        m.named_pane(side, Cmd::Filter, Icon::Search, "Filter…");
-        m.named_pane(side, Cmd::Find, Icon::Search, "Look below…");
+        m.named_pane(side, Cmd::Filter, Icon::Search, "Filter this folder…");
+        m.named_pane(side, Cmd::Find, Icon::Search, "Search subfolders…");
         if app.listing(side) && app.folders.other(side).is_some_and(|p| app.listing(p)) {
             let at = point(
                 px(self.layout.left_of(side) + 32.),
@@ -206,7 +209,7 @@ impl Desktop {
         if !several {
             if entry.kind == Kind::Folder {
                 let behind = Action::open_folder(side, node.clone());
-                m.run(Icon::Plus, "Open behind", move |d| {
+                m.run(Icon::Plus, "Open in background tab", move |d| {
                     // The new tab stands behind: this folder stays in front.
                     d.apply(behind.clone());
                     d.apply(Action::Bring(id));
@@ -217,6 +220,13 @@ impl Desktop {
                         "Open in other pane",
                         Action::open_folder(across, node.clone()),
                     );
+                } else {
+                    let folder = node.clone();
+                    m.run(Icon::GoTo, "Open in new pane", move |d| {
+                        d.prepare_split();
+                        let other = d.app.folders.split(side, Axis::Columns);
+                        d.apply(Action::open_folder(other, folder.clone()));
+                    });
                 }
             } else if entry.kind == Kind::File {
                 if here {

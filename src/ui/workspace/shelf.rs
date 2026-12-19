@@ -24,7 +24,8 @@ impl Desktop {
         let hide = control(Icon::Sidebar, p)
             .mb(px(super::rail::LIFT))
             .tap("hide-shelf", cx, Desktop::toggle_shelf)
-            .hint(self.keys("Put the shelf away", Cmd::Shelf), p);
+            .button_label("Hide sidebar")
+            .hint(self.keys("Hide sidebar", Cmd::Shelf), p);
         let mut head = row()
             .h(px(RAIL))
             .flex_none()
@@ -67,7 +68,8 @@ impl Desktop {
         side.child(
             queue
                 .into_row()
-                .tap("all-transfers", cx, |d: &mut Self| d.view.transfers = true),
+                .tap("all-transfers", cx, |d: &mut Self| d.view.transfers = true)
+                .button_label("Transfers"),
         )
         .children(self.update_action().map(|update| update.shelf_entry(p, cx)))
         .child(
@@ -77,6 +79,23 @@ impl Desktop {
                 .button_label("Settings")
                 .aria_selected(self.settings.is_some()),
         )
+    }
+
+    /// Keep a local folder visible when starting a connection. An existing
+    /// picker, including the empty workspace, can take focus without a split.
+    pub(in crate::ui) fn connect_to_server(&mut self) {
+        let folders = &self.app.folders;
+        let picker = folders
+            .preferred()
+            .map(|pane| folders.front(pane).id)
+            .find(|&id| self.app.stage(id) == Stage::Asking);
+        if let Some(id) = picker {
+            self.apply(Action::Bring(id));
+        } else if !folders.multiple() && folders.front(folders.active).is_here() {
+            self.split_pane(folders.active, Axis::Columns);
+        } else {
+            self.apply(Action::NewTab(folders.connection_pane()));
+        }
     }
 
     fn shelf_folders(&self, host: Option<&str>, cx: &Context<Self>) -> Stateful<Div> {
@@ -171,6 +190,12 @@ impl Desktop {
                 )
                 .children(children);
         }
+        list = list.child(
+            entry(Icon::Plus, "Connect to server…", false, p)
+                .into_row()
+                .tap("connect-to-server", cx, Desktop::connect_to_server)
+                .button_label("Connect to server"),
+        );
 
         let app = &self.app;
         if !app.book.pairs.is_empty() {

@@ -57,6 +57,8 @@ struct Behind {
     arriving: Option<f32>,
     /// Something that arrived in it is waiting for an answer.
     asking: bool,
+    /// A compact shortcut to another pane is only a switch and drop target.
+    peer: bool,
     width: f32,
 }
 
@@ -84,7 +86,7 @@ impl Desktop {
     pub(in crate::ui) fn tab_name(&self, tab: &Tab) -> String {
         match &tab.place {
             Place::Here => front::folder_name(tab),
-            Place::Asking => "New connection".to_owned(),
+            Place::Asking => "New tab".to_owned(),
             Place::Host(host) => {
                 let name = words::paths::host_label(&self.app.book, host);
                 if tab.folder.path == tab.folder.home {
@@ -102,7 +104,8 @@ impl Desktop {
             .and_then(|node| words::jobs::arriving(&self.app.jobs, &node));
         let asking = self.app.login(tab.id).is_some();
         let name = self.tab_name(tab);
-        let mut width = 24. + self.wide(&name, PLAIN).clamp(34., 132.);
+        let trailing = if other_pane { 12. } else { FACE };
+        let mut width = 12. + self.wide(&name, PLAIN).clamp(34., 132.) + trailing;
         if tab.ticked {
             width += 16. + GAP;
         }
@@ -117,6 +120,7 @@ impl Desktop {
             ticked: tab.ticked,
             arriving,
             asking,
+            peer: other_pane,
             width,
         }
     }
@@ -151,8 +155,9 @@ impl Desktop {
                         .mr(px(6.))
                         .mb(px(LIFT))
                         .tap("show-shelf", cx, Desktop::toggle_shelf)
+                        .button_label("Show sidebar")
                         .when(self.menu.is_none(), |button| {
-                            button.hint("Show the shelf", p)
+                            button.hint(self.keys("Show sidebar", Cmd::Shelf), p)
                         }),
                 ));
             } else if !mac {
@@ -177,9 +182,9 @@ impl Desktop {
         let width = l.pane(side);
         let tone = Tone::of(app.folders.active == side, p);
         let mut start = self.rail_start(l.top(side) == 0. && l.left_of(side) == l.shelf, cx);
-        let tools = tools::Tools::new(self, side, listing, editing);
+        let tools = tools::Tools::new(self, side, editing);
         if tools.browsing {
-            start.push(self.up_button(side, cx));
+            start.push(self.navigation(side, tools.expanded, cx));
         }
         let mut trailing_peer = None;
         // The far pane is a permanent drop target, even when the remaining
@@ -345,8 +350,6 @@ impl Desktop {
             .bottom(px(LIFT))
             .w(px(slot.width))
             .h(px(FACE))
-            .px(px(12.))
-            .gap(px(GAP))
             .rounded(px(FACE / 2.))
             .overflow_hidden()
             .text_color(p.ink_3)
@@ -359,16 +362,23 @@ impl Desktop {
                 self.app.preferences.reduce_motion,
             ));
         }
+        let mut title = row()
+            .h_full()
+            .flex_1()
+            .min_w_0()
+            .gap(px(GAP))
+            .pl(px(12.))
+            .when(tab.peer, |title| title.pr(px(12.)));
         if tab.ticked {
-            face = face.child(glyph(Icon::Check, p.ink_2).size(px(16.)).flex_none());
+            title = title.child(glyph(Icon::Check, p.ink_2).size(px(16.)).flex_none());
         }
-        face = face.child(label(tab.name.clone()).flex_1());
+        title = title.child(label(tab.name.clone()).flex_1());
         if tab.asking {
-            face = face.child(word(ASKING).text_color(p.accent));
+            title = title.child(word(ASKING).text_color(p.accent));
         } else if let Some(share) = tab.arriving
-            && !(self.layout.compact && self.app.folders.is_front(id))
+            && !tab.peer
         {
-            face = face.child(word(percent(share)).text_color(p.accent));
+            title = title.child(word(percent(share)).text_color(p.accent));
         }
         let tooltip = self.app.folders.tab(id).and_then(|t| t.node()).map_or_else(
             || tab.name.to_string(),
@@ -379,10 +389,18 @@ impl Desktop {
         let face = face.when(self.accepts_drop(id), |face| {
             view::receive(face, id, view::Destination::Folder, move |s| s.bg(lit), cx)
         });
-        face.tap(("behind", id), cx, move |d: &mut Self| {
-            d.apply(Action::Bring(id))
+        face.child(
+            title
+                .tap(("behind", id), cx, move |d: &mut Self| {
+                    d.apply(Action::Bring(id))
+                })
+                .button_label(tab.name)
+                .when(self.menu.is_none(), |button| button.hint(tooltip, p)),
+        )
+        .when(!tab.peer, |face| {
+            face.child(self.close_button(id, Tone::of(false, p), cx))
         })
-        .when(self.menu.is_none(), |button| button.hint(tooltip, p))
+        .id(("back-tab", id))
         .context_menu(Menu::Tab(id), cx)
         .on_mouse_down(
             MouseButton::Middle,

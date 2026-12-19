@@ -7,7 +7,8 @@ root=$3
 [[ $address == ftps://alice@127.0.0.1:* && $HOME == "$root/home" && $XDG_RUNTIME_DIR == "$root/run" ]]
 printf "%s" fixture | gnome-keyring-daemon --unlock --components=secrets > /dev/null
 folder=$root/local
-mkdir -p "$folder"
+mkdir -p "$folder" "$XDG_CONFIG_HOME/elsewhere"
+printf '{"shelf":false}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
 echo demo >"$folder/app.txt"
 PATH="" "$binary" "$folder" "$address" &
 pid=$!

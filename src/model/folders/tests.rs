@@ -1,13 +1,31 @@
 use super::*;
 
-fn folders() -> Folders {
+fn split_folders() -> Folders {
     let home = Location::Local("/home/sam".into());
-    Folders::new(home.clone(), home)
+    let mut f = Folders::new(home.clone(), home);
+    f.split(PaneId::FIRST, Axis::Columns);
+    f.focus(PaneId::FIRST);
+    f
+}
+
+#[test]
+fn a_local_launch_has_one_focused_folder_and_no_peer() {
+    let home = Location::Local("/home/sam".into());
+    for path in [home.clone(), Location::Local("/photos".into())] {
+        let f = Folders::new(home.clone(), path.clone());
+        assert_eq!(f.panes(), [PaneId::FIRST]);
+        assert_eq!(f.count(f.active), 1);
+        assert_eq!(f.other(f.active), None);
+        let tab = f.front(f.active);
+        assert!(tab.is_here());
+        assert_eq!(tab.folder.path, path);
+        assert_eq!(tab.folder.home, home);
+    }
 }
 
 #[test]
 fn a_new_tab_stands_after_the_front_one_and_comes_forward() {
-    let mut f = folders();
+    let mut f = split_folders();
     let downloads = f.open(PaneId::FIRST, Place::Here);
     let order: Vec<_> = f.stack(PaneId::FIRST).map(|t| t.id).collect();
     assert_eq!(order, [1, downloads]);
@@ -20,7 +38,7 @@ fn a_new_tab_stands_after_the_front_one_and_comes_forward() {
 
 #[test]
 fn close_collapses_the_split_and_then_leaves_no_tabs() {
-    let mut f = folders();
+    let mut f = split_folders();
     f.close(2);
     assert_eq!(f.panes(), [PaneId::FIRST]);
     assert!(f.targets(PaneId::FIRST).is_empty());
@@ -34,7 +52,7 @@ fn close_collapses_the_split_and_then_leaves_no_tabs() {
 
 #[test]
 fn nested_tiles_preserve_identity_across_move_and_join() {
-    let mut f = folders();
+    let mut f = split_folders();
     let lower = f.split(PaneId::FIRST, Axis::Rows);
     let tab = f.front(lower).id;
     assert_eq!(f.panes(), [PaneId::FIRST, lower, PaneId::SECOND]);
@@ -52,7 +70,7 @@ fn nested_tiles_preserve_identity_across_move_and_join() {
 
 #[test]
 fn ticked_tabs_behind_receive_too_and_the_front_one_always_does() {
-    let mut f = folders();
+    let mut f = split_folders();
     let staging = f.open(PaneId::SECOND, Place::Host("staging".into()));
     let archive = f.open(PaneId::SECOND, Place::Host("archive".into()));
     f.tab_mut(staging).unwrap().ticked = true;
@@ -67,7 +85,7 @@ fn ticked_tabs_behind_receive_too_and_the_front_one_always_does() {
 
 #[test]
 fn a_transfer_never_targets_itself_or_the_same_destination_twice() {
-    let mut f = folders();
+    let mut f = split_folders();
     let other = f.open(PaneId::SECOND, Place::Here);
     f.tab_mut(other).unwrap().folder.path = f.front(PaneId::FIRST).folder.path.clone();
     assert!(f.targets(PaneId::FIRST).is_empty());
@@ -81,7 +99,7 @@ fn a_transfer_never_targets_itself_or_the_same_destination_twice() {
 
 #[test]
 fn a_tab_crosses_the_seam_or_the_sides_trade_places() {
-    let mut f = folders();
+    let mut f = split_folders();
     let second = f.open(PaneId::FIRST, Place::Here);
     f.cross(second);
     assert_eq!(f.side_of(second), Some(PaneId::SECOND));
@@ -95,7 +113,7 @@ fn a_tab_crosses_the_seam_or_the_sides_trade_places() {
 
 #[test]
 fn closing_the_last_created_pane_never_recycles_its_id() {
-    let mut f = folders();
+    let mut f = split_folders();
     let closed = f.split(f.active, Axis::Rows);
     f.close(f.front(closed).id);
     let next = f.split(f.active, Axis::Rows);
@@ -106,7 +124,7 @@ fn closing_the_last_created_pane_never_recycles_its_id() {
 
 #[test]
 fn moving_an_existing_tab_to_a_split_preserves_its_draft() {
-    let mut f = folders();
+    let mut f = split_folders();
     let draft = f.open(f.active, Place::Asking);
     f.tab_mut(draft).unwrap().ask.address = "work".into();
     f.split_off(draft, Axis::Rows);
@@ -123,7 +141,7 @@ fn moving_an_existing_tab_to_a_split_preserves_its_draft() {
 
 #[test]
 fn resizing_and_rotating_an_inner_divider_leaves_its_parent_untouched() {
-    let mut f = folders();
+    let mut f = split_folders();
     let lower = f.split(PaneId::SECOND, Axis::Rows);
     let Tile::Split { fraction, .. } = f.tree.boundary(lower).unwrap() else {
         panic!()
@@ -159,7 +177,7 @@ fn resizing_and_rotating_an_inner_divider_leaves_its_parent_untouched() {
 
 #[test]
 fn projecting_a_split_does_not_change_focus_tabs_or_transfer_targets() {
-    let mut f = folders();
+    let mut f = split_folders();
     let source = PaneId::SECOND;
     let a = f.open(source, Place::Host("archive".into()));
     let b = f.open(source, Place::Host("studio".into()));
@@ -189,7 +207,7 @@ fn projecting_a_split_does_not_change_focus_tabs_or_transfer_targets() {
 
 #[test]
 fn the_first_tab_fills_the_window_and_preserves_input() {
-    let mut f = folders();
+    let mut f = split_folders();
     f.close(2);
     f.close(1);
     let source = f.active;
@@ -204,7 +222,7 @@ fn the_first_tab_fills_the_window_and_preserves_input() {
 
 #[test]
 fn placement_always_adds_one_tab_and_leaves_every_pane_occupied() {
-    let mut f = folders();
+    let mut f = split_folders();
     let original = f.tree.clone();
     for edge in [
         Direction::Left,

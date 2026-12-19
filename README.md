@@ -13,13 +13,19 @@ Download a [desktop release](https://github.com/killedoxygen/elsewhere/releases)
 
 The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, install `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig1 libvulkan1` and your graphics driver. For a software renderer, install `mesa-vulkan-drivers`. For one-step remote drops on Wayland, install `fuse3` and make sure your session can use `/dev/fuse`.
 
-A window opens with a folder on this computer on the left and a question on the right: **Where to?** Enter an alias, `user@host:port`, `studio:~/sites/atlas` or `sftp://user@host:2222/srv/data`, or pick one of the places listed under the field. A folder on this computer is as good an answer as a host. For separate fields, choose **Enter details** or press Shift+Tab, pick a protocol and choose **Connect**.
+Elsewhere starts with one tab showing **Home**, or the local folder you opened. On a fresh install the sidebar shows your usual places when the window is wide enough. Click the sidebar button to hide or show it. Elsewhere remembers your choice. **Reopen tabs on launch** restores your previous layout when enabled.
+
+Click **+** for another tab. In a wide window, click **Split view** to open a folder beside the first one. Select a location from the list or use **Choose a folder…**. You can also type an absolute path or `~/Documents`.
+
+Click **×** on any visible tab to close it, even in the background. Closing the last tab in a pane returns its space to its neighbor. Closing the last tab in the window brings back **Where to?**
+
+Choose **Connect to server…** in the sidebar or, when the sidebar is hidden, under **More**. With one local folder open, the connection opens beside it. Enter an alias, `user@host:port`, `studio:~/sites/atlas` or `sftp://user@host:2222/srv/data`, or pick a saved site. For separate fields, choose **Enter details** or press Shift+Tab, pick a protocol and choose **Connect**.
 
 Under **Elsewhere**, click a device name to open it or its arrow to show shortcuts. Expanding a disconnected device shows Home, Filesystem and your pins without connecting. Once connected, the sidebar, tab menu and new tab picker also show up to five folders from that device’s Home. Open Home to see them all.
 
 Press **Command+T** on a Mac or **Ctrl+T** elsewhere to preview a new pane. It opens automatically after 1.5 seconds. Use an arrow key to take control of placement and stop the timer. With one pane open, **Right** then **Up** places the new pane across the top. If a folder is already open on the right, the same keys put the new pane above that folder. Type or paste a destination, or press **Enter** to open immediately. **Backspace** undoes a direction and **Esc** cancels. Right-click the preview or press **F10** for more options.
 
-Each pane has its own tabs. Click **+** for a new tab. Drag it to an edge of any pane to split that pane. Release in the center to cancel. Right-click **+** or choose **More → Pane layout** in that pane to split it, rotate the nearest split, balance the dividers or merge the panes back into tabs. Drag a divider to resize it, or double-click it to center it. Click the folder mark to move a tab to another pane or split it off into a new one. Closing the last tab in a pane returns its space to its neighbor. Closing the last tab in the window brings back **Where to?**
+Each pane has its own tabs. Drag **+** to an edge of any pane to split that pane. Release in the center to cancel. Right-click **+** or choose **More → Pane layout** in that pane to split it, rotate the nearest split, balance the dividers or merge the panes back into tabs. Drag a divider to resize it, or double-click it to center it. Click the folder mark to move a tab to another pane or split it off into a new one.
 
 The picker groups SSH aliases with matching host, user and port hints. It also tucks away local endpoints, names that look like SSH directives and entries whose name lookup has failed twice during this session. Choose **hidden** to see why, or type the alias to find it directly. The eye shows full addresses, including Tailscale names. Grouping uses local configuration and the results of connections you requested. It never probes hosts or edits SSH configuration. Choosing an alternate alias keeps its own SSH settings.
 
@@ -45,7 +51,7 @@ Elsewhere runs on **Apple silicon**. Development builds are ad hoc signed. They 
 1. Download the **macos-arm64.dmg** from [Elsewhere releases](https://github.com/killedoxygen/elsewhere/releases). For older releases, use **macos-arm64.zip**. Check the file against the same release’s **SHA256SUMS**. In Terminal, type `shasum -a 256` followed by a space, drag the downloaded file into Terminal and press Return. Discard the file if the hashes differ.
 2. Quit any running copy. In Finder, open the disk image and drag **Elsewhere** onto **Applications**. Eject the disk image. For a ZIP, double-click it and drag the extracted app into Applications.
 3. Open **Applications → Elsewhere**. If the Mac can’t verify the developer, read [Apple’s first-open guidance](https://support.apple.com/en-us/102445). Only if you trust the release and have checked your download, go to **System Settings → Privacy & Security**. Under Security, choose **Open Anyway** next to Elsewhere and confirm. Stop if macOS reports damage or malware.
-4. At **Where to?**, choose a saved host or enter your SSH alias or `user@host`. Your local folder stays open beside it.
+4. Browse your local files, or choose **Connect to server…** to open a saved host or enter your SSH alias or `user@host`.
 
 **Already opened the downloaded copy?** In Elsewhere’s installation window, drag the app icon onto Applications or choose **Install**. Quit that copy and reopen Elsewhere from Applications. If you dismissed the window, use **Settings → Updates → Installation**. An existing app stays untouched.
 
@@ -77,11 +83,13 @@ Simple SSH aliases with a literal `HostName` and optional `User` and `Port` can 
 
 ## Work with files
 
-Use **Up** to the left of the tabs to go to the parent folder. Elsewhere highlights the folder you left. The tab chevron opens Back, Forward, Copy path and the full trail up to the root. Click the tab name to edit its path.
+Use **Back**, **Forward** and **Up** to the left of the tabs. Going up highlights the folder you left. Click the tab name to edit its path, or the chevron to see its parents and copy the path. Right-click a folder to open it in a background tab or another pane.
+
+Use **New folder** and **Search subfolders** on the right. In narrow panes those commands move to **More**, and the tab chevron holds **Back** and **Forward**.
 
 On the right, **View** switches between List, Icons, Tree and Columns. Choose **More → Both folders** to compare, pair or swap the two most recently focused panes. Right-click a folder or its background and choose **Pin to sidebar** to keep it under **Here** or its remote device.
 
-Open **Settings** with the sliders at the bottom left. Press Ctrl+F to find a setting. With the shelf closed, the sliders turn into a back arrow. Click it to return to the same tabs and selection.
+Open **Settings** with the sliders at the bottom left. Press Ctrl+F to find a setting. With the sidebar hidden, the sliders turn into a back arrow. Click it to return to the same tabs and selection.
 
 Double-click or press Enter to enter a folder, open a local file in its default app or preview a remote file. Opening a remote file never writes to the other pane. Use **Edit** to work on text, or choose **Download** to save a copy. Space opens a preview on either side. Scroll with the wheel, Up and Down, Page Up and Page Down, Home or End. Left and Right step between files.
 
@@ -107,7 +115,7 @@ Use Command in place of Ctrl on macOS.
 | Ctrl+W | Close this folder |
 | Alt+1 to 9 | Select a tab in this pane |
 | Tab | Move to the next pane. On the first connection, Tab focuses a decision and Space confirms it. Enter never accepts a host key |
-| Ctrl+B | Show or put away the shelf |
+| Ctrl+B | Show or hide the sidebar |
 | Ctrl+L | Type a path or host address. Use the arrow keys to choose a folder and Tab to complete its name |
 | Backspace or Alt+↑ | Up one folder (also Command+↑ on macOS) |
 | Alt+←, Alt+→ | Back and forward (also Command+[ and Command+] on macOS) |
@@ -146,7 +154,7 @@ On macOS and Windows, hold the mouse button outside Elsewhere until the file ico
 
 To paste remote files instead, right-click the selection, choose **Copy for the file manager** and wait for the files to be ready.
 
-Follow progress in the destination folder. Open **More → Transfers** (Ctrl+J) for the queue and completed transfers. When the shelf is closed, unfinished work shows a count at the top right or a small dot on **More** when space is tight. A notification collects conflicts, failed transfers and saved edits. Choose **Review** to see what needs your attention. Dismissing the notification leaves every decision available in **Transfers**.
+Follow progress in the destination folder. Open **More → Transfers** (Ctrl+J) for the queue and completed transfers. When the sidebar is hidden, unfinished work shows a count at the top right or a small dot on **More** when space is tight. A notification collects conflicts, failed transfers and saved edits. Choose **Review** to see what needs your attention. Dismissing the notification leaves every decision available in **Transfers**.
 
 Drag the left edge of a column heading to adjust its width. In icon view, Elsewhere requests thumbnails for visible pictures up to 2 MiB on remote hosts and 24 MiB locally. Larger images keep their file icon.
 
@@ -215,7 +223,7 @@ The packager installs pinned Python wheels in a temporary environment. The DMG i
 
 `cargo test --locked` runs an encrypted client and server over memory streams with synthetic keys and files. On Linux, run `cargo build --locked` and `tests/builtin-smoke.sh` to drive the desktop against a temporary loopback server with an empty executable search path. This needs Xvfb, xauth, xdotool and Python 3. With the optional OpenSSH test tools installed, `cargo test --locked openssh_ -- --ignored` also exercises an independent server over local pipes.
 
-On Linux, `tests/tiling-smoke.sh` checks grouped SSH aliases, sending to a specific pane and reopening from an empty window. `tests/layout-smoke.sh` checks native layouts with ImageMagick and Pillow at two display scales. `tests/accessibility-smoke.sh` checks focus and checkbox state on a private AT-SPI bus using the system Python and PyGObject. `tests/drag-out-smoke.sh` drops files into a separate GTK 3 window under Xvfb with PyGObject and `gir1.2-gtk-3.0`. `tests/wayland-drag-smoke.sh` needs Sway, Chromium, Xvfb, xdotool, the OpenSSH SFTP server and a working FUSE 3 setup. It releases a file before the download completes and verifies the checksum in a local browser upload field. Run `FUSERMOUNT_PATH=/usr/bin/fusermount3 cargo test --locked shared_readers_never_see_a_partial_batch -- --ignored` to test concurrent readers against a live mount. `tests/disk-full.sh` fills a disposable 4 MiB memory filesystem and checks that a replacement can resume. It requires user and mount namespaces.
+On Linux, `tests/tiling-smoke.sh` checks grouped SSH aliases, sending to a specific pane and reopening from an empty window. `tests/layout-smoke.sh` checks native layouts with ImageMagick and Pillow at two display scales. `tests/accessibility-smoke.sh` checks mouse navigation, tab controls, focus and checkbox state on a private AT-SPI bus using the system Python and PyGObject. `tests/drag-out-smoke.sh` drops files into a separate GTK 3 window under Xvfb with PyGObject and `gir1.2-gtk-3.0`. `tests/wayland-drag-smoke.sh` needs Sway, Chromium, Xvfb, xdotool, the OpenSSH SFTP server and a working FUSE 3 setup. It releases a file before the download completes and verifies the checksum in a local browser upload field. Run `FUSERMOUNT_PATH=/usr/bin/fusermount3 cargo test --locked shared_readers_never_see_a_partial_batch -- --ignored` to test concurrent readers against a live mount. `tests/disk-full.sh` fills a disposable 4 MiB memory filesystem and checks that a replacement can resume. It requires user and mount namespaces.
 
 Run `python3 tests/automation.py` after a debug build for headless automation and interrupted-copy tests. On Linux, `tests/keychain.sh` uses a disposable D-Bus session and GNOME Keyring. The independent loopback servers in `python3 tests/protocols.py` need `pyftpdlib`, `pyOpenSSL`, `wsgidav`, `cheroot` and `moto[server]` in a Python environment. The test creates a short-lived certificate authority and trusts it only inside its test processes.
 
@@ -223,7 +231,7 @@ On Linux, `python3 tests/protocols.py --desktop` also checks an FTPS upload in G
 
 On macOS, set `SFTP_SERVER=/usr/libexec/sftp-server` for the OpenSSH tests. The [Apple Silicon validation report](docs/macos-validation.md) covers the packaged app, native desktop checks and the scope of the FTPS and Keychain tests.
 
-See the [product roadmap](docs/product-roadmap.md) for remaining work and acceptance checks.
+See the [file manager design](docs/file-manager.md) for everyday workflows and the [product roadmap](docs/product-roadmap.md) for release checks.
 
 ## Performance checks
 

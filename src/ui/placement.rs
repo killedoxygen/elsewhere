@@ -179,7 +179,6 @@ impl Desktop {
 
     fn place_tab(&mut self) {
         if let Some(plan) = self.placement.take() {
-            self.close_fields();
             self.apply(Action::NewTab(plan.source));
             self.begin_handoff(plan.source, plan);
         }

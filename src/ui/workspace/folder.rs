@@ -373,7 +373,7 @@ impl Host for Desktop {
             });
         }
         (Empty::mend_for(folder) == Some(Mend::ClearFilter)).then(|| Empty {
-            mend: Some(format!("Look below {name}").into()),
+            mend: Some(format!("Search {name} and its subfolders").into()),
             ..Empty::of(folder)
         })
     }

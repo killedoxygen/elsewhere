@@ -111,7 +111,6 @@ impl Desktop {
             self.open_menu(Menu::Panes(active), self.pane_anchor(active));
         } else if matches!(cmd, Some(Cmd::Place | Cmd::NewTab)) && !e.is_held {
             if cmd == Some(Cmd::NewTab) {
-                self.close_fields();
                 self.apply(Action::NewTab(active));
             } else {
                 self.placement_shortcut(active);

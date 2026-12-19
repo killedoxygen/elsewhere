@@ -49,7 +49,7 @@ impl Default for Preferences {
             shortcuts: Default::default(),
             folders_first: true,
             show_hidden: false,
-            shelf: false,
+            shelf: true,
             kept: Vec::new(),
             remote_pins: Vec::new(),
             kind_column: false,

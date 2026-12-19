@@ -20,7 +20,7 @@ pub(super) struct Front {
 
 impl Front {
     pub fn width(&self) -> f32 {
-        let path = if self.listing { MENU } else { 13. };
+        let path = if self.listing { MENU } else { 0. };
         let secondary = if self.leaf.is_some() {
             NAME_GAP + self.leaf_width
         } else {
@@ -31,7 +31,7 @@ impl Front {
         } else {
             REMOTE_LIMIT
         };
-        (START + ICON + self.name_width + secondary + path).min(limit)
+        (START + ICON + self.name_width + secondary + path).min(limit) + FACE
     }
 }
 
@@ -90,6 +90,26 @@ pub(super) fn folder_name(tab: &Tab) -> String {
 }
 
 impl Desktop {
+    pub(super) fn close_button(&self, id: TabId, tone: Tone, cx: &Context<Self>) -> Stateful<Div> {
+        let tab = self.app.folders.tab(id).expect("a visible tab");
+        let label = if tab.place == Place::Asking {
+            "Close tab".to_owned()
+        } else {
+            format!("Close tab, {}", self.tab_name(tab))
+        };
+        end_button(Icon::Close, tone)
+            .action(("close-tab", id), cx, Action::CloseTab(id))
+            .button_label(label)
+            .when(self.menu.is_none(), |button| {
+                let hint = if id == self.app.folders.front(self.shown()).id {
+                    self.keys("Close tab", Cmd::Close)
+                } else {
+                    "Close tab".to_owned()
+                };
+                button.hint(hint, self.palette)
+            })
+    }
+
     pub(super) fn front(&self, tab: &Tab, listing: bool) -> Front {
         let pane = &tab.folder;
         let (icon, name, leaf) = match &tab.place {
@@ -127,6 +147,8 @@ impl Desktop {
         let front = self.app.folders.front(side);
         let id = front.id;
         let path = front.folder.path.label();
+        // Keep the close target intact as the label, mark and path menu yield.
+        let width = (width - FACE).max(0.);
         // The connection title can open its own menu when window controls
         // squeeze out the icon. A folder still needs its separate path menu.
         let minimum = START
@@ -136,9 +158,9 @@ impl Desktop {
                 face.name_width
             };
         let show_menu = face.listing && width >= minimum + MENU;
-        let show_icon = width >= minimum + ICON + if show_menu { MENU } else { 5. };
+        let show_icon = width >= minimum + ICON + if show_menu { MENU } else { 0. };
         let name_space =
-            (width - START - if show_icon { ICON } else { 0. } - if show_menu { MENU } else { 5. })
+            (width - START - if show_icon { ICON } else { 0. } - if show_menu { MENU } else { 0. })
                 .max(0.);
         let (first, gap, last) = split(name_space, face.name_width, face.leaf_width);
         let mut tab = tab.pl(px(START)).overflow_hidden();
@@ -183,11 +205,13 @@ impl Desktop {
                 )
             });
         if !face.listing {
-            return tab.child(
-                self.menu_button(name, ("connection-tab", id), Menu::Tab(id), cx)
-                    .button_label(face.name.clone())
-                    .when(self.menu.is_none(), |button| button.hint(face.name, p)),
-            );
+            return tab
+                .child(
+                    self.menu_button(name, ("connection-tab", id), Menu::Tab(id), cx)
+                        .button_label("New tab options")
+                        .when(self.menu.is_none(), |button| button.hint(face.name, p)),
+                )
+                .child(self.close_button(id, tone, cx));
         }
         let tooltip = front
             .host()
@@ -215,7 +239,7 @@ impl Desktop {
                     }),
             );
         }
-        tab
+        tab.child(self.close_button(id, tone, cx))
     }
 
     pub(super) fn tab_field(

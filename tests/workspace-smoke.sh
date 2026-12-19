@@ -22,7 +22,7 @@ expect_saved() {
 }
 
 mkdir -p "$XDG_CONFIG_HOME/elsewhere"
-printf '{"dark":true}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
+printf '{"dark":true,"shelf":false}' > "$XDG_CONFIG_HOME/elsewhere/ui.json"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 
 # Remember the pair, review one-way sync, and follow a matching subfolder.
