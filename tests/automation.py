@@ -114,7 +114,12 @@ with tempfile.TemporaryDirectory() as work:
         try:
             assert json.loads(watcher.stdout.readline())["changes"] == 0
             file.write_bytes(b"watched")
-            watcher.communicate(timeout=10)
+            # Continuous writes to an excluded file must not starve the saved change.
+            for _ in range(80):
+                if watcher.poll() is not None:
+                    break
+                (source / "ignored.bin").write_bytes(b"busy")
+                time.sleep(.1)
             assert watcher.returncode == 0 and output.read_bytes() == b"watched"
         finally:
             watcher.kill()

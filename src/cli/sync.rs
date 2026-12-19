@@ -9,6 +9,7 @@ use glob::Pattern;
 use notify::{RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use std::{io::Write, path::Path, time::Duration};
+use tokio::{sync::mpsc, time::Instant};
 
 #[derive(Args, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -185,18 +186,32 @@ async fn execute_plan(ctx: &Session, jobs: Vec<Transfer>) -> Result<()> {
     };
     let mut pending = FuturesUnordered::new();
     let mut jobs = jobs.into_iter();
-    let mut outcome = Ok(());
+    let mut failures = Vec::new();
     loop {
-        while outcome.is_ok()
+        while failures.is_empty()
             && pending.len() < limit
             && let Some(job) = jobs.next()
         {
             pending.push(ctx.options.execute_job(ctx, job, false));
         }
         let Some(result) = pending.next().await else {
-            return outcome;
+            break;
         };
-        outcome = outcome.and(result);
+        if let Err(error) = result {
+            failures.push(error);
+        }
+    }
+    match failures.len() {
+        0 => Ok(()),
+        1 => Err(failures.pop().unwrap()),
+        count => {
+            use std::fmt::Write as _;
+            let mut message = format!("{count} transfers failed.");
+            for error in failures {
+                write!(message, "\n{error:#}")?;
+            }
+            anyhow::bail!(message)
+        }
     }
 }
 
@@ -204,17 +219,17 @@ async fn execute_plan(ctx: &Session, jobs: Vec<Transfer>) -> Result<()> {
 /// another comparison. Reads performed by the comparison never trigger it.
 struct Changes {
     _watch: notify::RecommendedWatcher,
-    events: tokio::sync::mpsc::Receiver<()>,
-    errors: tokio::sync::mpsc::Receiver<notify::Error>,
+    events: mpsc::Receiver<Instant>,
+    errors: mpsc::Receiver<notify::Error>,
 }
 impl Changes {
     fn start(root: &Path) -> Result<Self> {
-        let (tx, events) = tokio::sync::mpsc::channel(1);
-        let (fail, errors) = tokio::sync::mpsc::channel(1);
+        let (tx, events) = mpsc::channel(1);
+        let (fail, errors) = mpsc::channel(1);
         let mut watcher = notify::RecommendedWatcher::new(
             move |result: notify::Result<notify::Event>| match result {
                 Ok(event) if !event.kind.is_access() => {
-                    let _ = tx.try_send(());
+                    let _ = tx.try_send(Instant::now());
                 }
                 Err(e) => {
                     let _ = fail.try_send(e);
@@ -231,14 +246,40 @@ impl Changes {
         })
     }
     async fn next(&mut self) -> Result<()> {
-        let mut pending = false;
+        let mut deadline = None;
         loop {
+            let quiet = Instant::now() + Duration::from_millis(450);
+            let wake = quiet.min(deadline.unwrap_or(quiet));
             tokio::select! {
                 biased;
-                err=self.errors.recv()=>return Err(err.context("Folder watcher stopped")?.into()),
-                event=self.events.recv()=>{event.context("Folder watcher stopped")?;pending=true;}
-                _=tokio::time::sleep(Duration::from_millis(450)), if pending=>return Ok(()),
+                err = self.errors.recv() => return Err(err.context("Folder watcher stopped")?.into()),
+                _ = tokio::time::sleep_until(wake), if deadline.is_some() => return Ok(()),
+                event = self.events.recv() => {
+                    // Anchor the limit to the first change, even during a long sync.
+                    let changed = event.context("Folder watcher stopped")?;
+                    deadline.get_or_insert(changed + Duration::from_secs(2));
+                }
             }
         }
     }
+}
+
+#[tokio::test]
+async fn concurrent_failures_report_each_copy_that_failed() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let session = Session::new(Cli::try_parse_from(["elsewhere", "sites"])?.options);
+    let jobs = ["missing-first", "missing-second"].map(|name| {
+        Transfer::new(
+            Node::Local(root.path().join(name)),
+            Node::Local(root.path().join("out").join(name)),
+            Kind::File,
+        )
+    });
+    let error = execute_plan(&session, jobs.into()).await.unwrap_err();
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("missing-first") && message.contains("missing-second"),
+        "{message}"
+    );
+    Ok(())
 }
