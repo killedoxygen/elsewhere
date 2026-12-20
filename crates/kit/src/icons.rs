@@ -64,6 +64,7 @@ icons! {
     Eject: (1, 3),
     Clipboard: (8, 3),
     Bookmark: (9, 3),
+    SplitRight: (10, 3),
     Clock: (7, 3),
     Devices: (11, 3),
     Empty: (4, 3),

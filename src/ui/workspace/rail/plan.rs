@@ -70,7 +70,7 @@ mod tests {
                 let expanded = !compact && width >= tools::EXPAND_FROM;
                 let mut fixed = chrome + tools::navigation_width(expanded) + 2. * metric::CONTROL;
                 if !compact && width >= metric::COMPACT_BELOW {
-                    fixed += tools::SPLIT;
+                    fixed += metric::CONTROL;
                 }
                 for count in [1, 2, 5, 200] {
                     let p = plan(width - fixed, count, count - 1, 0);

@@ -5,7 +5,6 @@ use explorer::folder::{Mode, Nav};
 
 const DISCLOSURE: f32 = 24.;
 pub(super) const EXPAND_FROM: f32 = 480.;
-pub(super) const SPLIT: f32 = 96.;
 const ACTIVITY_GAP: f32 = 8.;
 
 pub(super) struct Tools {
@@ -40,10 +39,8 @@ impl Tools {
 
     /// Reserve the trailing controls before allocating tab slots.
     pub fn width(&self) -> f32 {
-        2. * FACE
-            + EDGE
-            + if self.split { SPLIT } else { 0. }
-            + if self.buttons { BUTTONS } else { 0. }
+        let controls = if self.split { 3. } else { 2. };
+        controls * FACE + EDGE + if self.buttons { BUTTONS } else { 0. }
     }
 
     pub fn finish(&self, d: &Desktop, mut bar: Div, free: f32, cx: &Context<Desktop>) -> Div {
@@ -65,27 +62,14 @@ impl Tools {
             bar = bar.child(d.queue_button(jobs, cx));
         }
         if self.split {
-            let panes = row().gap(px(2.)).children((0..2).map(|_| {
-                div()
-                    .w(px(6.))
-                    .h(px(12.))
-                    .rounded(px(1.5))
-                    .border_1()
-                    .border_color(p.ink_2)
-            }));
             bar = bar.child(
-                kit::control_face(panes, p)
-                    .w(px(SPLIT))
-                    .gap(px(6.))
+                control(Icon::SplitRight, p)
                     .mb(px(LIFT))
-                    .child(word("Split view").text_color(p.ink_2))
                     .tap("split-view", cx, move |d: &mut Desktop| {
                         d.split_pane(side, Axis::Columns)
                     })
                     .button_label("Split view")
-                    .rail_hint(d, || {
-                        d.keys("Open another folder side by side", Cmd::SplitRight)
-                    }),
+                    .rail_hint(d, || d.keys("Split view", Cmd::SplitRight)),
             );
         }
         let mode = d.app.pane(side).mode();

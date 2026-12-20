@@ -122,6 +122,8 @@ accessible button "Search subfolders"
 add=$(accessible position "New tab")
 nav=$(accessible position "Folder navigation")
 split=$(accessible position "Split view")
+view=$(accessible position "View, List")
+test "$((${view% *} - ${split% *}))" -eq 28
 home=$(accessible position "Close tab, Home")
 drives=$(accessible position "Filesystem")
 press "New tab"

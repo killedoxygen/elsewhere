@@ -15,7 +15,7 @@ The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, i
 
 Elsewhere starts with one tab showing **Home**, or the local folder you opened. On a fresh install the sidebar shows your usual places when the window is wide enough. Click the sidebar button to hide or show it. Elsewhere remembers your choice. **Reopen tabs on launch** restores your previous layout when enabled.
 
-Click **+** beside the last tab for another tab. In a wide window, click **Split view** to open a folder beside the first one. Select a location from the list or use **Choose a folder…**. You can also type an absolute path or `~/Documents`.
+Click **+** beside the last tab for another tab. In a wide window, click the **Split view** icon just left of **View** to open a folder beside the first one. Select a location from the list or use **Choose a folder…**. You can also type an absolute path or `~/Documents`.
 
 Click **×** on any visible tab to close it, even in the background. Closing the last tab in a pane returns its space to its neighbor. Closing the last tab in the window brings back **Where to?**
 
