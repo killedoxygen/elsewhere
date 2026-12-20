@@ -1,5 +1,15 @@
 # Elsewhere changelog
 
+## 0.0.1-rc.3 (2026-12-19)
+
+### Live sidebar search and steadier tabs
+
+Type in Search files in the sidebar to see matches in the current folder and its subfolders. Refine the name without restarting the scan. Press Enter to reveal a match or Esc to return to the folder.
+
+Tabs and toolbar buttons stay in place as you switch tabs. Open the menu beside Back for Up, Forward and enclosing folders. The Split view icon beside View opens a second pane. Right-click empty space in a folder to create a new folder.
+
+Hover over Open with… in a file’s context menu to see available apps. Use the Right and Left arrow keys to move between the two menus.
+
 ## 0.0.1-rc.2 (2026-12-19)
 
 ### Live folders, Undo and Open with
