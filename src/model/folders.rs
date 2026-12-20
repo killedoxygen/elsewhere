@@ -20,7 +20,7 @@ pub use stacks::Folders;
 pub use change::{BatchEdit, Selection};
 pub(super) use clipboard::Clipboard;
 pub(super) use export::Export;
-pub use find::Search;
+pub use find::{Hit, Search};
 pub use pictures::{Picture, PictureId, Pictures};
 pub use preview::{Preview, Versions};
 

@@ -35,6 +35,15 @@ head -c 2097152 /dev/zero > "$local_dir/Studio.bin"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 size 1240
 capture dark 1240 idle
+# Search results keep the file list's inset and baseline.
+click "$(pixels 270)" "$(pixels 116)"
+key ctrl+b
+sleep .4
+click "$(pixels 84)" "$(pixels 56)"
+xdotool type --delay 25 home
+capture dark 1240 sidebar-search
+key Escape ctrl+b
+sleep .4
 # Enter More from opposite edges. The hint belongs under the same button.
 for x in 588 608; do
     xdotool mousemove --window "$win" "$(pixels "$x")" "$(pixels 18)"

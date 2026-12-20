@@ -306,6 +306,7 @@ impl Desktop {
 
     /// Turn a side's tab into a field holding its path, written from home where it can be.
     pub(in crate::ui) fn open_path(&mut self, side: PaneId) {
+        self.close_search(side);
         let pane = self.app.pane(side);
         let path = words::paths::shorten(&pane.path.label(), &pane.home.label());
         self.app.folders.focus(side);

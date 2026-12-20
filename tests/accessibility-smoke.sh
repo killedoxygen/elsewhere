@@ -142,7 +142,9 @@ accessible button "Edit path $HOME/Documents"
 test "$(accessible position "Close tab, Documents")" = "$draft"
 press "Close tab, Home"
 test "$(accessible position "New tab")" = "$add"
-press "New folder"
+key ctrl+shift+F10
+accessible "menu item" "New folder…"
+key n e w Return
 xdotool type --delay 40 Example
 key Return
 accessible "list item" "Example"
@@ -168,6 +170,26 @@ test -d "$HOME/Documents/Example"
 echo outside > "$HOME/Documents/Outside.txt"
 accessible "list item" "Outside.txt"
 mv "$HOME/Documents/Outside.txt" "$HOME/Documents/Renamed.txt"
+accessible "list item" "Renamed.txt"
+# Search is live. Refining in the sidebar keeps the surrounding places visible.
+echo deep > "$HOME/Documents/Example/Notes.txt"
+press "Search subfolders"
+xdotool type --delay 25 '.TXT'
+accessible button "Reveal Renamed.txt"
+accessible button "Reveal Notes.txt"
+accessible button "Documents" SELECTED
+key ctrl+a
+xdotool type --delay 25 'no*.txt'
+accessible "status bar" "1 match"
+accessible button "Reveal Notes.txt" SELECTED
+key Return
+accessible "list item" "Notes.txt" SELECTED
+key alt+Left
+accessible button "Edit path $HOME/Documents"
+key ctrl+shift+f
+xdotool type --delay 15 'missing'
+accessible "status bar" "No matches"
+press "Close search"
 accessible "list item" "Renamed.txt"
 # Open once in a different app. The filename survives desktop-entry expansion.
 csv="$HOME/Documents/Budget #1 & April.csv"
@@ -291,6 +313,7 @@ press "Hide sidebar"
 stop_workspace
 
 mkdir -p "$root/studio/Documents"
+echo deep > "$remote/assets/Remote-search.csv"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 press "Show sidebar"
 accessible button "sites on studio" SELECTED
@@ -311,6 +334,10 @@ accessible button "Edit path studio $root/studio/Documents"
 accessible button "Edit path $local_dir"
 press "Back"
 accessible button "sites on studio" SELECTED
+key ctrl+shift+f
+xdotool type --delay 25 'remote-search'
+accessible button "Reveal Remote-search.csv" SELECTED
+key Escape
 press "Hide sidebar"
 accessible "button" "Folder navigation"
 accessible "button" "View, List"

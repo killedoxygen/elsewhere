@@ -183,12 +183,7 @@ impl Desktop {
             match key {
                 "escape" => self.clear_filter(side),
                 "enter" | "down" => self.focus.focus(w, cx),
-                "tab" => {
-                    // The same words, looked for in everything below.
-                    let pattern = format!("*{}*", self.view.rail_input.text);
-                    self.clear_filter(side);
-                    self.look_below(side, &pattern);
-                }
+                _ if key == "tab" || cmd == Some(Cmd::Find) => self.search_filter(side),
                 _ => return,
             }
         } else if key == "tab" {
@@ -198,7 +193,16 @@ impl Desktop {
         } else if self.comparing() {
             self.compare_key(key, command);
         } else if self.searching(front) {
-            self.match_key(active, key, command);
+            if cmd == Some(Cmd::Find) || key == "f" && command {
+                self.open_search(active);
+            } else if cmd == Some(Cmd::Refresh) || key == "f5" {
+                self.apply(Action::Refresh(active));
+            } else if let Some(cmd @ (Cmd::GoTo | Cmd::Back | Cmd::Forward | Cmd::NewFolder)) = cmd
+            {
+                self.pane_command(active, cmd);
+            } else if !self.match_key(active, key) {
+                return;
+            }
         } else if stage == Stage::Open {
             if !self.file_key(e, cmd, w, cx) {
                 return;
@@ -255,7 +259,7 @@ impl Desktop {
                 self.view.zoom = !self.view.zoom;
             }
             Cmd::GoTo => self.open_path(side),
-            Cmd::Find => self.ask(Dialog::Find(side), ""),
+            Cmd::Find => self.open_search(side),
             Cmd::Filter => self.filter(side),
             Cmd::NewFolder => self.name_new(side, Named::Folder),
             Cmd::NewFile => self.name_new(side, Named::File),

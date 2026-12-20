@@ -19,6 +19,19 @@ dark = theme == "dark"
 def inspect(frame):
     # The surface at the end of the last row identifies the actual theme.
     r, g, b = frame.getpixel((w - int(14 * scale), h - int(20 * scale)))
+    if state == "sidebar-search":
+        def red(x, y):
+            return frame.getpixel((round(x * scale), round(y * scale)))[0]
+
+        # A six-point gutter on both sides of the active file pane.
+        for edge, inside in ((210, 216), (721, 716)):
+            assert red(inside, 80) - red(edge, 80) > 18, (name, edge)
+        # The first character of "home" starts at the same x as place names.
+        text = frame.crop(tuple(round(v * scale) for v in (39, 48, 82, 64)))
+        first = next((x for x in range(text.width)
+                      if any(text.getpixel((x, y))[0] > 120 for y in range(text.height))), None)
+        assert first is not None and 4 <= first / scale <= 8, (name, first)
+        return
     if state == "toolbar-hint":
         # A 28-point hint sits six points below More, centred at x=598.
         for x in (560, 636):
@@ -66,7 +79,7 @@ def inspect(frame):
         # In a draft, folder commands dim in their usual positions.
         # New tab and More remain available throughout.
         add = 400 if state == "picker" else 238
-        for center in (22, 48, add, 514, 542, 570, 598):
+        for center in (22, 48, add, 570, 598):
             slot = part(center - 11, 6, center + 11, 30)
             high = slot.getextrema()[0][1]
             if center in (add, 598):
@@ -221,9 +234,7 @@ def inspect(frame):
 
         for add, right in ((272, 620), (858, 1240)):
             assert rail_ink(add - 12, add + 12) > 12 * scale ** 2, name
-            assert rail_ink(right - 148, right - 120) == 0, name
-            assert rail_ink(right - 120, right - 92) > 12 * scale ** 2, name
-            assert rail_ink(right - 92, right - 64) > 12 * scale ** 2, name
+            assert rail_ink(right - 148, right - 64) == 0, name
             assert rail_ink(right - 64, right - 36) > 12 * scale ** 2, name
             assert rail_ink(right - 36, right - 8) > 4 * scale ** 2, name
         # There must be no solid band of local or remote colour underneath.

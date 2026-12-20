@@ -65,6 +65,9 @@ impl Desktop {
         if transfers {
             return side.child(Reveal::Next.show("queue-in-shelf", self.transfers_list(cx)));
         }
+        if self.settings.is_none() {
+            side = side.child(self.search_field(self.shown(), cx).mt(px(4.)).mb(px(6.)));
+        }
         side = side.child(Reveal::Back.show("places-back", self.places(cx)));
         let crossing = self.transfer_badge();
         let mut queue = entry(Icon::Transfers, "Transfers", false, p);

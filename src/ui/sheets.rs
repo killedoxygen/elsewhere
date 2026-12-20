@@ -137,14 +137,6 @@ impl Desktop {
         let mut danger = false;
         let mut after = None;
         let submit: SharedString = match &dialog {
-            Dialog::Find(side) => {
-                let name = app.pane(*side).path.leaf();
-                body = body.child(self.sentence(
-                    format!("Search {name} and its subfolders"),
-                    "Enter part of a name. Use * for any text or ? for one character.",
-                ));
-                "Search".into()
-            }
             Dialog::Rename(items) => {
                 let count = items.names.len();
                 body = body
@@ -326,12 +318,6 @@ impl Desktop {
         let value = self.view.prompt.text.clone();
         let action = match dialog {
             Dialog::Install => return self.submit_install(),
-            Dialog::Find(side) => {
-                if value.trim().is_empty() {
-                    return self.app.notice("Say what to look for.");
-                }
-                return self.look_below(side, value.trim());
-            }
             Dialog::Rename(items) => {
                 let plan = match items.plan_rename(&value, &self.view.second) {
                     Ok(plan) => plan,

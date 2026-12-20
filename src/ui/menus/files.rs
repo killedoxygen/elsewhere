@@ -338,6 +338,7 @@ impl Desktop {
 
     /// Turn a side's tab into its filter field.
     pub(in crate::ui) fn filter(&mut self, side: PaneId) {
+        self.close_search(side);
         if let Some((other, RailField::Filter)) = self.view.rail
             && other != side
         {

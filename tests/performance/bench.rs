@@ -61,6 +61,57 @@ fn pane() {
     });
 }
 
+#[test]
+#[ignore = "performance measurement with 50,001 temporary files"]
+fn sidebar_search() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    fs::write(root.join("Budget.csv"), [])?;
+    for i in 0..100 {
+        let dir = root.join(format!("project{i:03}"));
+        fs::create_dir(&dir)?;
+        for j in 0..500 {
+            fs::write(dir.join(format!("Budget forecast {i:03}-{j:03}.csv")), [])?;
+        }
+    }
+    let mut app = crate::model::Model::for_test();
+    let side = app.folders.active;
+    app.pane_mut(side).loaded(
+        Nav::Go,
+        Location::Local(root.into()),
+        engine::files::read_local(root, false)?,
+    );
+    for (text, count) in [
+        ("Budget", 50_001),
+        ("Budget forecast 023", 500),
+        ("Budget forecast 023-041", 1),
+    ] {
+        let start = Instant::now();
+        let mut first = None;
+        app.find(side, text.to_owned());
+        loop {
+            app.update();
+            let search = app.search.as_ref().unwrap();
+            if first.is_none() && !search.rows.is_empty() {
+                first = Some(start.elapsed());
+            }
+            if let Some(result) = &search.result {
+                let elapsed = start.elapsed();
+                assert!(result.is_ok(), "{result:?}");
+                assert_eq!(search.rows.len(), count);
+                println!(
+                    "{text:?} first {:?}, all {count} in {elapsed:?}",
+                    first.unwrap()
+                );
+                break;
+            }
+            assert!(start.elapsed().as_secs() < 30);
+            std::thread::sleep(std::time::Duration::from_micros(100));
+        }
+    }
+    Ok(())
+}
+
 async fn session(delay: u32, root: &std::path::Path) -> Result<Engine> {
     let server =
         std::env::var_os("SFTP_SERVER").unwrap_or_else(|| "/usr/lib/openssh/sftp-server".into());

@@ -154,7 +154,6 @@ start_workspace "$local_dir" 'studio:~/sites/Atlas'
 click 270 116
 key ctrl+shift+f
 xdotool type 'nested.txt'
-key Return
 sleep 0.5
 key Return
 sleep 0.5

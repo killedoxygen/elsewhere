@@ -50,7 +50,12 @@ impl Model {
         for side in panes {
             let tab = self.folders.front(side);
             let id = tab.id;
-            if self.stage(id) != Stage::Open || self.search.as_ref().is_some_and(|s| s.tab == id) {
+            if self.stage(id) != Stage::Open
+                || self
+                    .search
+                    .as_ref()
+                    .is_some_and(|s| s.tab == id && !s.query.trim().is_empty())
+            {
                 continue;
             }
             if let Location::Local(root) = &tab.folder.path {

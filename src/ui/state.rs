@@ -30,7 +30,6 @@ pub enum Dialog {
         source: engine::Side,
         both: bool,
     },
-    Find(PaneId),
     /// Change part of several names at once.
     Rename(Arc<Selection>),
     Sites,
@@ -125,6 +124,7 @@ pub enum Field {
     /// The "Where to?" field of a tab that is asking.
     Address(TabId),
     Rail(PaneId, RailField),
+    Find(TabId),
     /// A name being typed in a row.
     Name(TabId),
     /// Search and inline edits belong to the Settings page.
@@ -192,6 +192,7 @@ pub struct View {
     pub name_input: Draft,
     /// Hand the "Where to?" field the keyboard on the next frame.
     pub focus_address: Focus,
+    pub focus_find: Focus,
     /// The user asked to see tailnet devices. Nothing is read from Tailscale before that.
     pub tailnet: bool,
     /// Show the focused pane alone without changing the saved splits.

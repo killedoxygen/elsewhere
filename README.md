@@ -87,7 +87,9 @@ Click **Back** to return to the last folder you visited. Open the dropdown besid
 
 Elsewhere watches visible local folders for changes from other apps. While you type a new name, use a menu or drag a file, it waits to update the rows. It checks visible remote folders every 30 seconds while the window is active. Use **Refresh** for an immediate check.
 
-Use **New folder** and **Search subfolders** on the right. In narrow panes those commands move to **More**. Press **F10** and choose **Path** to open the navigation menu with the keyboard.
+Right-click empty space in a folder and choose **New folder…**, or press **Ctrl+Shift+N**. The command is also in **More**. Press **F10** and choose **Path** to open the navigation menu with the keyboard.
+
+Type in **Search files** at the top of the sidebar to search the active folder and its subfolders. Results appear as you type. Names match regardless of case. Use `*` for any text and `?` for one character. Click a result or press **Enter** to reveal it in its folder. Press **Esc** to return. With the sidebar hidden, **Ctrl+Shift+F** or **More → Search subfolders…** opens the same field above the files.
 
 On the right, **View** switches between List, Icons, Tree and Columns. Choose **More → Both folders** to compare, pair or swap the two most recently focused panes.
 

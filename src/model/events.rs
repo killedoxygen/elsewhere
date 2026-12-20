@@ -33,7 +33,7 @@ pub(super) enum Event {
     Replayed(undo::Replay),
     /// A visible thumbnail or a negative cache entry.
     Picture(PictureId, Option<image::RgbaImage>),
-    Found(u64, engine::search::Batch),
+    Found(u64, usize, Vec<Arc<folders::Hit>>),
     SearchFinished(u64, Result<()>),
     Finished {
         index: usize,
@@ -151,10 +151,10 @@ impl Model {
                     self.finished(index, id, result, interrupted);
                     finished = true;
                 }
-                Event::Found(id, batch) => {
+                Event::Found(id, scanned, hits) => {
                     if let Some(search) = self.search.as_mut().filter(|s| s.id == id) {
-                        search.rows.extend(batch.hits);
-                        search.scanned = batch.folders;
+                        search.rows.extend(hits);
+                        search.scanned = scanned;
                     }
                 }
                 Event::SearchFinished(id, result) => {

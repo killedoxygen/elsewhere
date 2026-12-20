@@ -130,6 +130,12 @@ impl Desktop {
                     }
                     this.view.rail_input.text = text;
                 }
+                Some(Field::Find(id)) => {
+                    let side = this.shown();
+                    if this.app.folders.front(side).id == id && this.searching(id) {
+                        this.refine_search(side, text);
+                    }
+                }
                 Some(Field::Name(_)) => this.view.name_input.text = text,
                 Some(Field::SettingsSearch) => {
                     if let Some(page) = &mut this.settings {
@@ -418,7 +424,6 @@ impl Desktop {
                 Dialog::Rename(_) => "Part of each name",
                 Dialog::SiteAddress(_) => "Server address",
                 Dialog::SiteName(..) => "Site name",
-                Dialog::Find(_) => "*.txt",
                 Dialog::Pin => "Pair name",
                 _ => return None,
             };
@@ -450,6 +455,14 @@ impl Desktop {
             return Some(v.rail_input.input(Field::Rail(side, field), field.hint()));
         }
         let tab = self.app.folders.front(self.app.folders.active);
+        if let Some(search) = self.app.search.as_ref().filter(|s| s.tab == tab.id) {
+            return Some((
+                Field::Find(tab.id),
+                &search.query,
+                &mut v.focus_find,
+                workspace::FIND_HINT,
+            ));
+        }
         (self.app.stage(tab.id) == Stage::Asking).then_some((
             Field::Address(tab.id),
             &tab.ask.address,
@@ -533,6 +546,7 @@ impl Render for Desktop {
                 .folders
                 .tab(s.tab)
                 .is_some_and(|t| t.shows(&s.root))
+                || self.app.stage(s.tab) != Stage::Open
                 || self.comparing()
         }) {
             self.app.search = None;

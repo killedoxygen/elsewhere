@@ -168,6 +168,11 @@ impl Desktop {
             self.leave_settings();
             self.close_fields();
         }
+        if let Action::Navigate(side, _) | Action::History(side, _) | Action::Reveal(side, ..) =
+            &action
+        {
+            self.close_search(*side);
+        }
         self.perform(action);
         // A change of layout or of selection can call for folders beside the one in front.
         self.app.read_branches();
@@ -199,7 +204,12 @@ impl Desktop {
             }
             Action::Refresh(side) => {
                 self.apps.refresh();
-                app.refresh(side)
+                app.refresh(side);
+                if self.searching(self.app.folders.front(side).id)
+                    && let Some(search) = self.app.search.take()
+                {
+                    self.refine_search(side, search.query);
+                }
             }
             Action::SelectAll(side) => app.pane_mut(side).select_all(),
             Action::Deselect(side) => app.pane_mut(side).clear_selection(),
@@ -505,6 +515,7 @@ impl Desktop {
         }
         if let Some(id) = folders.showing(&folder).map(|tab| tab.id) {
             self.apply(Action::Bring(id));
+            self.close_search(self.shown());
             if let Some(name) = reveal {
                 self.apply(Action::Reveal(
                     self.app.folders.active,

@@ -68,9 +68,7 @@ mod tests {
                     continue;
                 }
                 let expanded = !compact && width >= tools::EXPAND_FROM;
-                let mut fixed = chrome
-                    + tools::navigation_width(expanded)
-                    + if expanded { 4. } else { 2. } * metric::CONTROL;
+                let mut fixed = chrome + tools::navigation_width(expanded) + 2. * metric::CONTROL;
                 if !compact && width >= metric::COMPACT_BELOW {
                     fixed += tools::SPLIT;
                 }

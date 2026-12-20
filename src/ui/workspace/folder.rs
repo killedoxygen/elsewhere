@@ -78,6 +78,7 @@ impl Desktop {
     /// Start typing the name of something new in the folder in front on one side. In a
     /// tree it goes into the opened folder the focus is on, or the one the focus is in.
     pub(in crate::ui) fn name_new(&mut self, side: PaneId, what: Named) {
+        self.close_search(side);
         let tab = self.app.folders.front(side);
         let pane = &tab.folder;
         let within = pane
@@ -423,6 +424,7 @@ impl Host for Desktop {
             } => self.drop_files(key, files, onto, moving),
             _ if !self.app.folders.is_front(key) => (),
             Intent::Focus => {
+                self.close_search(side);
                 if self.view.naming.is_some() {
                     self.finish_naming(true);
                 }
@@ -472,11 +474,7 @@ impl Host for Desktop {
                     return self.apply(Action::History(side, explorer::folder::Nav::Back));
                 }
                 match Empty::mend_for(folder) {
-                    Some(Mend::ClearFilter) => {
-                        let pattern = format!("*{}*", folder.search);
-                        self.clear_filter(side);
-                        self.look_below(side, &pattern);
-                    }
+                    Some(Mend::ClearFilter) => self.search_filter(side),
                     Some(Mend::ShowHidden) => self.apply(Action::ToggleHidden(side)),
                     None => (),
                 }

@@ -9,6 +9,7 @@ mod seam;
 mod shelf;
 
 pub(super) use corner::CORNER_CLEARANCE;
+pub(super) use find::FIND_HINT;
 pub(super) use landing::Landing;
 pub(super) use rail::RAIL;
 
@@ -99,13 +100,15 @@ impl Desktop {
                         None => area.child(self.where_to(side, page, cx)),
                     }
                 }
-                Stage::Open if self.searching(id) => {
-                    area.child(Reveal::Inline.show(("search", id), self.search_results(side, cx)))
-                }
+                Stage::Open if self.has_query(id) => area.child(self.search_results(side, cx)),
                 Stage::Open | Stage::Lost => {
-                    let area = area
-                        .child(view::headings(self, id, cx))
-                        .child(div().flex_1().min_h_0().child(view::folder(self, id, cx)));
+                    if self.searching(id) && !self.search_in_shelf(side) {
+                        area = area.child(self.search_field(side, cx).mx(px(8.)).my(px(2.)));
+                    } else {
+                        area = area.child(view::headings(self, id, cx));
+                    }
+                    let area =
+                        area.child(div().flex_1().min_h_0().child(view::folder(self, id, cx)));
                     if stage == Stage::Lost {
                         area.child(Reveal::Inline.show(("lost", id), self.lost(side, cx)))
                     } else {

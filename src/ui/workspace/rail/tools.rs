@@ -23,10 +23,7 @@ impl Tools {
         let l = &d.layout;
         let top = rect.y == 0.;
         let last = top && rect.x + rect.width >= l.width - 0.5;
-        let browsing = !editing
-            && d.app.listing(side)
-            && !d.comparing()
-            && !d.searching(d.app.folders.front(side).id);
+        let browsing = !editing && d.app.listing(side) && !d.comparing();
         Self {
             side,
             browsing,
@@ -43,8 +40,7 @@ impl Tools {
 
     /// Reserve the trailing controls before allocating tab slots.
     pub fn width(&self) -> f32 {
-        let controls = if self.expanded { 4. } else { 2. };
-        controls * FACE
+        2. * FACE
             + EDGE
             + if self.split { SPLIT } else { 0. }
             + if self.buttons { BUTTONS } else { 0. }
@@ -92,26 +88,8 @@ impl Tools {
                     }),
             );
         }
-        if self.expanded {
-            for (icon, cmd) in [(Icon::NewFolder, Cmd::NewFolder), (Icon::Search, Cmd::Find)] {
-                if !self.browsing {
-                    bar = bar.child(disabled(glyph(icon, p.ink_2)).mb(px(LIFT)));
-                    continue;
-                }
-                bar = bar.child(
-                    control(icon, p)
-                        .mb(px(LIFT))
-                        .tap((cmd.title(), side.0), cx, move |d: &mut Desktop| {
-                            d.app.folders.focus(side);
-                            d.pane_command(side, cmd);
-                        })
-                        .button_label(cmd.title())
-                        .rail_hint(d, || d.keys(cmd.title(), cmd)),
-                );
-            }
-        }
         let mode = d.app.pane(side).mode();
-        if self.browsing {
+        if self.browsing && !d.searching(d.app.folders.front(side).id) {
             bar = bar.child(
                 d.menu_button(
                     kit::control_face(layout_glyph(mode, p.ink_2), p),
