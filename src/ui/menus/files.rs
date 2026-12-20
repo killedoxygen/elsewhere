@@ -216,11 +216,7 @@ impl Desktop {
             m.add(m.bound(Icon::Open, open, Cmd::Open), move |d| {
                 d.app.open_local(target.clone())
             });
-            let at = self.menu.unwrap().1;
-            let item = m.item(Icon::Stepper, "Open with…");
-            m.command(item, None, move |d, _, cx| {
-                d.open_with(file.clone(), at, cx)
-            });
+            self.open_with_item(m, file);
         } else if !several {
             m.bound_action(Icon::Open, "Open", Cmd::Open, Action::Open(side, row));
         }

@@ -35,6 +35,19 @@ impl Place {
     }
 }
 
+/// A pin inside Documents takes precedence over Documents, Home and the drive.
+pub(in crate::ui) fn nearest(places: &[Place], folder: &Node) -> Option<usize> {
+    let mut best: Option<usize> = None;
+    for (index, place) in places.iter().enumerate() {
+        if folder.at_or_within(&place.node)
+            && best.is_none_or(|i| place.node.within(&places[i].node))
+        {
+            best = Some(index);
+        }
+    }
+    best
+}
+
 /// Keep local directory checks out of the render loop.
 pub fn all(kept: &[PathBuf]) -> Vec<Place> {
     let mut places = Vec::new();

@@ -28,8 +28,10 @@ from gi.repository import Atspi, GLib
 Atspi.init()
 window, role, name, *states = sys.argv[1:]
 click = role == "click"
-position = role == "position"
-if click or position:
+position = role in ("position", "menu-position")
+if role == "menu-position":
+    role = "menu item"
+elif click or position:
     role = "button"
 
 
@@ -116,10 +118,25 @@ EOF
 start_workspace
 accessible button "Edit path $HOME"
 accessible button "Search subfolders"
+# Switching tabs changes selection, never the positions of their close
+# buttons, the shared controls, or the sidebar below the places list.
+add=$(accessible position "New tab")
+split=$(accessible position "Split view")
+home=$(accessible position "Close tab, Home")
+drives=$(accessible position "Filesystem")
 press "New tab"
 accessible button "Choose a folder"
+test "$(accessible position "New tab")" = "$add"
+test "$(accessible position "Split view")" = "$split"
+test "$(accessible position "Close tab, Home")" = "$home"
+draft=$(accessible position "Close tab")
+key alt+1
+accessible button "Edit path $HOME"
+test "$(accessible position "Close tab")" = "$draft"
+key alt+2
 press "Documents"
 accessible button "Edit path $HOME/Documents"
+test "$(accessible position "Close tab, Documents")" = "$draft"
 press "Close tab, Home"
 press "New folder"
 xdotool type --delay 40 Example
@@ -156,6 +173,10 @@ key Home Down shift+F10
 accessible "menu item" "Open in Sheet Test"
 key Home Down
 focus "menu item" "Open with…"
+key Right
+focus "menu item" "Sheet Test"
+key Left
+focus "menu item" "Open with…"
 key Return
 accessible "menu item" "Quill Test"
 key Home
@@ -165,10 +186,27 @@ focus "menu item" "Quill Test"
 key Return
 printf '%s\n' "$csv" > "$root/expected"
 expect_file "$root/Quill.received" "$root/expected"
+# Cross the next parent command diagonally, then pause inside the submenu
+# long enough to catch a delayed dismissal. Only the app needs a click.
+rm "$root/Quill.received"
+key shift+F10
+read -r x y < <(accessible menu-position "Open with…")
+xdotool mousemove --window "$win" "$x" "$y"
+read -r app_x app_y < <(accessible menu-position "Quill Test")
+xdotool mousemove --window "$win" "$((x + (app_x - x) / 3))" "$((y + 24))"
+sleep .1
+xdotool mousemove --window "$win" "$app_x" "$app_y"
+sleep .4
+accessible "menu item" "Open in Sheet Test"
+accessible "menu item" "Quill Test"
+[[ ! -e "$root/Quill.received" && ! -e "$root/Sheet.received" ]]
+xdotool click 1
+expect_file "$root/Quill.received" "$root/expected"
 key Return
 expect_file "$root/Sheet.received" "$root/expected"
 rm "$csv"
-press "Go to $HOME"
+press "Show path and enclosing folders"
+key h o m e Return
 accessible button "Edit path $HOME"
 press "Back"
 accessible button "Edit path $HOME/Documents"
@@ -186,16 +224,22 @@ accessible button "Edit path $HOME"
 press "Close tab"
 press "Close tab, Home"
 accessible button "Open Home"
-# A deep path keeps its nearest parent visible and offers the rest in the menu.
+# A deep path has the same controls. The chevron lists every enclosing folder.
 deep="$HOME/Documents/Long-project-directory/Financial-statements/Quarterly-reviews/Source-materials/Original-drafts"
 mkdir -p "$deep"
 xdotool type --delay 8 "$deep"
 key Return
-press "Show earlier folders"
+accessible button "Edit path $deep"
+test "$(accessible position "New tab")" = "$add"
+test "$(accessible position "Close tab, Original-drafts")" = "$home"
+test "$(accessible position "Filesystem")" = "$drives"
+accessible button "Documents" SELECTED
+press "Show path and enclosing folders"
 accessible "menu item" "Documents"
-key Escape
-press "Go to ${deep%/*}"
-press "Edit current path ${deep%/*}"
+key s o u Return
+press "Edit path ${deep%/*}"
+test "$(accessible position "New tab")" = "$add"
+test "$(accessible position "Close field")" = "$home"
 xdotool type --delay 35 "$HOME/Documents"
 key Return
 accessible "list item" "Example"
@@ -226,11 +270,16 @@ stop_workspace
 mkdir -p "$root/studio/Documents"
 start_workspace "$local_dir" 'studio:~/sites/Atlas'
 press "Show sidebar"
-accessible button "Atlas on studio" SELECTED
+accessible button "sites on studio" SELECTED
 press "Show folders on archive"
 accessible button "Home on archive"
 test ! -e "$root/archive.pid"
 press "Hide folders on archive"
+# Moving a connected tab into the background must leave its shortcuts in place.
+key ctrl+shift+t
+accessible button "Choose a folder"
+accessible button "Documents on studio"
+key ctrl+w
 press "Hide folders on studio"
 accessible button "studio" SELECTED
 press "Show folders on studio"
@@ -238,7 +287,7 @@ press "Documents on studio"
 accessible button "Edit path studio $root/studio/Documents"
 accessible button "Edit path $local_dir"
 press "Back"
-accessible button "Atlas on studio" SELECTED
+accessible button "sites on studio" SELECTED
 press "Hide sidebar"
 accessible "button" "Up one folder"
 accessible "button" "View, List"
@@ -268,15 +317,16 @@ accessible "menu item" "Split left"
 accessible "menu item" "Undo direction"
 key Escape Escape
 focus "list item" "Home.txt" SELECTED
+read -r add_x add_y < <(accessible position "New tab")
 # The add key previews the same destination when dragged. Dropping back
 # in the middle keeps the selection. A corner still opens just one pane.
-pick_up 274 18
+pick_up "$add_x" "$add_y"
 drag_to 310 680
 accessible "button" "Open new pane"
 drag_to 310 370
 xdotool mouseup 1
 focus "list item" "Home.txt" SELECTED
-pick_up 274 18
+pick_up "$add_x" "$add_y"
 drag_to 570 64
 xdotool mouseup 1
 accessible "button" "Close tab"

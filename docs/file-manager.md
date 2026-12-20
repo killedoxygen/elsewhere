@@ -16,7 +16,7 @@ The [folder watcher](../src/model/live.rs) shares subscriptions across visible l
 
 The [operation history](../src/model/undo.rs) records completed local changes. Undoing a new file, folder or copy uses the system Trash. **Put Back** uses [a receipt for an individual item](../crates/engine/src/files/bin.rs) so two files deleted from the same path can be distinguished. A conflicting name stops the restore. On macOS in-app recovery covers items trashed through Elsewhere.
 
-Dragging copies by default. Shift requests a move within Elsewhere. Local moves on the same disk use a rename. Copies across devices must finish verification before source removal. Tabs, the sidebar and clickable breadcrumbs keep destinations within reach. People can reorder pins and eject removable drives. Saved choices and available devices belong in the picker. Recent files and destinations stay out.
+Dragging copies by default. Shift requests a move within Elsewhere. Local moves on the same disk use a rename. Copies across devices must finish verification before source removal. Tabs and sidebar shortcuts stay in place as you browse. The tab chevron lists enclosing folders. People can reorder pins and eject removable drives. Saved choices and available devices belong in the picker. Recent files and destinations stay out.
 
 ## What I would build next
 

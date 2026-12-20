@@ -10,7 +10,7 @@ mod shelf;
 
 pub(super) use corner::CORNER_CLEARANCE;
 pub(super) use landing::Landing;
-pub(super) use rail::{RAIL, RailMotion};
+pub(super) use rail::RAIL;
 
 use super::layout::Rect;
 use super::*;
@@ -20,7 +20,7 @@ impl Desktop {
     /// The shelf, then for each side on show its rail and under it whatever the tab in
     /// front is showing. When comparing, the two sides share one list under both rails.
     pub(super) fn workspace(&mut self, w: &Window, cx: &mut Context<Self>) -> Div {
-        self.rails
+        self.first_tab
             .retain(|pane, _| self.layout.panes.iter().any(|(id, _)| id == pane));
         let l = &self.layout;
         let p = self.palette;
@@ -47,7 +47,7 @@ impl Desktop {
             let width = rect.width;
             let id = self.app.folders.front(side).id;
             if comparing {
-                rails = rails.child(self.rail(side, rect, w, cx));
+                rails = rails.child(self.rail(side, rect, cx));
                 headings = headings.child(
                     div()
                         .w(px(width))
@@ -122,7 +122,7 @@ impl Desktop {
                     .h(px(rect.height))
                     .bg(p.surface)
                     .overflow_hidden()
-                    .child(self.rail(side, rect, w, cx))
+                    .child(self.rail(side, rect, cx))
                     .child(area),
             );
         }

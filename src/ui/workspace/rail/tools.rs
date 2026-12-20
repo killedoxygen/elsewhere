@@ -10,8 +10,8 @@ const ACTIVITY_GAP: f32 = 8.;
 
 pub(super) struct Tools {
     side: PaneId,
-    pub browsing: bool,
-    pub expanded: bool,
+    browsing: bool,
+    expanded: bool,
     split: bool,
     top: bool,
     last: bool,
@@ -31,8 +31,10 @@ impl Tools {
             side,
             browsing,
             // Tight panes still offer history in the path menu and commands in More.
-            expanded: browsing && !l.compact && rect.width >= EXPAND_FROM,
-            split: browsing && !d.app.folders.multiple() && rect.width >= metric::COMPACT_BELOW,
+            expanded: !l.compact && rect.width >= EXPAND_FROM,
+            split: !d.app.folders.empty()
+                && !d.app.folders.multiple()
+                && rect.width >= metric::COMPACT_BELOW,
             top,
             last,
             buttons: last && d.chrome.buttons,
@@ -41,47 +43,40 @@ impl Tools {
 
     /// Reserve the trailing controls before allocating tab slots.
     pub fn width(&self) -> f32 {
-        let controls = if self.expanded {
-            4.
-        } else if self.browsing {
-            2.
-        } else {
-            1.
-        };
+        let controls = if self.expanded { 4. } else { 2. };
         controls * FACE
             + EDGE
             + if self.split { SPLIT } else { 0. }
             + if self.buttons { BUTTONS } else { 0. }
     }
 
-    pub fn finish(&self, d: &Desktop, mut bar: Div, free: f32, cx: &Context<Desktop>) -> Div {
+    pub fn finish(
+        &self,
+        d: &Desktop,
+        mut bar: Div,
+        free: f32,
+        add: bool,
+        cx: &Context<Desktop>,
+    ) -> Div {
         let p = d.palette;
         let side = self.side;
-        // Keep a draggable title bar on either side of the optional path.
-        let grip = |name: &'static str| {
-            let id = (name, side.0);
-            if self.top {
-                kit::window::grip(id, cx)
-            } else {
-                div().flex_1().id(id)
-            }
-        };
-        bar = bar.child(grip("grip"));
+        let grip = ("grip", side.0);
+        bar = bar.child(if self.top {
+            kit::window::grip(grip, cx)
+        } else {
+            div().flex_1().id(grip)
+        });
         let jobs = if self.last && d.layout.shelf == 0. {
             d.transfer_badge()
         } else {
             0
         };
         let activity = activity(jobs, free);
-        let queue = matches!(activity, Activity::Button);
-        let room = free - 2. * (FACE + EDGE) - if queue { QUEUE + ACTIVITY_GAP } else { 0. };
-        if self.expanded
-            && let Some(path) = d.breadcrumbs(side, room, cx)
-        {
-            bar = bar.child(path).child(grip("after-path"));
-        }
-        if queue {
+        if activity == Activity::Button {
             bar = bar.child(d.queue_button(jobs, cx));
+        }
+        if add {
+            bar = bar.child(d.add_tab(side, cx));
         }
         if self.split {
             let panes = row().gap(px(2.)).children((0..2).map(|_| {
@@ -109,6 +104,10 @@ impl Tools {
         }
         if self.expanded {
             for (icon, cmd) in [(Icon::NewFolder, Cmd::NewFolder), (Icon::Search, Cmd::Find)] {
+                if !self.browsing {
+                    bar = bar.child(disabled(glyph(icon, p.ink_2)).mb(px(LIFT)));
+                    continue;
+                }
                 bar = bar.child(
                     control(icon, p)
                         .mb(px(LIFT))
@@ -121,8 +120,8 @@ impl Tools {
                 );
             }
         }
+        let mode = d.app.pane(side).mode();
         if self.browsing {
-            let mode = d.app.pane(side).mode();
             bar = bar.child(
                 d.menu_button(
                     kit::control_face(layout_glyph(mode, p.ink_2), p),
@@ -134,6 +133,8 @@ impl Tools {
                 .button_label(format!("View, {}", mode.label()))
                 .rail_hint(d, || format!("Change view ({})", mode.label())),
             );
+        } else {
+            bar = bar.child(disabled(layout_glyph(mode, p.ink_2)).mb(px(LIFT)));
         }
 
         let marked = matches!(activity, Activity::Dot);
@@ -189,76 +190,20 @@ fn activity(jobs: usize, free: f32) -> Activity {
     }
 }
 
-impl Desktop {
-    /// Keep the nearest folders. The ellipsis opens the complete path menu.
-    fn breadcrumbs(&self, side: PaneId, room: f32, cx: &Context<Self>) -> Option<Stateful<Div>> {
-        const CHEVRON: f32 = 16.;
-        let tab = self.app.folders.front(side);
-        let pane = &tab.folder;
-        if room < 160. || pane.path == pane.home {
-            return None;
-        }
-        let p = self.palette;
-        let mut steps = words::crumbs::upward(&pane.path, &pane.home).peekable();
-        let mut links = Vec::new();
-        let mut left = room;
-        // Even long names leave a parent, the current folder and the overflow button.
-        let limit = ((room - FACE) / 2. - CHEVRON).min(144.);
-        while let Some(step) = steps.next() {
-            let end = step.location == pane.home || steps.peek().is_none();
-            let width = (self.wide(&step.name, PLAIN) + 12.).clamp(FACE, limit);
-            if left < width + if end { 0. } else { FACE + CHEVRON } {
-                links.push(
-                    self.menu_button(
-                        control(Icon::More, p),
-                        "path-more",
-                        Menu::Ancestors(side),
-                        cx,
-                    )
-                    .button_label("Show earlier folders")
-                    .rail_hint(self, || "Show earlier folders"),
-                );
-                break;
-            }
-            let id = ("crumb", links.len());
-            let current = links.is_empty();
-            let text = label(step.name).text_color(if current { p.ink } else { p.ink_2 });
-            let face = kit::control_face(text, p).w(px(width)).px(px(6.));
-            let path = step.location.label();
-            let verb = if current {
-                "Edit current path"
-            } else {
-                "Go to"
-            };
-            let hint = match tab.host() {
-                Some(host) => format!("{verb} {path} on {host}"),
-                None => format!("{verb} {path}"),
-            };
-            let button = if current {
-                face.tap(id, cx, move |d: &mut Self| d.open_path(side))
-            } else {
-                face.action(id, cx, Action::Navigate(side, step.location))
-            };
-            links.push(button.button_label(hint.clone()).rail_hint(self, || hint));
-            if end {
-                break;
-            }
-            left -= width + CHEVRON;
-        }
-        if links.len() < 2 {
-            return None;
-        }
-        let mut trail = row().flex_none().mb(px(LIFT)).id(("breadcrumbs", side.0));
-        for (i, link) in links.into_iter().rev().enumerate() {
-            if i > 0 {
-                trail = trail.child(glyph(Icon::ChevronRight, p.ink_3).size(px(CHEVRON)));
-            }
-            trail = trail.child(link);
-        }
-        Some(trail)
-    }
+// Keep the same geometry without a hover, click handler or button role.
+fn disabled(face: impl IntoElement) -> Div {
+    row()
+        .justify_center()
+        .size(px(FACE))
+        .flex_none()
+        .opacity(0.42)
+        .child(face)
+}
 
-    pub(super) fn navigation(&self, side: PaneId, expanded: bool, cx: &Context<Self>) -> Piece {
+impl Desktop {
+    pub(super) fn navigation(&self, tools: &Tools, cx: &Context<Self>) -> Piece {
+        let side = tools.side;
+        let expanded = tools.expanded;
         let p = self.palette;
         let pane = self.app.pane(side);
         let width = FACE * if expanded { 3. } else { 1. } + UP_GAP;
@@ -278,15 +223,8 @@ impl Desktop {
             if !expanded && cmd != Cmd::Parent {
                 continue;
             }
-            let Some(to) = destination else {
-                group = group.child(
-                    row()
-                        .justify_center()
-                        .child(glyph(icon, p.ink_3))
-                        .size(px(FACE))
-                        .flex_none()
-                        .opacity(0.35),
-                );
+            let Some(to) = destination.filter(|_| tools.browsing) else {
+                group = group.child(disabled(glyph(icon, p.ink_2)));
                 continue;
             };
             group = group.child(

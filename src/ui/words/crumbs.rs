@@ -26,8 +26,7 @@ pub fn name(location: &Location, home: &Location) -> String {
     }
 }
 
-/// Start with the visible folder so the toolbar can stop as soon as it fills.
-pub fn upward<'a>(path: &Location, home: &'a Location) -> impl Iterator<Item = Crumb> + 'a {
+fn upward<'a>(path: &Location, home: &'a Location) -> impl Iterator<Item = Crumb> + 'a {
     std::iter::successors(Some(path.clone()), Location::parent).map(move |location| Crumb {
         name: name(&location, home),
         location,

@@ -17,11 +17,16 @@ pub(super) struct Applications {
     known: HashMap<PathBuf, Option<SharedString>>,
     wanted: RefCell<HashSet<PathBuf>>,
     loading: Option<Task<()>>,
-    #[cfg(not(windows))]
+    pub hover: Option<Task<()>>,
     pub chooser: Option<Chooser>,
 }
 
 impl Applications {
+    pub fn close_menu(&mut self) {
+        self.hover = None;
+        self.chooser = None;
+    }
+
     pub fn name(&self, file: &Path) -> Option<SharedString> {
         if let Some(app) = self.known.get(file) {
             return app.clone();
@@ -66,21 +71,15 @@ impl Desktop {
         }));
     }
 
-    #[cfg(windows)]
-    pub(super) fn open_with(&mut self, path: PathBuf, _: Point<Pixels>, _: &mut Context<Self>) {
-        self.menu = None;
-        self.app.open_using(path, native::choose);
-    }
-
-    #[cfg(not(windows))]
-    pub(super) fn open_with(&mut self, path: PathBuf, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.open_menu(Menu::OpenWith, at);
-        self.find_apps(path, false, cx)
-    }
-
-    #[cfg(not(windows))]
-    pub(super) fn find_apps(&mut self, path: PathBuf, all: bool, cx: &mut Context<Self>) {
-        self.navigation = Default::default();
+    pub(super) fn find_apps(
+        &mut self,
+        path: PathBuf,
+        row: usize,
+        all: bool,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keyboard = w.last_input_was_keyboard();
         let file = path.clone();
         let task = cx.spawn(async move |this, cx| {
             let mut list = cx
@@ -89,6 +88,9 @@ impl Desktop {
             list.sort_by_cached_key(|a| (!a.default, a.name.to_lowercase()));
             let _ = this.update(cx, |d, cx| {
                 if let Some(menu) = d.apps.chooser.as_mut() {
+                    if keyboard && let Some(first) = list.first() {
+                        menu.navigation.select(0, first.name.clone().into(), 0);
+                    }
                     menu.apps = Some(list);
                     cx.notify();
                 }
@@ -96,6 +98,10 @@ impl Desktop {
         });
         self.apps.chooser = Some(Chooser {
             path,
+            row,
+            navigation: Default::default(),
+            apex: (!keyboard).then(|| w.mouse_position()),
+            close_at: None,
             apps: None,
             all,
             _task: task,
@@ -103,20 +109,23 @@ impl Desktop {
     }
 }
 
-#[cfg(not(windows))]
 pub(super) struct Chooser {
     pub path: PathBuf,
+    pub row: usize,
+    pub navigation: menus::Navigation,
+    pub apex: Option<Point<Pixels>>,
+    pub close_at: Option<std::time::Instant>,
     pub all: bool,
     pub apps: Option<Vec<Application>>,
     _task: Task<()>,
 }
 
-#[cfg(not(windows))]
 pub(super) struct Application {
     pub name: String,
     pub default: bool,
     pub id: native::Id,
 }
 
-#[cfg(not(windows))]
+#[cfg(windows)]
+pub(super) use native::choose;
 pub(super) use native::launch;

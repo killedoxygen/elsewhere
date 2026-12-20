@@ -103,15 +103,30 @@ impl Desktop {
     ) {
         let key = e.keystroke.key.as_str();
         let modifiers = e.keystroke.modifiers;
-        if key == "escape" {
-            self.menu = None;
+        self.apps.hover = None;
+        if key == "escape" || key == "left" && self.apps.chooser.is_some() {
+            if self.apps.chooser.take().is_none() {
+                self.menu = None;
+            }
             return;
         }
         if modifiers.secondary(cx) || modifiers.alt {
             return;
         }
-        let items = self.menu_items(menu, cx).commands;
-        if matches!(key, "enter" | "space") {
+        let list = match &self.apps.chooser {
+            Some(chooser) => self.application_items(chooser, cx),
+            None => self.menu_items(menu, cx),
+        };
+        let items = list.commands;
+        let open = key == "right" && list.submenu.is_some_and(|i| items[i].selected);
+        let navigation = match &mut self.apps.chooser {
+            Some(chooser) => {
+                chooser.close_at = None;
+                &mut chooser.navigation
+            }
+            None => &mut self.navigation,
+        };
+        if matches!(key, "enter" | "space") || open {
             if !e.is_held
                 && let Some(command) = items.iter().find(|c| c.selected)
             {
@@ -119,9 +134,8 @@ impl Desktop {
             }
         } else {
             let names = items.iter().map(|item| item.name.as_ref());
-            if let Some(i) = self.navigation.choose(names, key, modifiers.shift) {
-                self.navigation
-                    .select(i, items[i].name.clone(), items[i].row);
+            if let Some(i) = navigation.choose(names, key, modifiers.shift) {
+                navigation.select(i, items[i].name.clone(), items[i].row);
             }
         }
     }

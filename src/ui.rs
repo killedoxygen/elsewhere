@@ -89,7 +89,7 @@ pub struct Desktop {
     resizing: Option<Divider>,
     column_drag: Option<explorer::view::Resize>,
     motion: motion::Motion,
-    rails: HashMap<PaneId, workspace::RailMotion>,
+    first_tab: HashMap<PaneId, usize>,
     volumes: volumes::Volumes,
     apps: apps::Applications,
     wake: wake::Wake,
@@ -241,7 +241,7 @@ impl Desktop {
             resizing: None,
             column_drag: None,
             motion: motion::Motion::new(),
-            rails: Default::default(),
+            first_tab: Default::default(),
             volumes: volumes::Volumes::new(cx),
             apps: Default::default(),
             wake: wake::Wake::default(),
@@ -328,6 +328,7 @@ impl Desktop {
     }
 
     fn open_menu(&mut self, menu: Menu, at: Point<Pixels>) {
+        self.apps.close_menu();
         self.navigation = Default::default();
         if matches!(menu, Menu::Protocols) {
             self.navigation
@@ -536,10 +537,7 @@ impl Render for Desktop {
         }) {
             self.app.search = None;
         }
-        #[cfg(not(windows))]
-        if !matches!(self.menu, Some((Menu::OpenWith, _))) {
-            self.apps.chooser = None;
-        }
+        self.update_chooser(cx);
         // Keep one consistent Trash listing while paging, then release it.
         if matches!(self.menu, Some((Menu::Trash(_), _))) && !self.app.changes.busy() {
             self.trash.get_or_insert_with(|| self.app.trash_items());

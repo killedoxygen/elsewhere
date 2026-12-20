@@ -1,9 +1,7 @@
 //! All rails share one centre line for controls, tab labels and fields.
 //! All measurements include the actual margin of each non-shrinking control.
 mod front;
-mod motion;
 mod plan;
-pub(in crate::ui) use motion::RailMotion;
 mod tools;
 
 use super::*;
@@ -12,15 +10,13 @@ use kit::{
     PLAIN, mix,
     window::{BUTTONS, LIGHTS},
 };
-use plan::{Slot, plan};
-use std::collections::HashMap;
 
 pub(in crate::ui) const RAIL: f32 = metric::TOOLBAR;
 const FACE: f32 = metric::CONTROL;
 const GAP: f32 = 7.;
 const EDGE: f32 = 8.;
 /// Keep the far pane within reach even if the current pane has many tabs.
-const OTHER_MAX: f32 = 96.;
+const OTHER: f32 = 96.;
 pub(super) const LIFT: f32 = (RAIL - FACE) / 2.;
 /// What a tab behind says when something in it is waiting for an answer.
 const ASKING: &str = "Sign in";
@@ -55,21 +51,6 @@ impl Tone {
     }
 }
 
-/// A tab standing behind the front one, measured and ready to place.
-struct Behind {
-    id: TabId,
-    name: SharedString,
-    /// Explicit extra destination for the keyboard and menu commands.
-    ticked: bool,
-    /// How far along what is arriving into it is.
-    arriving: Option<f32>,
-    /// Something that arrived in it is waiting for an answer.
-    asking: bool,
-    /// A compact shortcut to another pane is only a switch and drop target.
-    peer: bool,
-    width: f32,
-}
-
 /// Something on the rail beside the tabs, with the width it takes.
 struct Piece {
     width: f32,
@@ -89,12 +70,13 @@ impl Piece {
     }
 }
 
-fn tab_frame(id: TabId, slot: Slot, cx: &Context<Desktop>) -> Div {
+fn tab_frame(id: TabId, width: f32, cx: &Context<Desktop>) -> Div {
     row()
-        .absolute()
-        .left(px(slot.x))
-        .bottom(px(LIFT))
-        .w(px(slot.width))
+        .relative()
+        .flex_none()
+        .overflow_hidden()
+        .mb(px(LIFT))
+        .w(px(width))
         .h(px(FACE))
         .rounded(px(FACE / 2.))
         .on_mouse_down(
@@ -121,33 +103,6 @@ impl Desktop {
                     format!("{name}  {}", front::folder_name(tab))
                 }
             }
-        }
-    }
-
-    fn behind(&self, tab: &Tab, other_pane: bool) -> Behind {
-        let arriving = tab
-            .node()
-            .and_then(|node| words::jobs::arriving(&self.app.jobs, &node));
-        let asking = self.app.login(tab.id).is_some();
-        let name = self.tab_name(tab);
-        let trailing = if other_pane { 12. } else { FACE };
-        let mut width = 12. + self.wide(&name, PLAIN).clamp(34., 132.) + trailing;
-        if tab.ticked {
-            width += 16. + GAP;
-        }
-        if asking {
-            width += GAP + self.wide(ASKING, PLAIN);
-        } else if arriving.is_some() && !other_pane {
-            width += GAP + self.wide("100%", PLAIN);
-        }
-        Behind {
-            id: tab.id,
-            name: name.into(),
-            ticked: tab.ticked,
-            arriving,
-            asking,
-            peer: other_pane,
-            width,
         }
     }
 
@@ -191,13 +146,7 @@ impl Desktop {
         pieces
     }
 
-    pub(super) fn rail(
-        &mut self,
-        side: PaneId,
-        rect: Rect,
-        w: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    pub(super) fn rail(&mut self, side: PaneId, rect: Rect, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let l = &self.layout;
         let app = &self.app;
@@ -213,28 +162,16 @@ impl Desktop {
         let tone = Tone::of(app.folders.active == side, p);
         let mut start = self.rail_start(rect.y == 0. && rect.x == l.shelf, cx);
         let tools = tools::Tools::new(self, side, rect, editing);
-        if tools.browsing {
-            start.push(self.navigation(side, tools.expanded, cx));
-        }
+        start.push(self.navigation(&tools, cx));
         let mut trailing_peer = None;
         // The far pane is a permanent drop target, even when the remaining
         // background tabs have to go in the overflow menu.
         if l.compact
             && let Some(peer) = app.folders.other(side)
         {
-            let other = self.behind(app.folders.front(peer), true);
-            let slot = Slot {
-                x: 0.,
-                width: other.width.min(OTHER_MAX),
-            };
             let piece = Piece::new(
-                slot.width,
-                div()
-                    .relative()
-                    .flex_none()
-                    .w(px(slot.width))
-                    .h(px(RAIL))
-                    .child(self.back_tab(other, slot, cx)),
+                OTHER,
+                self.back_tab(app.folders.front(peer), OTHER, true, cx),
             );
             if app.folders.side(side) == Side::Right {
                 start.push(piece);
@@ -257,62 +194,39 @@ impl Desktop {
             .items_end()
             .children(start.into_iter().map(|piece| piece.element));
         let Some(at) = app.folders.front_index(side) else {
-            return tools.finish(self, bar, room, cx);
+            return tools.finish(self, bar, room, false, cx);
         };
 
-        // A tab's position within its own pane never depends on keyboard focus.
-        let mut stack = app.folders.stack(side);
-        let behind = |tab| self.behind(tab, false);
-        let mut before: Vec<_> = stack.by_ref().take(at).map(behind).collect();
-        let mut after: Vec<_> = stack.skip(1).map(behind).collect();
-        let face = self.front(front, listing);
-        let mut plan = plan(room, face.width(), editing, &before, &after, |tab| {
-            tab.width
-        });
-        before.drain(..plan.dropped.0);
-        after.truncate(after.len() - plan.dropped.1);
-        let tab_room = room - plan.controls_width();
-        if self.rails.entry(side).or_default().animate(
-            &mut plan,
-            before.iter().chain(&after).map(|tab| tab.id),
-            self.motion.now,
-            tab_room,
-            self.resizing.is_some() || cx.reduce_motion() || editing,
-        ) {
-            w.request_animation_frame();
-        }
-        let mut group = div()
-            .relative()
-            .flex_none()
-            .h(px(RAIL))
-            .w(px(plan.width))
-            .overflow_hidden();
-        for (tabs, slots) in [(before, &plan.before), (after, &plan.after)] {
-            for (tab, slot) in tabs.into_iter().zip(slots) {
-                group = group.child(self.back_tab(tab, *slot, cx));
+        let first = self.first_tab.entry(side).or_default();
+        let plan = plan::plan(room, app.folders.count(side), at, *first);
+        *first = plan.first;
+        let mut group = row().flex_none().items_end().gap(px(plan::BETWEEN));
+        for tab in app.folders.stack(side).skip(plan.first).take(plan.visible) {
+            if tab.id != id {
+                group = group.child(self.back_tab(tab, plan.width, false, cx));
+                continue;
             }
+            let tab = tab_frame(id, plan.width, cx)
+                .bg(tone.fill)
+                .text_color(tone.ink);
+            let tab = if let Some((_, field)) = rail {
+                self.tab_field(tab, side, field, plan.width, tone, cx)
+            } else {
+                self.tab_path(tab, side, plan.width, tone, cx)
+            };
+            let tab = tab.when(self.accepts_drop(id) && !editing, |face| {
+                view::receive(
+                    face,
+                    id,
+                    view::Destination::Folder,
+                    move |s| s.bg(mix(tone.fill, tone.ink, 0.18)),
+                    cx,
+                )
+            });
+            group = group.child(tab);
         }
-        let tab = tab_frame(id, plan.front, cx)
-            .bg(tone.fill)
-            .text_color(tone.ink);
-        let tab = if let Some((_, field)) = rail {
-            self.tab_field(tab, side, field, plan.front.width, tone, cx)
-        } else {
-            self.tab_path(tab, side, face, plan.front.width, tone, cx)
-        };
-        let tab = tab.when(self.accepts_drop(id) && !editing, |face| {
-            view::receive(
-                face,
-                id,
-                view::Destination::Folder,
-                move |s| s.bg(mix(tone.fill, tone.ink, 0.18)),
-                cx,
-            )
-        });
-        group = group.child(tab);
-
         bar = bar.child(group);
-        if plan.hidden() > 0 {
+        if plan.hidden > 0 {
             bar = bar.child(
                 self.menu_button(
                     control(Icon::ChevronDown, p),
@@ -322,29 +236,31 @@ impl Desktop {
                 )
                 .mb(px(LIFT))
                 .mr(px(plan::MORE - metric::CONTROL))
+                .button_label("Other tabs")
                 .rail_hint(self, || {
-                    kit::format::count(plan.hidden(), "more folder", "more folders")
+                    kit::format::count(plan.hidden, "more folder", "more folders")
                 }),
             );
         }
         if let Some(peer) = trailing_peer {
             bar = bar.child(peer.element);
         }
-        if plan.add {
-            bar = bar.child(self.add_tab(side, cx));
-        }
-        tools.finish(self, bar, tab_room - plan.width, cx)
+        tools.finish(self, bar, plan.free, plan.add, cx)
     }
 
     /// One tab standing behind the front one.
-    fn back_tab(&self, tab: Behind, slot: Slot, cx: &Context<Self>) -> Stateful<Div> {
+    fn back_tab(&self, tab: &Tab, width: f32, peer: bool, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.palette;
         let id = tab.id;
-        let mut face = tab_frame(id, slot, cx)
-            .overflow_hidden()
+        let name = self.tab_name(tab);
+        let node = tab.node();
+        let arriving = node
+            .as_ref()
+            .and_then(|node| words::jobs::arriving(&self.app.jobs, node));
+        let mut face = tab_frame(id, width, cx)
             .text_color(p.ink_3)
             .hover(move |s| s.bg(p.hover).text_color(p.ink));
-        if let Some(share) = tab.arriving {
+        if let Some(share) = arriving {
             face = face.child(kit::progress_fill(
                 id,
                 share,
@@ -352,24 +268,12 @@ impl Desktop {
                 self.app.preferences.reduce_motion,
             ));
         }
-        let mut title = row()
-            .h_full()
-            .flex_1()
-            .min_w_0()
-            .gap(px(GAP))
-            .pl(px(12.))
-            .when(tab.peer, |title| title.pr(px(12.)));
-        if tab.ticked {
-            title = title.child(glyph(Icon::Check, p.ink_2).size(px(16.)).flex_none());
-        }
-        title = title.child(label(tab.name.clone()).flex_1());
-        if tab.asking {
-            title = title.child(word(ASKING).text_color(p.accent));
-        } else if let Some(share) = tab.arriving
-            && !tab.peer
-        {
-            title = title.child(word(percent(share)).text_color(p.accent));
-        }
+        let status = if self.app.login(id).is_some() {
+            Some(ASKING.to_owned())
+        } else {
+            arriving.filter(|_| !peer && width >= 140.).map(percent)
+        };
+        let title = self.tab_title(tab, width, peer, status);
         // Rows let go on a tab are sent to its folder without bringing it forward.
         let lit = mix(p.surface, p.accent_fill, 0.34);
         let face = face.when(self.accepts_drop(id), |face| {
@@ -379,15 +283,19 @@ impl Desktop {
             title
                 .action(("behind", id), cx, Action::Bring(id))
                 .rail_hint(self, || {
-                    self.app.folders.tab(id).and_then(Tab::node).map_or_else(
-                        || tab.name.clone(),
-                        |node| words::paths::sentence(&self.app, &node).into(),
+                    node.as_ref().map_or_else(
+                        || name.clone(),
+                        |node| words::paths::sentence(&self.app, node),
                     )
                 })
-                .button_label(tab.name),
+                .button_label(if tab.place == Place::Asking {
+                    "Switch to new tab".to_owned()
+                } else {
+                    name
+                }),
         )
-        .when(!tab.peer, |face| {
-            face.child(self.close_button(id, Tone::of(false, p), cx))
+        .when(!peer, |face| {
+            face.child(self.close_button(tab, Tone::of(false, p), cx))
         })
         .id(("back-tab", id))
         .context_menu(Menu::Tab(id), cx)

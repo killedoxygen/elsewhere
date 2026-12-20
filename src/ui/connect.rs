@@ -227,20 +227,12 @@ impl Desktop {
         if let Some(also) = self.pair_note(hot.and_then(|i| rows.get(i))) {
             page = page.child(also);
         }
-        let opacity = if slow.is_some() { 0.58 } else { 1. };
-        page = page.child(self.choices(id, &rows, hot, &layout, cx).with_animation(
-            ("destinations", id),
-            entrance(205),
-            move |list, t| {
-                list.relative()
-                    .top(px((6. * (1. - t)).round()))
-                    .opacity((0.52 + 0.48 * t) * opacity)
-            },
-        ));
+        let choices = self.choices(id, &rows, hot, &layout, cx);
+        page = page.child(choices.when(slow.is_some(), |list| list.opacity(0.58)));
         col()
             .size_full()
             .relative()
-            .child(Reveal::Inline.show(("where-to", id), page))
+            .child(page)
             // Block repeated clicks during setup, leaving Cancel and the rail usable.
             .when(pending.is_some(), |pane| {
                 let top = if slow.is_some() {

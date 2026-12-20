@@ -15,7 +15,7 @@ The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, i
 
 Elsewhere starts with one tab showing **Home**, or the local folder you opened. On a fresh install the sidebar shows your usual places when the window is wide enough. Click the sidebar button to hide or show it. Elsewhere remembers your choice. **Reopen tabs on launch** restores your previous layout when enabled.
 
-Click **+** for another tab. In a wide window, click **Split view** to open a folder beside the first one. Select a location from the list or use **Choose a folder…**. You can also type an absolute path or `~/Documents`.
+Click **+** on the right of the toolbar for another tab. In a wide window, click **Split view** to open a folder beside the first one. Select a location from the list or use **Choose a folder…**. You can also type an absolute path or `~/Documents`.
 
 Click **×** on any visible tab to close it, even in the background. Closing the last tab in a pane returns its space to its neighbor. Closing the last tab in the window brings back **Where to?**
 
@@ -83,11 +83,11 @@ Simple SSH aliases with a literal `HostName` and optional `User` and `Port` can 
 
 ## Work with files
 
-Use **Back**, **Forward** and **Up** to the left of the tabs. Going up highlights the folder you left. Click the tab name to edit its path, or the chevron to see its parents and copy the path. Right-click a folder to open it in a background tab or another pane. When there’s room, the toolbar shows a clickable path. Click a parent to go there, the last folder to edit the path, or **…** in the path to see earlier folders.
+Use **Back**, **Forward** and **Up** to the left of the tabs. Going up highlights the folder you left. Click the tab name to edit its path. Open the tab’s chevron menu to copy the path or jump to any enclosing folder. Right-click a folder to open it in a background tab or another pane.
 
 Elsewhere watches visible local folders for changes from other apps. While you type a new name, use a menu or drag a file, it waits to update the rows. It checks visible remote folders every 30 seconds while the window is active. Use **Refresh** for an immediate check.
 
-Use **New folder** and **Search subfolders** on the right. In narrow panes those commands move to **More**, and the tab chevron holds **Back** and **Forward**.
+Use **New folder** and **Search subfolders** on the right. In narrow panes those commands move to **More**. If the tab is too narrow for its chevron, press **F10** and choose **Path**.
 
 On the right, **View** switches between List, Icons, Tree and Columns. Choose **More → Both folders** to compare, pair or swap the two most recently focused panes.
 
@@ -99,7 +99,7 @@ Open **Settings** with the sliders at the bottom left. Press Ctrl+F to find a se
 
 Double-click or press Enter to enter a folder, open a local file in its default app or preview a remote file. Opening a remote file never writes to the other pane. Use **Edit** to work on text, or choose **Download** to save a copy. Space opens a preview on either side. Scroll with the wheel, Up and Down, Page Up and Page Down, Home or End. Left and Right step between files.
 
-Hover over a local file to see its full name and default app. Right-click and choose **Open with…** to open it once in a different app.
+Hover over a local file to see its full name and default app. To open it once in a different app, right-click the file, hover over **Open with…**, then choose an app. With the keyboard, press **Right Arrow** on **Open with…** to see the apps and **Left Arrow** to return to the file menu.
 
 In a PDF, type a page number and press **Enter** to jump there. **Home** and **End** take you to the first and last pages. Choose **Fit width** to enlarge the page and scroll within it, or **Fit page** to turn pages with the wheel. **Shift+Space** lets you page through two versions independently. Enter a document password in the masked field if prompted. Elsewhere discards the password after unlocking and renders protected pages only when you request them.
 

@@ -2,7 +2,6 @@
 //! its order, a tab, or both folders. Anything that is on or off carries a tick box.
 mod files;
 mod navigation;
-#[cfg(not(windows))]
 mod open_with;
 mod panes;
 mod places;
@@ -53,6 +52,8 @@ pub(super) struct MenuList<'a, 'b> {
     bindings: &'a Bindings,
     active: Option<navigation::Selection>,
     commands: Vec<Command>,
+    submenu: Option<usize>,
+    submenu_open: bool,
     rows: usize,
 }
 
@@ -70,6 +71,8 @@ impl<'a, 'b> MenuList<'a, 'b> {
             bindings,
             rows: 0,
             commands: Vec::new(),
+            submenu: None,
+            submenu_open: false,
             active: navigation.active.clone(),
         }
     }
@@ -175,6 +178,11 @@ impl<'a, 'b> MenuList<'a, 'b> {
         checked: Option<bool>,
         run: impl Fn(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static,
     ) {
+        let line = if self.submenu_open {
+            line.still()
+        } else {
+            line
+        };
         let row = self.command_row(
             line.title().clone(),
             checked,
@@ -365,9 +373,13 @@ impl Desktop {
                     )
                 }
             }
-            Menu::File(side, row) => self.file_menu(&mut m, side, row),
-            #[cfg(not(windows))]
-            Menu::OpenWith => self.applications_menu(&mut m),
+            Menu::File(side, row) => {
+                if self.apps.chooser.is_some() {
+                    m.submenu_open = true;
+                    m.active = None;
+                }
+                self.file_menu(&mut m, side, row)
+            }
             Menu::View(side) => self.view_menu(&mut m, side),
             Menu::More(side) => self.more_menu(&mut m, side),
             Menu::Folder(side) => self.folder_menu(&mut m, side),
@@ -398,8 +410,15 @@ impl Desktop {
             }
             _ => (0., self.layout.width),
         };
-        let x = (f32::from(pos.x) - if rightward { width - 20. } else { 12. })
-            .clamp(left + 8., (right - width - 8.).max(left + 8.));
+        let x = f32::from(pos.x) - if rightward { width - 20. } else { 12. };
+        let (x, width) = if m.submenu.is_some() {
+            open_with::fit(x, width, self.layout.width)
+        } else {
+            (
+                x.clamp(left + 8., (right - width - 8.).max(left + 8.)),
+                width,
+            )
+        };
         let y = f32::from(pos.y);
         let below = y < self.layout.height * 0.52;
         let edge = if y < 40. {
@@ -436,8 +455,6 @@ impl Desktop {
                         Menu::More(_) => "More actions",
                         Menu::Folder(_) => "Folder",
                         Menu::File(..) => "Selection",
-                        #[cfg(not(windows))]
-                        Menu::OpenWith => "Open with",
                         Menu::Pair => "Both folders",
                         Menu::Pin(_) => "Pinned folder",
                         Menu::RemovePair(_) => "Remove folder pair",
@@ -451,7 +468,22 @@ impl Desktop {
                     ))
                     .overflow_y_scroll(),
             )
-            .on_mouse_down_out(cx.listener(|d, _, _, cx| {
+            .when(m.submenu_open, |popup| {
+                popup
+                    .on_mouse_move(cx.listener(Self::aim_at_apps))
+                    .on_scroll(cx.listener(|d, _, _, cx| {
+                        d.close_chooser();
+                        cx.notify();
+                    }))
+            })
+            .on_mouse_down_out(cx.listener(|d, e: &MouseDownEvent, _, cx| {
+                if d.apps
+                    .chooser
+                    .as_ref()
+                    .is_some_and(|c| c.bounds().contains(&e.position))
+                {
+                    return;
+                }
                 d.menu = None;
                 cx.notify()
             }));
@@ -460,5 +492,10 @@ impl Desktop {
             .inset_0()
             .occlude()
             .child(popover("context-menu", popup, below, edge))
+            .when_some(self.apps.chooser.as_ref(), |overlay, chooser| {
+                overlay
+                    .on_mouse_move(cx.listener(Self::aim_at_apps))
+                    .child(self.applications_popup(chooser, width, cx))
+            })
     }
 }

@@ -5,34 +5,9 @@ const START: f32 = 6.;
 const ICON: f32 = 24. + 6.;
 const NAME_GAP: f32 = 10.;
 const MENU: f32 = FACE;
-const LOCAL_LIMIT: f32 = 204.;
-const REMOTE_LIMIT: f32 = 244.;
-
-pub(super) struct Front {
-    icon: Icon,
-    name: SharedString,
-    name_width: f32,
-    leaf: Option<SharedString>,
-    leaf_width: f32,
-    listing: bool,
-}
-
-impl Front {
-    pub fn width(&self) -> f32 {
-        let path = if self.listing { MENU } else { 0. };
-        let secondary = if self.leaf.is_some() {
-            NAME_GAP + self.leaf_width
-        } else {
-            0.
-        };
-        let limit = if self.icon == Icon::Laptop {
-            LOCAL_LIMIT
-        } else {
-            REMOTE_LIMIT
-        };
-        (START + ICON + self.name_width + secondary + path).min(limit) + FACE
-    }
-}
+// The same tab keeps its mark and text in the same place in both states.
+const WITH_MENU: f32 = START + 2. * FACE + 40.;
+const WITH_ICON: f32 = WITH_MENU + ICON;
 
 /// A folded corner carries the local paper or remote coral from the file
 /// icons. The glyph conveys the same distinction without depending on colour.
@@ -79,9 +54,15 @@ pub(super) fn folder_name(tab: &Tab) -> String {
     words::crumbs::name(&tab.folder.path, &tab.folder.home)
 }
 
+struct Caption {
+    handle: Option<Div>,
+    name: Div,
+    menu: bool,
+}
+
 impl Desktop {
-    pub(super) fn close_button(&self, id: TabId, tone: Tone, cx: &Context<Self>) -> Stateful<Div> {
-        let tab = self.app.folders.tab(id).expect("a visible tab");
+    pub(super) fn close_button(&self, tab: &Tab, tone: Tone, cx: &Context<Self>) -> Stateful<Div> {
+        let id = tab.id;
         let label = if tab.place == Place::Asking {
             "Close tab".to_owned()
         } else {
@@ -99,7 +80,25 @@ impl Desktop {
             })
     }
 
-    pub(super) fn front(&self, tab: &Tab, listing: bool) -> Front {
+    // A background tab reserves the same space as the active tab's chevron.
+    // Progress and sign-in messages use that space first.
+    fn tab_caption(
+        &self,
+        tab: &Tab,
+        width: f32,
+        tone: Tone,
+        peer: bool,
+        status: Option<&str>,
+    ) -> Caption {
+        let menu = width >= WITH_MENU && tab.place != Place::Asking;
+        let has_mark = width >= WITH_ICON || tab.ticked;
+        let trailing = match status {
+            Some(text) => GAP + self.wide(text, PLAIN),
+            None if menu => MENU,
+            None => 0.,
+        };
+        let end = if peer { START } else { FACE };
+        let width = (width - START - end - trailing - if has_mark { ICON } else { 0. }).max(0.);
         let pane = &tab.folder;
         let (icon, name, leaf) = match &tab.place {
             Place::Here => (Icon::Laptop, self.tab_name(tab), None),
@@ -113,52 +112,71 @@ impl Desktop {
                 )
             }
         };
-        Front {
-            icon,
-            listing,
-            name_width: self.wide(&name, STRONG),
-            leaf_width: leaf.as_ref().map_or(0., |s| self.wide(s, PLAIN)),
-            name: name.into(),
-            leaf: leaf.map(Into::into),
-        }
+        let (first, gap, last) = match &leaf {
+            Some(leaf) => split(width, self.wide(&name, STRONG), self.wide(leaf, PLAIN)),
+            None => (width, 0., 0.),
+        };
+        let name = row()
+            .w(px(width))
+            .flex_none()
+            .h(px(FACE))
+            .child(label(name).font_weight(STRONG).w(px(first)).flex_none())
+            .when_some(leaf.filter(|_| last > 0.), |r, leaf| {
+                r.child(
+                    label(leaf)
+                        .w(px(last))
+                        .flex_none()
+                        .ml(px(gap))
+                        .text_color(mix(tone.ink, tone.fill, 0.24)),
+                )
+            });
+        let handle = has_mark.then(|| {
+            let handle = row().w(px(ICON)).h(px(FACE)).flex_none();
+            if tab.ticked {
+                handle.child(glyph(Icon::Check, self.palette.ink_2))
+            } else {
+                handle.child(mark(icon, tab.is_here(), self.palette))
+            }
+        });
+        Caption { handle, name, menu }
+    }
+
+    pub(super) fn tab_title(
+        &self,
+        tab: &Tab,
+        width: f32,
+        peer: bool,
+        status: Option<String>,
+    ) -> Div {
+        let p = self.palette;
+        let caption = self.tab_caption(tab, width, Tone::of(false, p), peer, status.as_deref());
+        row()
+            .h_full()
+            .flex_1()
+            .pl(px(START))
+            .overflow_hidden()
+            .when_some(caption.handle, |title, handle| {
+                title.child(handle.when(!tab.ticked, |h| h.opacity(0.55)))
+            })
+            .child(caption.name)
+            .when_some(status, |title, status| {
+                title.child(word(status).ml(px(GAP)).text_color(p.accent))
+            })
     }
 
     pub(super) fn tab_path(
         &self,
         tab: Div,
         side: PaneId,
-        face: Front,
         width: f32,
         tone: Tone,
         cx: &Context<Self>,
     ) -> Div {
-        let p = self.palette;
         let front = self.app.folders.front(side);
         let id = front.id;
-        // Keep the close target intact as the label, mark and path menu yield.
-        let width = (width - FACE).max(0.);
-        // The connection title can open its own menu when window controls
-        // squeeze out the icon. A folder still needs its separate path menu.
-        let minimum = START
-            + if face.listing {
-                face.name_width.min(24.)
-            } else {
-                face.name_width
-            };
-        let show_menu = face.listing && width >= minimum + MENU;
-        let show_icon = width >= minimum + ICON + if show_menu { MENU } else { 0. };
-        let name_space =
-            (width - START - if show_icon { ICON } else { 0. } - if show_menu { MENU } else { 0. })
-                .max(0.);
-        let (first, gap, last) = split(name_space, face.name_width, face.leaf_width);
-        let mut tab = tab.pl(px(START)).overflow_hidden();
-        if show_icon {
-            let handle =
-                row()
-                    .w(px(ICON))
-                    .h(px(28.))
-                    .flex_none()
-                    .child(mark(face.icon, front.is_here(), p));
+        let Caption { handle, name, menu } = self.tab_caption(front, width, tone, false, None);
+        let mut tab = tab.pl(px(START));
+        if let Some(handle) = handle {
             tab = tab.child(
                 self.menu_button(handle, ("tab", id), Menu::Tab(id), cx)
                     .button_label("Tab options")
@@ -170,33 +188,14 @@ impl Desktop {
                     }),
             );
         }
-        let name = row()
-            .w(px(name_space))
-            .flex_none()
-            .h(px(28.))
-            .child(
-                label(face.name.clone())
-                    .font_weight(STRONG)
-                    .w(px(first))
-                    .flex_none(),
-            )
-            .when_some(face.leaf.filter(|_| last > 0.), |r, leaf| {
-                r.child(
-                    label(leaf)
-                        .w(px(last))
-                        .flex_none()
-                        .ml(px(gap))
-                        .text_color(mix(tone.ink, tone.fill, 0.24)),
-                )
-            });
-        if !face.listing {
+        if front.place == Place::Asking {
             return tab
                 .child(
                     self.menu_button(name, ("connection-tab", id), Menu::Tab(id), cx)
                         .button_label("New tab options")
-                        .rail_hint(self, || face.name),
+                        .rail_hint(self, || "New tab"),
                 )
-                .child(self.close_button(id, tone, cx));
+                .child(self.close_button(front, tone, cx));
         }
         let path = front.folder.path.label();
         let tooltip = match front.host() {
@@ -216,7 +215,7 @@ impl Desktop {
                 }),
             );
         tab = tab.child(title);
-        if show_menu {
+        if menu {
             let menu = end_button(Icon::ChevronDown, tone);
             tab = tab.child(
                 self.menu_button(menu, ("ancestors", id), Menu::Ancestors(side), cx)
@@ -224,7 +223,7 @@ impl Desktop {
                     .rail_hint(self, || "Show path and enclosing folders"),
             );
         }
-        tab.child(self.close_button(id, tone, cx))
+        tab.child(self.close_button(front, tone, cx))
     }
 
     pub(super) fn tab_field(

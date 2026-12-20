@@ -49,15 +49,14 @@ fn elapsed(now: Instant, since: Option<Instant>, duration: Duration) -> f32 {
 
 impl Pane {
     fn update(&mut self, now: Instant, id: TabId, body: Option<Listing>, reduced: bool) -> bool {
-        let switched = self.front.replace(id).is_some_and(|old| old != id);
-
-        if switched || self.body != body {
+        // A tab already has its own contents. Only fade a navigation
+        // within the same visible listing, never a tab or page switch.
+        if self.front.replace(id) != Some(id) || self.body.is_none() || reduced {
+            self.changed = None;
+        } else if self.body != body {
             self.changed = body.map(|_| now);
         }
         self.body = body;
-        if reduced {
-            self.changed = None;
-        }
         elapsed(now, self.changed, OPEN) < 1.
     }
 }
@@ -238,20 +237,25 @@ mod tests {
     }
 
     #[test]
-    fn refresh_does_not_replay_navigation_or_revive_cancelled_motion() {
+    fn only_navigation_within_the_same_tab_fades() {
         let now = Instant::now();
         let body = Some(Listing {
             mode: Mode::List,
             opened: Some(now),
         });
         let mut pane = Pane::default();
+        assert!(!pane.update(now, 1, body, false));
+        let body = Some(Listing {
+            mode: Mode::List,
+            opened: Some(now + OPEN),
+        });
         assert!(pane.update(now, 1, body, false));
         assert!(!pane.update(now + OPEN, 1, body, false));
-        assert!(pane.update(now + OPEN, 2, body, false));
+        assert!(!pane.update(now + OPEN, 2, body, false));
         assert!(!pane.update(now + OPEN, 2, body, true));
         assert!(!pane.update(now + OPEN, 2, body, false));
         assert!(!pane.update(now + OPEN, 2, None, false));
-        assert!(pane.update(now + OPEN, 2, body, false));
+        assert!(!pane.update(now + OPEN, 2, body, false));
     }
 
     #[test]

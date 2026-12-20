@@ -41,11 +41,12 @@ def inspect(frame):
             return
         # Two narrow panes on the right. The first can fit a background
         # folder and its own close button before the New tab label.
-        assert ink(600, 101, 9, 117, 26) > 10, name
-        for offset, close in ((600, 227), (920, 109)):
-            assert ink(offset, close - 67, 8, close - 12, 28) > 95, (name, offset)
+        assert ink(600, 108, 9, 124, 26) > 10, name
+        for offset, title, close in ((600, 138, 208), (920, 76, 206)):
+            assert ink(offset, title, 8, title + 55, 28) > 95, (name, offset)
             assert ink(offset, close - 8, 9, close + 8, 26) > 10, (name, offset)
-            assert ink(offset, close + 22, 6, close + 46, 29) > 12, (name, offset)
+            # New tab is anchored before View and More in both panes.
+            assert ink(offset, 232, 6, 252, 29) > 12, (name, offset)
             assert ink(offset, 14, 53, 35, 75) > 15, (name, offset)
         # A slow server takes only the field. Escape restores the original
         # partial query, without expanding it to the matched destination.
@@ -62,6 +63,15 @@ def inspect(frame):
         def part(x1, y1, x2, y2):
             return pane.crop(tuple(round(v * scale) for v in (x1, y1, x2, y2)))
 
+        # In a draft, folder commands dim in their usual positions.
+        # New tab and More remain available throughout.
+        for center in (22, 50, 78, 486, 514, 542, 570, 598):
+            slot = part(center - 11, 6, center + 11, 30)
+            high = slot.getextrema()[0][1]
+            if center in (486, 598):
+                assert high > 120, (name, center, high)
+            elif state != "embedded":
+                assert 55 < high < 120, (name, center, high)
         # Both the draft and the opened folder have one coral tab mark.
         rail = part(0, 0, 400, 36)
         colors = rail.getcolors(rail.width * rail.height)
@@ -202,7 +212,7 @@ def inspect(frame):
             xs, ys = zip(*points)
             assert 20 <= (max(xs) - min(xs) + 1) / scale <= 25, (name, local, min(xs), max(xs))
             assert abs((max(ys) + min(ys) + 1) / (2 * scale) - 18) <= 1.5, (name, local)
-        # New folder, Search, View and More hold their positions. The leading
+        # New tab, New folder, Search, View and More hold their positions. The leading
         # Up arrow is tested by actually navigating with it in layout-smoke.
         def rail_ink(start, end):
             crop = frame.crop(tuple(round(v * scale) for v in (start, 4, end, 32)))
@@ -210,7 +220,7 @@ def inspect(frame):
                        if max(rgb) > 102)
 
         for right in (620, 1240):
-            assert rail_ink(right - 150, right - 120) == 0, name
+            assert rail_ink(right - 148, right - 120) > 12 * scale ** 2, name
             assert rail_ink(right - 120, right - 92) > 12 * scale ** 2, name
             assert rail_ink(right - 92, right - 64) > 12 * scale ** 2, name
             assert rail_ink(right - 64, right - 36) > 12 * scale ** 2, name

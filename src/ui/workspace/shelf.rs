@@ -3,7 +3,6 @@
 use super::*;
 use engine::transfer::Node;
 use kit::heading;
-use words::places::add_folder;
 
 pub(super) const FOOT: f32 = 9.;
 
@@ -122,11 +121,18 @@ impl Desktop {
 
     fn shelf_folders(&self, host: Option<&str>, cx: &Context<Self>) -> Stateful<Div> {
         let p = self.palette;
-        let mut places = self.places_on(host);
-        let fronts = self.app.folders.fronts().filter_map(|(_, tab)| tab.node());
-        let shown: Vec<_> = fronts.filter(|node| node.host() == host).collect();
-        for node in &shown {
-            add_folder(&mut places, node.clone(), None);
+        let places = self.places_on(host);
+        // Highlight the nearest shortcut without inserting a transient row
+        // above the drives every time a pane changes folders.
+        let mut shown = vec![false; places.len()];
+        if self.settings.is_none() {
+            for node in self.app.folders.fronts().filter_map(|(_, tab)| tab.node()) {
+                if node.host() == host
+                    && let Some(index) = words::places::nearest(&places, &node)
+                {
+                    shown[index] = true;
+                }
+            }
         }
         let mut list = col()
             .id(format!("folders-{}", host.unwrap_or_default()))
@@ -146,12 +152,11 @@ impl Desktop {
                 .map(|(_, tab)| tab.id)
                 .find(|&id| self.accepts_drop(id)),
         };
-        for place in places {
+        for (place, current) in places.into_iter().zip(shown) {
             if drives_heading && place.icon == Icon::Drive {
                 list = list.child(heading("Drives", p).mt(px(10.)));
                 drives_heading = false;
             }
-            let current = self.settings.is_none() && shown.contains(&place.node);
             let label = place.label();
             let hint = place.node.label();
             let node = place.node.clone();
@@ -234,7 +239,7 @@ impl Desktop {
             let tab = self.app.folders.host_tab(host);
             let front = tab.is_some_and(|id| self.app.folders.is_front(id));
             let expandable = connected || tab.is_none();
-            let expanded = expandable && self.view.expanded.get(host).copied().unwrap_or(front);
+            let expanded = expandable && self.view.expanded.get(host).copied().unwrap_or(connected);
             let current = browsing && front && !expanded;
             let (icon, name) = self.device(host);
             let mut item = entry(icon, name.clone(), current, p)
