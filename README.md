@@ -99,7 +99,7 @@ Open **Settings** with the sliders at the bottom left. Press Ctrl+F to find a se
 
 Double-click or press Enter to enter a folder, open a local file in its default app or preview a remote file. Opening a remote file never writes to the other pane. Use **Edit** to work on text, or choose **Download** to save a copy. Space opens a preview on either side. Scroll with the wheel, Up and Down, Page Up and Page Down, Home or End. Left and Right step between files.
 
-A small badge on a local file’s icon or thumbnail shows its default app. Hover over the file to see its format and the app’s name. Right-click a file and choose **Open with…** to use a different app for that file once.
+Hover over a local file to see its full name and default app. Right-click and choose **Open with…** to open it once in a different app.
 
 In a PDF, type a page number and press **Enter** to jump there. **Home** and **End** take you to the first and last pages. Choose **Fit width** to enlarge the page and scroll within it, or **Fit page** to turn pages with the wheel. **Shift+Space** lets you page through two versions independently. Enter a document password in the masked field if prompted. Elsewhere discards the password after unlocking and renders protected pages only when you request them.
 

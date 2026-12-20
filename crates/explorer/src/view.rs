@@ -41,7 +41,7 @@ pub use empty::{Empty, Mend};
 pub use headings::headings;
 pub use headings::summary;
 pub use keys::key;
-pub use object::{Opener, object_for};
+pub use object::object_for;
 pub use row::listed;
 
 use crate::{
@@ -128,8 +128,8 @@ impl Look {
 /// What a host knows about a row that the listing does not say.
 #[derive(Default, Clone)]
 pub struct Mark {
-    /// The local default app. Status and progress always take priority over it.
-    pub application: Option<Opener>,
+    /// The default app for file hints and accessibility.
+    pub application: Option<SharedString>,
     /// Words after the name, in the quieter tone.
     pub note: Option<SharedString>,
     /// The note is about something wrong, and is drawn in the accent.

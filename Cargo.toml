@@ -66,17 +66,16 @@ nix = { workspace = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 fuser = "0.20"
 gio = "0.22"
-freedesktop-icons = "0.4"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSRunningApplication", "NSImage", "NSImageRep", "NSGraphicsContext", "NSBitmapImageRep", "objc2-core-graphics", "block2"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSError", "NSFileManager", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSRunningApplication", "block2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSError", "NSFileManager", "NSString", "NSURL"] }
 
 [target.'cfg(windows)'.dependencies]
 self-replace = "1.5"
-windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_Graphics_Gdi"] }
+windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [build-dependencies]

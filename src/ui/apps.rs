@@ -1,12 +1,10 @@
 //! Native associations are local to this desktop. Resolve only files requested
 //! by virtualized rows, never the entire directory or a remote listing.
 use super::*;
-use explorer::view::Opener;
 use std::{
     cell::RefCell,
     collections::HashSet,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
 };
 
 #[cfg_attr(target_os = "linux", path = "apps/linux.rs")]
@@ -16,8 +14,7 @@ mod native;
 
 #[derive(Default)]
 pub(super) struct Applications {
-    known: HashMap<PathBuf, Option<Opener>>,
-    icons: Arc<Icons>,
+    known: HashMap<PathBuf, Option<SharedString>>,
     wanted: RefCell<HashSet<PathBuf>>,
     loading: Option<Task<()>>,
     #[cfg(not(windows))]
@@ -26,10 +23,6 @@ pub(super) struct Applications {
 
 impl Applications {
     pub fn name(&self, file: &Path) -> Option<SharedString> {
-        self.opener(file).map(|app| app.name)
-    }
-
-    pub fn opener(&self, file: &Path) -> Option<Opener> {
         if let Some(app) = self.known.get(file) {
             return app.clone();
         }
@@ -41,7 +34,6 @@ impl Applications {
         self.loading = None;
         self.wanted.get_mut().clear();
         self.known.clear();
-        self.icons = Arc::default();
     }
 }
 
@@ -54,14 +46,13 @@ impl Desktop {
         if self.apps.known.len() >= 1024 {
             self.apps.known.clear();
         }
-        let icons = self.apps.icons.clone();
         self.apps.loading = Some(cx.spawn(async move |this, cx| {
             let resolved = cx
                 .background_spawn(async move {
                     wanted
                         .into_iter()
                         .map(|path| {
-                            let app = native::default_app(&path, &icons);
+                            let app = native::default_app(&path).map(SharedString::from);
                             (path, app)
                         })
                         .collect::<Vec<_>>()
@@ -91,12 +82,11 @@ impl Desktop {
     pub(super) fn find_apps(&mut self, path: PathBuf, all: bool, cx: &mut Context<Self>) {
         self.navigation = Default::default();
         let file = path.clone();
-        let icons = self.apps.icons.clone();
         let task = cx.spawn(async move |this, cx| {
             let mut list = cx
-                .background_spawn(async move { native::choices(&file, all, &icons) })
+                .background_spawn(async move { native::choices(&file, all) })
                 .await;
-            list.sort_by_cached_key(|a| (!a.default, a.opener.name.to_lowercase()));
+            list.sort_by_cached_key(|a| (!a.default, a.name.to_lowercase()));
             let _ = this.update(cx, |d, cx| {
                 if let Some(menu) = d.apps.chooser.as_mut() {
                     menu.apps = Some(list);
@@ -121,26 +111,9 @@ pub(super) struct Chooser {
     _task: Task<()>,
 }
 
-type Artwork = Arc<RenderImage>;
-
-/// Many files share one launcher. Extract and upload its artwork only once.
-#[derive(Default)]
-struct Icons(Mutex<HashMap<String, Option<Artwork>>>);
-
-impl Icons {
-    fn get(&self, key: &str, load: impl FnOnce() -> Option<Artwork>) -> Option<Artwork> {
-        if let Some(icon) = self.0.lock().unwrap().get(key) {
-            return icon.clone();
-        }
-        let icon = load();
-        self.0.lock().unwrap().insert(key.to_owned(), icon.clone());
-        icon
-    }
-}
-
 #[cfg(not(windows))]
 pub(super) struct Application {
-    pub opener: Opener,
+    pub name: String,
     pub default: bool,
     pub id: native::Id,
 }

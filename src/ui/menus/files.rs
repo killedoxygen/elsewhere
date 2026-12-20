@@ -208,14 +208,12 @@ impl Desktop {
             && !several
         {
             let file = file.clone();
-            let open = match self.apps.opener(&file) {
-                Some(app) => kit::line(m.p)
-                    .icon(app.logo(20., m.p))
-                    .name(format!("Open in {}", app.name)),
-                None => m.item(Icon::Open, "Open"),
-            };
+            let open = self
+                .apps
+                .name(&file)
+                .map_or_else(|| "Open".to_owned(), |app| format!("Open in {app}"));
             let target = file.clone();
-            m.add(m.shortcut(open, Cmd::Open), move |d| {
+            m.add(m.bound(Icon::Open, open, Cmd::Open), move |d| {
                 d.app.open_local(target.clone())
             });
             let at = self.menu.unwrap().1;

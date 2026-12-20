@@ -329,7 +329,7 @@ impl Host for Desktop {
         if entry.kind == Kind::File
             && let Location::Local(path) = folder.location(row)
         {
-            mark.application = self.apps.opener(&path);
+            mark.application = self.apps.name(&path);
         }
         mark
     }

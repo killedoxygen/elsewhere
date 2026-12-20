@@ -217,7 +217,7 @@ fn about(folder: &Folder, look: &Look, host: &impl Host, key: Key) -> Option<Div
         .child(label(entry.name.clone()).max_w_full().font_weight(STRONG))
         .child(detail(facts.join(", "), p.ink_3));
     if let Some(app) = host.mark(key, index, entry).application {
-        about = about.child(detail(format!("Opens with {}", app.name), p.ink_2).max_w_full());
+        about = about.child(detail(format!("Opens in {app}"), p.ink_2).max_w_full());
     }
     if entry.modified.is_some() {
         about = about.child(detail(

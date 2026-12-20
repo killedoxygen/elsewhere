@@ -166,7 +166,7 @@ impl Model {
         None
     }
 
-    /// Use the same association for the badge, chooser and ordinary Open.
+    /// Use the same association for file hints, the chooser and ordinary Open.
     /// Asking GIO for content would classify an empty CSV as a zero-byte file.
     #[cfg(target_os = "linux")]
     pub fn file_type(path: &std::path::Path) -> Option<gio::glib::GString> {

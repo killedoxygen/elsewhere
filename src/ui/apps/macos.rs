@@ -1,62 +1,30 @@
-use super::{Application, Artwork, Icons, Opener};
+use super::Application;
 use anyhow::{Context, Result};
 use block2::RcBlock;
-use objc2::{AnyThread, rc::autoreleasepool};
-use objc2_app_kit::{
-    NSBitmapImageFileType, NSBitmapImageRep, NSRunningApplication, NSWorkspace,
-    NSWorkspaceOpenConfiguration,
-};
-use objc2_foundation::{
-    NSArray, NSDictionary, NSError, NSFileManager, NSRect, NSSize, NSString, NSURL,
-};
+use objc2::rc::autoreleasepool;
+use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
+use objc2_foundation::{NSArray, NSError, NSFileManager, NSURL};
 use std::path::{Path, PathBuf};
 
 pub type Id = PathBuf;
 
-fn artwork(path: &NSString) -> Option<Artwork> {
-    let image = NSWorkspace::sharedWorkspace().iconForFile(path);
-    let mut bounds = NSRect::new(Default::default(), NSSize::new(48., 48.));
-    // SAFETY: AppKit may update the local bounds. No hints or format-specific
-    // properties are passed. The returned bytes are copied before leaving the pool.
-    let bytes = unsafe {
-        let cg = image.CGImageForProposedRect_context_hints(&mut bounds, None, None)?;
-        NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &cg)
-            .representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())?
-    };
-    Some(kit::image_frame(
-        image::load_from_memory(&bytes.to_vec())
-            .ok()?
-            .thumbnail(48, 48)
-            .into_rgba8(),
-    ))
-}
-
-fn describe(app: &NSURL, default: bool, icons: &Icons) -> Option<Application> {
+fn display_name(app: &NSURL) -> Option<String> {
     let path = app.path()?;
-    let id = app.to_file_path()?;
     let name = NSFileManager::defaultManager()
         .displayNameAtPath(&path)
         .to_string();
-    let icon = icons.get(id.to_str()?, || artwork(&path));
-    Some(Application {
-        opener: Opener {
-            name: name.strip_suffix(".app").unwrap_or(&name).to_owned().into(),
-            icon,
-        },
-        default,
-        id,
-    })
+    Some(name.strip_suffix(".app").unwrap_or(&name).to_owned())
 }
 
-pub(super) fn default_app(path: &Path, icons: &Icons) -> Option<Opener> {
+pub(super) fn default_app(path: &Path) -> Option<String> {
     autoreleasepool(|_| {
         let file = NSURL::from_path(path, false, None)?;
         let app = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&file)?;
-        Some(describe(&app, true, icons)?.opener)
+        display_name(&app)
     })
 }
 
-pub(super) fn choices(path: &Path, _: bool, icons: &Icons) -> Vec<Application> {
+pub(super) fn choices(path: &Path, _: bool) -> Vec<Application> {
     autoreleasepool(|_| {
         let Some(file) = NSURL::from_path(path, false, None) else {
             return vec![];
@@ -73,7 +41,11 @@ pub(super) fn choices(path: &Path, _: bool, icons: &Icons) -> Vec<Application> {
                 if !seen.insert(id.clone()) {
                     return None;
                 }
-                describe(&app, default.as_ref() == Some(&app), icons)
+                Some(Application {
+                    id,
+                    name: display_name(&app)?,
+                    default: default.as_ref() == Some(&app),
+                })
             })
             .collect()
     })

@@ -16,19 +16,9 @@ pub(super) fn face(entry: &Entry, mark: &Mark, selected: bool, look: &Look) -> L
         .note
         .clone()
         .or_else(|| entry.target.as_ref().map(|to| format!("to {to}").into()));
-    let icon = object_for(&entry.name, entry.kind, look.local);
-    let line = line(look.palette);
-    let line = match &mark.application {
-        Some(app) => line.icon(
-            div()
-                .relative()
-                .size(px(24.))
-                .child(kit::object(icon))
-                .child(app.badge(12., look, selected)),
-        ),
-        None => line.object(icon),
-    };
-    line.filename(entry.name.clone())
+    line(look.palette)
+        .object(object_for(&entry.name, entry.kind, look.local))
+        .filename(entry.name.clone())
         .field(mark.field.clone())
         .note(note)
         .alarm(mark.alarm)
@@ -193,10 +183,9 @@ pub(super) fn react<H: Host>(
         .aria_label(name)
         .aria_selected(selected)
         .when_some(item.mark.application.as_ref(), |r, app| {
-            let description = format!("{} · Opens with {}", item.entry.kind_label(), app.name);
-            r.aria_description(description.clone())
+            r.aria_description(format!("{}. Opens in {app}", item.entry.kind_label()))
                 .when(look.name_hints, |r| {
-                    r.hint(format!("{}\n{description}", item.entry.name), look.palette)
+                    r.hint(format!("{}\nOpens in {app}", item.entry.name), look.palette)
                 })
         })
         .when(look.focused_row == Some(row), |r| {

@@ -137,21 +137,13 @@ pub(super) fn tile(item: &Shown<'_>, width: f32, look: &Look, host: &impl Host, 
     if let Some((id, share)) = mark.fill {
         tile = tile.child(progress_fill(id, share, p.selected, look.reduce_motion));
     }
-    tile.child(
-        div()
-            .relative()
-            .when(faint, |shown| shown.opacity(0.5))
-            .child(shown)
-            .when_some(mark.application.as_ref(), |v, app| {
-                v.child(app.badge(20., look, item.selected))
-            }),
-    )
-    .child(name)
-    // The line is kept whether or not it says anything, so names stay level.
-    .child(
-        flex()
-            .h(px(16.))
-            .max_w(px(width - 16.))
-            .children(caption(mark, look)),
-    )
+    tile.child(div().when(faint, |shown| shown.opacity(0.5)).child(shown))
+        .child(name)
+        // The line is kept whether or not it says anything, so names stay level.
+        .child(
+            flex()
+                .h(px(16.))
+                .max_w(px(width - 16.))
+                .children(caption(mark, look)),
+        )
 }

@@ -17,10 +17,7 @@ impl Desktop {
         for app in apps {
             let file = path.clone();
             let id = app.id.clone();
-            let opener = &app.opener;
-            let mut item = kit::line(m.p)
-                .icon(opener.logo(20., m.p))
-                .name(opener.name.clone());
+            let mut item = kit::line(m.p).name(app.name.clone());
             if app.default {
                 item = item.trail(caption("Default", m.p));
             }
@@ -36,7 +33,7 @@ impl Desktop {
         let file = path.clone();
         m.gap();
         m.command(
-            m.item(Icon::More, "Other applications…"),
+            kit::line(m.p).name("Other applications…"),
             None,
             move |d, _, cx| {
                 #[cfg(target_os = "linux")]
