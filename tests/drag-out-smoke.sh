@@ -171,10 +171,10 @@ for _ in {1..50}; do
 done
 test ! -e "$local_dir/Z café #1.txt"
 test "$(cat "$remote/Z café #1.txt")" = special
-# Dropping on Home in the sidebar copies there without navigating.
+# Drop on Home, the first place below the search field, without navigating.
 key ctrl+b
 sleep .4
-drag_file 375 116 68 78
+drag_file 375 116 68 120
 expect_file "$HOME/Home.txt" "$local_dir/Home.txt"
 key ctrl+q
 for _ in {1..60}; do
