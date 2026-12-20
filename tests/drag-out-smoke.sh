@@ -158,6 +158,8 @@ key ctrl+z
 for _ in {1..50}; do [[ ! -e "$local_dir/assets/Incoming #1" ]] && break; sleep .1; done
 test ! -e "$local_dir/assets/Incoming #1"
 test -s "$root/Incoming #1/file"
+# The path disappears before Undo finishes reading the new Trash receipt.
+sleep 1
 key ctrl+y
 expect_file "$local_dir/assets/Incoming #1/file" "$root/Incoming #1/file"
 # Shift across hosts moves the file after the upload is verified.

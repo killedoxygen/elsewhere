@@ -312,6 +312,7 @@ key Home Return
 read -r x y < <(accessible position Example)
 test "$y" -eq "$y1"
 press "Hide sidebar"
+expect_saved ui '"shelf":false'
 stop_workspace
 
 mkdir -p "$root/studio/Documents"

@@ -87,7 +87,10 @@ key ctrl+w
 # initial position and scrolling, with the pane underneath still visible.
 xdotool mousemove --window "$win" "$(pixels 816)" "$(pixels 172)" click --repeat 2 --delay 85 1
 capture dark 1240 preview
-xdotool mousemove --window "$win" "$(pixels 620)" "$(pixels 246)" click --repeat 10 --delay 45 5
+# Let the preview receive hover before scrolling on software-rendered displays.
+xdotool mousemove --window "$win" "$(pixels 620)" "$(pixels 246)"
+sleep .2
+xdotool click --repeat 10 --delay 90 5
 capture dark 1240 preview-wheel
 key Escape
 key Return
