@@ -1,5 +1,15 @@
 # Elsewhere changelog
 
+## 0.0.1-rc.2 (2026-12-19)
+
+### Live folders, Undo and Open with
+
+Elsewhere now opens one folder by default. Click a parent folder in the path to jump back to it. In the sidebar, drag pins to reorder them or eject a removable drive. Local folders update as other apps change files.
+
+Undo or redo local changes such as renames and moves on the same drive. Open Trash and choose Put Back to restore a file. Dragging copies by default. Hold Shift to move files within Elsewhere.
+
+Hover over a local file to see its default app. Right-click and choose Open with… to use a different app just this once.
+
 ## 0.0.1-rc.1 (2026-12-17)
 
 ### Drag files into other apps and preview large PDFs
