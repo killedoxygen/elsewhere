@@ -11,7 +11,7 @@ A native file manager for folders here and elsewhere, with built-in SFTP, FTP, e
 
 Download a [desktop release](https://github.com/killedoxygen/elsewhere/releases) or run `cargo run --release --locked` with Rust 1.100 or newer. On a Mac, [install Elsewhere in Applications](#install-on-macos) before the first launch. Direct connections work without installing OpenSSH.
 
-The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, install `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig1 libvulkan1` and your graphics driver. For a software renderer, install `mesa-vulkan-drivers`. For one-step remote drops on Wayland, install `fuse3` and make sure your session can use `/dev/fuse`.
+The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, install `build-essential pkg-config libglib2.0-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig1 libvulkan1` and your graphics driver. For a software renderer, install `mesa-vulkan-drivers`. For one-step remote drops on Wayland, install `fuse3` and make sure your session can use `/dev/fuse`.
 
 Elsewhere starts with one tab showing **Home**, or the local folder you opened. On a fresh install the sidebar shows your usual places when the window is wide enough. Click the sidebar button to hide or show it. Elsewhere remembers your choice. **Reopen tabs on launch** restores your previous layout when enabled.
 
@@ -98,6 +98,8 @@ Mounted drives appear in the sidebar and folder picker. Use the eject button nex
 Open **Settings** with the sliders at the bottom left. Press Ctrl+F to find a setting. With the sidebar hidden, the sliders turn into a back arrow. Click it to return to the same tabs and selection.
 
 Double-click or press Enter to enter a folder, open a local file in its default app or preview a remote file. Opening a remote file never writes to the other pane. Use **Edit** to work on text, or choose **Download** to save a copy. Space opens a preview on either side. Scroll with the wheel, Up and Down, Page Up and Page Down, Home or End. Left and Right step between files.
+
+A small badge on a local file’s icon or thumbnail shows its default app. Hover over the file to see its format and the app’s name. Right-click a file and choose **Open with…** to use a different app for that file once.
 
 In a PDF, type a page number and press **Enter** to jump there. **Home** and **End** take you to the first and last pages. Choose **Fit width** to enlarge the page and scroll within it, or **Fit page** to turn pages with the wheel. **Shift+Space** lets you page through two versions independently. Enter a document password in the masked field if prompted. Elsewhere discards the password after unlocking and renders protected pages only when you request them.
 
