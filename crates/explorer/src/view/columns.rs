@@ -27,6 +27,7 @@ fn branch_count(folder: &Folder, at: &Location) -> usize {
 }
 
 pub(super) fn draw<H: Host>(
+    host: &H,
     folder: &Folder,
     key: Key,
     look: &Look,
@@ -45,7 +46,7 @@ pub(super) fn draw<H: Host>(
     strip = strip.child(pane(p.line).child(own));
     match folder.peek() {
         Some(inside) => strip.child(branch(folder, key, parents.len(), inside, None, look, cx)),
-        None => strip.children(about(folder, look)),
+        None => strip.children(about(folder, look, host, key)),
     }
 }
 
@@ -190,12 +191,13 @@ fn branch_rows<H: Host>(
 }
 
 /// What the one selected file is.
-fn about(folder: &Folder, look: &Look) -> Option<Div> {
+fn about(folder: &Folder, look: &Look, host: &impl Host, key: Key) -> Option<Div> {
     if folder.selected.len() != 1 {
         return None;
     }
     let p = look.palette;
-    let entry = folder.selection().next()?;
+    let index = folder.selected.iter().next()?;
+    let entry = folder.at(index);
     let mut facts = vec![entry.kind_label()];
     if entry.kind == Kind::File {
         facts.push(format::bytes(entry.size));
@@ -214,6 +216,9 @@ fn about(folder: &Folder, look: &Look) -> Option<Div> {
         )
         .child(label(entry.name.clone()).max_w_full().font_weight(STRONG))
         .child(detail(facts.join(", "), p.ink_3));
+    if let Some(app) = host.mark(key, index, entry).application {
+        about = about.child(detail(format!("Opens with {}", app.name), p.ink_2).max_w_full());
+    }
     if entry.modified.is_some() {
         about = about.child(detail(
             format!("Modified {}", format::date(entry.modified)),

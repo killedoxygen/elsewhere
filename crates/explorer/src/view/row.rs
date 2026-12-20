@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{Entry, Kind, folder::Mode};
 use gpui::{prelude::*, *};
-use kit::{Align, Line, format, line, opener, row};
+use kit::{Align, Hint, Line, format, line, opener, row};
 
 /// The part every layout shares: the object, the name or the field it is typed in, the
 /// note, and what the line is drawn on.
@@ -16,9 +16,19 @@ pub(super) fn face(entry: &Entry, mark: &Mark, selected: bool, look: &Look) -> L
         .note
         .clone()
         .or_else(|| entry.target.as_ref().map(|to| format!("to {to}").into()));
-    line(look.palette)
-        .object(object_for(&entry.name, entry.kind, look.local))
-        .name(entry.name.clone())
+    let icon = object_for(&entry.name, entry.kind, look.local);
+    let line = line(look.palette);
+    let line = match &mark.application {
+        Some(app) => line.icon(
+            div()
+                .relative()
+                .size(px(24.))
+                .child(kit::object(icon))
+                .child(app.badge(12., look, selected)),
+        ),
+        None => line.object(icon),
+    };
+    line.filename(entry.name.clone())
         .field(mark.field.clone())
         .note(note)
         .alarm(mark.alarm)
@@ -182,6 +192,13 @@ pub(super) fn react<H: Host>(
         .role(Role::ListBoxOption)
         .aria_label(name)
         .aria_selected(selected)
+        .when_some(item.mark.application.as_ref(), |r, app| {
+            let description = format!("{} · Opens with {}", item.entry.kind_label(), app.name);
+            r.aria_description(description.clone())
+                .when(look.name_hints, |r| {
+                    r.hint(format!("{}\n{description}", item.entry.name), look.palette)
+                })
+        })
         .when(look.focused_row == Some(row), |r| {
             r.aria_active_descendant()
         });

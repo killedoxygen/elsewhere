@@ -41,7 +41,7 @@ pub use empty::{Empty, Mend};
 pub use headings::headings;
 pub use headings::summary;
 pub use keys::key;
-pub use object::object_for;
+pub use object::{Opener, object_for};
 pub use row::listed;
 
 use crate::{
@@ -128,6 +128,8 @@ impl Look {
 /// What a host knows about a row that the listing does not say.
 #[derive(Default, Clone)]
 pub struct Mark {
+    /// The local default app. Status and progress always take priority over it.
+    pub application: Option<Opener>,
     /// Words after the name, in the quieter tone.
     pub note: Option<SharedString>,
     /// The note is about something wrong, and is drawn in the accent.
@@ -372,7 +374,7 @@ pub fn folder<H: Host>(host: &mut H, key: Key, cx: &Context<H>) -> AnyElement {
     } else {
         let list = list::draw(folder, key, &look, host.state(key), ghosts.len(), cx);
         let body = if folder.mode() == Mode::Columns {
-            columns::draw(folder, key, &look, list, cx).into_any_element()
+            columns::draw(host, folder, key, &look, list, cx).into_any_element()
         } else {
             list.into_any_element()
         };

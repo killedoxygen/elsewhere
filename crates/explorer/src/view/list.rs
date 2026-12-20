@@ -61,7 +61,10 @@ fn visible<H: Host>(host: &H, key: Key, range: Range<usize>, cx: &Context<H>) ->
             };
             let name = &shown.entry.name;
             let row = row::react(shape, &shown, key, folder, &look, cx).when(
-                !compact && look.name_hints && name.chars().count() > 24,
+                shown.mark.application.is_none()
+                    && !compact
+                    && look.name_hints
+                    && name.chars().count() > 24,
                 |s| s.hint(name.clone(), look.palette),
             );
             kit::slot(row).into_any_element()

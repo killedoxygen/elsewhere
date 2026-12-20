@@ -68,6 +68,7 @@ pub struct Line {
     hover: Rgba,
     alarm: bool,
     strong: bool,
+    keep_suffix: bool,
     quiet: bool,
     faint: bool,
     cells: Vec<AnyElement>,
@@ -92,6 +93,7 @@ pub fn line(p: Palette) -> Line {
         hover: p.hover,
         alarm: false,
         strong: false,
+        keep_suffix: false,
         quiet: false,
         faint: false,
         cells: Vec::new(),
@@ -165,6 +167,12 @@ impl Line {
     pub fn icon_kept(mut self) -> Self {
         self.icon = Some(div().size(px(ICON)).into_any_element());
         self
+    }
+
+    /// Shorten long filenames in the middle to keep their extension visible.
+    pub fn filename(mut self, name: impl Into<SharedString>) -> Self {
+        self.keep_suffix = true;
+        self.name(name)
     }
 
     pub fn name(mut self, name: impl Into<SharedString>) -> Self {
@@ -382,6 +390,7 @@ impl Line {
                 label(self.name)
                     .flex_shrink_0()
                     .max_w_full()
+                    .when(self.keep_suffix, |name| name.text_ellipsis_middle())
                     .when(self.strong, |name| name.font_weight(STRONG))
                     .when(self.quiet, |name| name.text_color(p.ink_3))
                     .when_some(self.ink, |name, ink| name.text_color(ink)),
