@@ -141,6 +141,12 @@ impl Desktop {
         }
         if let Some(entry) = entry {
             facts.push(format::bytes(entry.size));
+            if entry.kind == Kind::File
+                && let Node::Local(path) = &node
+                && let Some(app) = self.apps.name(path)
+            {
+                facts.push(format!("opens with {app}"));
+            }
         }
         let mut head = row().gap(px(10.)).child(
             col()

@@ -326,6 +326,11 @@ impl Host for Desktop {
                 mark.note = Some(note.into());
             }
         }
+        if entry.kind == Kind::File
+            && let Location::Local(path) = folder.location(row)
+        {
+            mark.application = self.apps.opener(&path);
+        }
         mark
     }
 

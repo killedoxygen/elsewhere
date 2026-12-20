@@ -162,6 +162,8 @@ pub enum Menu {
     Folder(PaneId),
     /// The selection of one side, from the row that was clicked.
     File(PaneId, usize),
+    #[cfg(not(windows))]
+    OpenWith,
     /// Both folders: compare, save as a pair, swap, browse together.
     Pair,
     RemovePair(usize),

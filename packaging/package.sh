@@ -38,7 +38,7 @@ Section: net
 Priority: optional
 Suggests: openssh-client
 Recommends: fuse3
-Depends: libc6 (>= ${glibc#GLIBC_}), libgcc-s1, libfontconfig1, libvulkan1, libegl1, libgl1, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libwayland-client0, xdg-utils
+Depends: libc6 (>= ${glibc#GLIBC_}), libgcc-s1, libglib2.0-0t64 | libglib2.0-0, libfontconfig1, libvulkan1, libegl1, libgl1, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libwayland-client0, xdg-utils
 Description: Two-pane file manager with built-in SFTP
 CONTROL
     # AppImage patches its executable and bundles libraries. Keep the other

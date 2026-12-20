@@ -2,6 +2,8 @@
 //! its order, a tab, or both folders. Anything that is on or off carries a tick box.
 mod files;
 mod navigation;
+#[cfg(not(windows))]
+mod open_with;
 mod panes;
 mod places;
 mod trash;
@@ -101,7 +103,9 @@ impl<'a, 'b> MenuList<'a, 'b> {
                 .pb(px(6.))
                 .flex_none()
                 .child(label(name).font_weight(STRONG))
-                .when(!under.is_empty(), |c| c.child(detail(under, self.p.ink_3))),
+                .when(!under.is_empty(), |c| {
+                    c.child(detail(under, self.p.ink_3).text_ellipsis_middle())
+                }),
         );
     }
 
@@ -362,6 +366,8 @@ impl Desktop {
                 }
             }
             Menu::File(side, row) => self.file_menu(&mut m, side, row),
+            #[cfg(not(windows))]
+            Menu::OpenWith => self.applications_menu(&mut m),
             Menu::View(side) => self.view_menu(&mut m, side),
             Menu::More(side) => self.more_menu(&mut m, side),
             Menu::Folder(side) => self.folder_menu(&mut m, side),
@@ -430,6 +436,8 @@ impl Desktop {
                         Menu::More(_) => "More actions",
                         Menu::Folder(_) => "Folder",
                         Menu::File(..) => "Selection",
+                        #[cfg(not(windows))]
+                        Menu::OpenWith => "Open with",
                         Menu::Pair => "Both folders",
                         Menu::Pin(_) => "Pinned folder",
                         Menu::RemovePair(_) => "Remove folder pair",

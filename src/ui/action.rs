@@ -197,7 +197,10 @@ impl Desktop {
                 app.folders.focus(side);
                 app.history(side, nav)
             }
-            Action::Refresh(side) => app.refresh(side),
+            Action::Refresh(side) => {
+                self.apps.refresh();
+                app.refresh(side)
+            }
             Action::SelectAll(side) => app.pane_mut(side).select_all(),
             Action::Deselect(side) => app.pane_mut(side).clear_selection(),
             Action::Sort(side, column) => app.pane_mut(side).sort_by(column),

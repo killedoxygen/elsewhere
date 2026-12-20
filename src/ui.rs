@@ -1,6 +1,7 @@
 //! The window. GPUI owns its state; Tokio workers signal the foreground executor only when
 //! work is ready, so an idle file manager has no periodic redraw loop.
 mod action;
+mod apps;
 mod compare;
 mod connect;
 mod keyboard;
@@ -90,6 +91,7 @@ pub struct Desktop {
     motion: motion::Motion,
     rails: HashMap<PaneId, workspace::RailMotion>,
     volumes: volumes::Volumes,
+    apps: apps::Applications,
     wake: wake::Wake,
 }
 
@@ -148,6 +150,7 @@ impl Desktop {
         .detach();
         cx.observe_window_activation(window, |this, w, cx| {
             if w.is_window_active() {
+                this.apps.refresh();
                 this.app.reload_hosts();
                 this.app.retry_due(true);
                 this.app.recheck_local();
@@ -240,6 +243,7 @@ impl Desktop {
             motion: motion::Motion::new(),
             rails: Default::default(),
             volumes: volumes::Volumes::new(cx),
+            apps: Default::default(),
             wake: wake::Wake::default(),
         }
     }
@@ -532,6 +536,10 @@ impl Render for Desktop {
         }) {
             self.app.search = None;
         }
+        #[cfg(not(windows))]
+        if !matches!(self.menu, Some((Menu::OpenWith, _))) {
+            self.apps.chooser = None;
+        }
         // Keep one consistent Trash listing while paging, then release it.
         if matches!(self.menu, Some((Menu::Trash(_), _))) && !self.app.changes.busy() {
             self.trash.get_or_insert_with(|| self.app.trash_items());
@@ -580,21 +588,15 @@ impl Render for Desktop {
         }
         // Rows are drawn after this returns, so what they wanted is collected once the
         // frame is done.
-        let icons = self
-            .app
-            .folders
-            .fronts()
-            .any(|(_, tab)| tab.folder.mode() == explorer::folder::Mode::Icons);
-        if icons {
-            let entity = cx.entity();
-            w.on_next_frame(move |_, cx| {
-                entity.update(cx, |this, _| {
-                    for path in this.pictures_wanted.take() {
-                        this.app.want_picture(path);
-                    }
-                });
+        let entity = cx.entity();
+        w.on_next_frame(move |_, cx| {
+            entity.update(cx, |this, cx| {
+                this.resolve_apps(cx);
+                for path in this.pictures_wanted.take() {
+                    this.app.want_picture(path);
+                }
             });
-        }
+        });
         if let Some(tab) = self.pending_browse.take() {
             self.browse_folder(tab, cx);
         }

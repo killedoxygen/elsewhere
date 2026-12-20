@@ -7,7 +7,7 @@ URL: https://github.com/killedoxygen/elsewhere
 Suggests: openssh-clients
 Recommends: fuse3
 Requires: libxkbcommon-x11, libX11, libXcursor, libXi, libXrandr
-Requires: fontconfig, vulkan-loader, libglvnd-glx, libglvnd-egl, wayland-libs, xdg-utils
+Requires: glib2, fontconfig, vulkan-loader, libglvnd-glx, libglvnd-egl, wayland-libs, xdg-utils
 
 %description
 Browse local and remote folders using built-in SSH or your OpenSSH configuration.

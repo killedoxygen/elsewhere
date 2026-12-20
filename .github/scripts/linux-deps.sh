@@ -31,7 +31,7 @@ esac
 # Both runners link the app and exercise it under Xvfb.
 packages=(
     openssh-server openssh-sftp-server xvfb xauth xdotool
-    libgl1-mesa-dri libegl1 mesa-vulkan-drivers libvulkan1 libfontconfig1
+    libglib2.0-dev libgl1-mesa-dri libegl1 mesa-vulkan-drivers libvulkan1 libfontconfig1
     libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libxcursor1 libxi6 libxrandr2
 )
 case "$1" in

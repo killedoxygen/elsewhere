@@ -91,8 +91,28 @@ press() {
 }
 
 # Browse from a clean launch without relying on any keyboard shortcuts.
-mkdir -p "$HOME/Documents" "$XDG_CONFIG_HOME"
+mkdir -p "$HOME/Documents" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME/applications"
 printf 'XDG_DOCUMENTS_DIR="%s/Documents"\n' "$HOME" > "$XDG_CONFIG_HOME/user-dirs.dirs"
+# Keep both the default and alternate handlers inside this disposable desktop.
+for handler in Sheet Quill; do
+    cat > "$XDG_DATA_HOME/applications/$handler.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$handler Test
+Exec=$root/bin/handle $handler %f
+MimeType=text/csv;text/plain;
+EOF
+done
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$2" > "$root/$1.received"' > "$root/bin/handle"
+chmod +x "$root/bin/handle"
+cat > "$XDG_CONFIG_HOME/mimeapps.list" <<'EOF'
+[Default Applications]
+text/csv=Sheet.desktop;
+text/plain=Quill.desktop;
+[Added Associations]
+text/csv=Sheet.desktop;Quill.desktop;
+text/plain=Quill.desktop;
+EOF
 start_workspace
 accessible button "Edit path $HOME"
 accessible button "Search subfolders"
@@ -108,9 +128,11 @@ accessible "list item" "Example"
 test -d "$HOME/Documents/Example"
 # Create, undo, redo, and recover the same folder from the system Trash.
 key ctrl+z
-for _ in {1..50}; do [[ ! -e "$HOME/Documents/Example" ]] && break; sleep .1; done
+# The folder disappears before Trash has returned the receipt needed to redo.
+key ctrl+shift+F10
+accessible "menu item" "Redo New Folder"
 test ! -e "$HOME/Documents/Example"
-key ctrl+shift+z
+key Escape ctrl+shift+z
 accessible "list item" "Example"
 test -d "$HOME/Documents/Example"
 key Home Delete
@@ -126,6 +148,26 @@ echo outside > "$HOME/Documents/Outside.txt"
 accessible "list item" "Outside.txt"
 mv "$HOME/Documents/Outside.txt" "$HOME/Documents/Renamed.txt"
 accessible "list item" "Renamed.txt"
+# Open once in a different app. The filename survives desktop-entry expansion.
+csv="$HOME/Documents/Budget #1 & April.csv"
+touch "$csv"
+accessible "list item" "${csv##*/}"
+key Home Down shift+F10
+accessible "menu item" "Open in Sheet Test"
+key Home Down
+focus "menu item" "Open with…"
+key Return
+accessible "menu item" "Quill Test"
+key Home
+focus "menu item" "Sheet Test"
+key q u i
+focus "menu item" "Quill Test"
+key Return
+printf '%s\n' "$csv" > "$root/expected"
+expect_file "$root/Quill.received" "$root/expected"
+key Return
+expect_file "$root/Sheet.received" "$root/expected"
+rm "$csv"
 press "Go to $HOME"
 accessible button "Edit path $HOME"
 press "Back"
@@ -311,7 +353,9 @@ done
 key ctrl+1
 key shift+F10
 key Home
-focus "menu item" "Open"
+focus "menu item" "Open in Quill Test"
+key Down
+focus "menu item" "Open with…"
 key Down
 focus "menu item" "Upload to studio Atlas"
 key End

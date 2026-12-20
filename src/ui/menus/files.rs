@@ -203,7 +203,27 @@ impl Desktop {
             });
         }
         // Open is the same safe default as Return and double-click.
-        if !several {
+        if let Node::Local(file) = &node
+            && entry.kind == Kind::File
+            && !several
+        {
+            let file = file.clone();
+            let open = match self.apps.opener(&file) {
+                Some(app) => kit::line(m.p)
+                    .icon(app.logo(20., m.p))
+                    .name(format!("Open in {}", app.name)),
+                None => m.item(Icon::Open, "Open"),
+            };
+            let target = file.clone();
+            m.add(m.shortcut(open, Cmd::Open), move |d| {
+                d.app.open_local(target.clone())
+            });
+            let at = self.menu.unwrap().1;
+            let item = m.item(Icon::Stepper, "Open with…");
+            m.command(item, None, move |d, _, cx| {
+                d.open_with(file.clone(), at, cx)
+            });
+        } else if !several {
             m.bound_action(Icon::Open, "Open", Cmd::Open, Action::Open(side, row));
         }
         if app.folders.pane_count() > 2 {

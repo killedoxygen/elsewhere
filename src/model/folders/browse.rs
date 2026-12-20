@@ -166,12 +166,39 @@ impl Model {
         None
     }
 
+    /// Use the same association for the badge, chooser and ordinary Open.
+    /// Asking GIO for content would classify an empty CSV as a zero-byte file.
+    #[cfg(target_os = "linux")]
+    pub fn file_type(path: &std::path::Path) -> Option<gio::glib::GString> {
+        let (kind, uncertain) = gio::content_type_guess(Some(path), None);
+        (!uncertain).then_some(kind)
+    }
+
+    pub fn open_local(&self, path: std::path::PathBuf) {
+        self.open_using(path, |path| {
+            #[cfg(target_os = "linux")]
+            if path.is_file()
+                && let Some(kind) = Self::file_type(path)
+                && let Some(app) = gio::AppInfo::default_for_type(&kind, false)
+            {
+                use gio::prelude::AppInfoExt;
+                app.launch(&[gio::File::for_path(path)], gio::AppLaunchContext::NONE)?;
+                return Ok(());
+            }
+            Ok(open::that(path)?)
+        })
+    }
+
     /// Wait for the launcher's exit status off the UI thread. A detached
     /// launcher can start successfully but fail to find an associated app.
-    pub fn open_local(&self, path: std::path::PathBuf) {
+    pub fn open_using(
+        &self,
+        path: std::path::PathBuf,
+        launch: impl FnOnce(&std::path::Path) -> anyhow::Result<()> + Send + 'static,
+    ) {
         let send = self.send.clone();
         std::thread::spawn(move || {
-            if let Err(err) = open::that(&path) {
+            if let Err(err) = launch(&path) {
                 let name = path
                     .file_name()
                     .unwrap_or(path.as_os_str())

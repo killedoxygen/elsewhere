@@ -176,6 +176,12 @@ impl Desktop {
                     ),
             );
         let mut facts = col().child(fact("Where", info.place.clone()));
+        if let [Kind::File] = items.kinds.as_slice()
+            && let Ok(engine::transfer::Node::Local(path)) = items.root.descend(&items.names[0])
+            && let Some(app) = self.apps.name(&path)
+        {
+            facts = facts.child(fact("Opens with", app.to_string()));
+        }
         if !info.modified.is_empty() {
             facts = facts.child(fact("Modified", info.modified.clone()));
         }
