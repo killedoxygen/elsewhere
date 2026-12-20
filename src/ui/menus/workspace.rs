@@ -95,7 +95,14 @@ impl Desktop {
             open(Icon::Sidebar, "Other tabs", Menu::Tabs(side));
         }
         if self.app.listing(side) {
-            open(Icon::GoTo, "Path", Menu::Ancestors(side));
+            open(
+                Icon::GoTo,
+                "Path",
+                Menu::Navigate {
+                    side,
+                    include_back: true,
+                },
+            );
         }
         open(Icon::Clock, "History", Menu::Past(side));
         m.gap();

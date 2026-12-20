@@ -118,26 +118,30 @@ EOF
 start_workspace
 accessible button "Edit path $HOME"
 accessible button "Search subfolders"
-# Switching tabs changes selection, never the positions of their close
-# buttons, the shared controls, or the sidebar below the places list.
+# New tab follows the last close button. Switching keeps them together.
 add=$(accessible position "New tab")
+nav=$(accessible position "Folder navigation")
 split=$(accessible position "Split view")
 home=$(accessible position "Close tab, Home")
 drives=$(accessible position "Filesystem")
 press "New tab"
 accessible button "Choose a folder"
-test "$(accessible position "New tab")" = "$add"
 test "$(accessible position "Split view")" = "$split"
 test "$(accessible position "Close tab, Home")" = "$home"
 draft=$(accessible position "Close tab")
+two=$(accessible position "New tab")
+test "$((${two% *} - ${draft% *}))" -eq 28
 key alt+1
 accessible button "Edit path $HOME"
 test "$(accessible position "Close tab")" = "$draft"
+test "$(accessible position "New tab")" = "$two"
+test "$(accessible position "Folder navigation")" = "$nav"
 key alt+2
 press "Documents"
 accessible button "Edit path $HOME/Documents"
 test "$(accessible position "Close tab, Documents")" = "$draft"
 press "Close tab, Home"
+test "$(accessible position "New tab")" = "$add"
 press "New folder"
 xdotool type --delay 40 Example
 key Return
@@ -205,16 +209,33 @@ expect_file "$root/Quill.received" "$root/expected"
 key Return
 expect_file "$root/Sheet.received" "$root/expected"
 rm "$csv"
-press "Show path and enclosing folders"
-key h o m e Return
+press "Folder navigation"
+accessible "menu item" "Up to Home"
+key Home Return
 accessible button "Edit path $HOME"
 press "Back"
 accessible button "Edit path $HOME/Documents"
-press "Up one folder"
+press "Folder navigation"
+accessible "menu item" "Forward to Home"
+key u p Return
+accessible button "Edit path $HOME"
 press "Back"
 accessible button "Edit path $HOME/Documents"
-press "Forward"
+press "Folder navigation"
+key f o r Return
 accessible button "Edit path $HOME"
+# In a narrow window the same menu also carries Back. It must retrace
+# history to Documents, even though Home's parent is elsewhere.
+xdotool windowsize "$win" 440 768
+sleep .4
+press "Folder navigation"
+accessible "menu item" "Back to Documents"
+key b a c k Return
+accessible button "Edit path $HOME/Documents"
+key alt+Right
+accessible button "Edit path $HOME"
+xdotool windowsize "$win" 1240 768
+sleep .4
 press "Split view"
 press "Documents"
 accessible button "Edit path $HOME"
@@ -224,7 +245,7 @@ accessible button "Edit path $HOME"
 press "Close tab"
 press "Close tab, Home"
 accessible button "Open Home"
-# A deep path has the same controls. The chevron lists every enclosing folder.
+# A deep path keeps the same controls and offers every enclosing folder.
 deep="$HOME/Documents/Long-project-directory/Financial-statements/Quarterly-reviews/Source-materials/Original-drafts"
 mkdir -p "$deep"
 xdotool type --delay 8 "$deep"
@@ -234,9 +255,11 @@ test "$(accessible position "New tab")" = "$add"
 test "$(accessible position "Close tab, Original-drafts")" = "$home"
 test "$(accessible position "Filesystem")" = "$drives"
 accessible button "Documents" SELECTED
-press "Show path and enclosing folders"
+test "$(accessible position "Folder navigation")" = "$nav"
+press "Folder navigation"
 accessible "menu item" "Documents"
-key s o u Return
+accessible "menu item" "Up to Source-materials"
+key Home Return
 press "Edit path ${deep%/*}"
 test "$(accessible position "New tab")" = "$add"
 test "$(accessible position "Close field")" = "$home"
@@ -289,7 +312,7 @@ accessible button "Edit path $local_dir"
 press "Back"
 accessible button "sites on studio" SELECTED
 press "Hide sidebar"
-accessible "button" "Up one folder"
+accessible "button" "Folder navigation"
 accessible "button" "View, List"
 accessible "button" "More actions"
 accessible "button" "New tab"

@@ -4,10 +4,8 @@ use super::*;
 const START: f32 = 6.;
 const ICON: f32 = 24. + 6.;
 const NAME_GAP: f32 = 10.;
-const MENU: f32 = FACE;
 // The same tab keeps its mark and text in the same place in both states.
-const WITH_MENU: f32 = START + 2. * FACE + 40.;
-const WITH_ICON: f32 = WITH_MENU + ICON;
+const WITH_ICON: f32 = START + ICON + 40. + FACE;
 
 /// A folded corner carries the local paper or remote coral from the file
 /// icons. The glyph conveys the same distinction without depending on colour.
@@ -21,7 +19,7 @@ fn mark(icon: Icon, local: bool, p: Palette) -> Div {
 }
 
 /// Keep the entire end of the tab clickable. Only the inset circle lights up.
-fn end_button(icon: Icon, tone: Tone) -> Div {
+fn close_face(tone: Tone) -> Div {
     row()
         .size(px(FACE))
         .flex_none()
@@ -33,7 +31,7 @@ fn end_button(icon: Icon, tone: Tone) -> Div {
                 .justify_center()
                 .rounded_full()
                 .group_hover("tab-end", move |s| s.bg(mix(tone.fill, tone.ink, 0.12)))
-                .child(glyph(icon, mix(tone.ink, tone.fill, 0.2)).size(px(19.))),
+                .child(glyph(Icon::Close, mix(tone.ink, tone.fill, 0.2)).size(px(19.))),
         )
 }
 
@@ -57,7 +55,6 @@ pub(super) fn folder_name(tab: &Tab) -> String {
 struct Caption {
     handle: Option<Div>,
     name: Div,
-    menu: bool,
 }
 
 impl Desktop {
@@ -68,7 +65,7 @@ impl Desktop {
         } else {
             format!("Close tab, {}", self.tab_name(tab))
         };
-        end_button(Icon::Close, tone)
+        close_face(tone)
             .action(("close-tab", id), cx, Action::CloseTab(id))
             .button_label(label)
             .rail_hint(self, || {
@@ -80,8 +77,6 @@ impl Desktop {
             })
     }
 
-    // A background tab reserves the same space as the active tab's chevron.
-    // Progress and sign-in messages use that space first.
     fn tab_caption(
         &self,
         tab: &Tab,
@@ -90,13 +85,8 @@ impl Desktop {
         peer: bool,
         status: Option<&str>,
     ) -> Caption {
-        let menu = width >= WITH_MENU && tab.place != Place::Asking;
         let has_mark = width >= WITH_ICON || tab.ticked;
-        let trailing = match status {
-            Some(text) => GAP + self.wide(text, PLAIN),
-            None if menu => MENU,
-            None => 0.,
-        };
+        let trailing = status.map_or(0., |text| GAP + self.wide(text, PLAIN));
         let end = if peer { START } else { FACE };
         let width = (width - START - end - trailing - if has_mark { ICON } else { 0. }).max(0.);
         let pane = &tab.folder;
@@ -138,7 +128,7 @@ impl Desktop {
                 handle.child(mark(icon, tab.is_here(), self.palette))
             }
         });
-        Caption { handle, name, menu }
+        Caption { handle, name }
     }
 
     pub(super) fn tab_title(
@@ -174,7 +164,7 @@ impl Desktop {
     ) -> Div {
         let front = self.app.folders.front(side);
         let id = front.id;
-        let Caption { handle, name, menu } = self.tab_caption(front, width, tone, false, None);
+        let Caption { handle, name } = self.tab_caption(front, width, tone, false, None);
         let mut tab = tab.pl(px(START));
         if let Some(handle) = handle {
             tab = tab.child(
@@ -214,16 +204,7 @@ impl Desktop {
                     cx.notify()
                 }),
             );
-        tab = tab.child(title);
-        if menu {
-            let menu = end_button(Icon::ChevronDown, tone);
-            tab = tab.child(
-                self.menu_button(menu, ("ancestors", id), Menu::Ancestors(side), cx)
-                    .button_label("Show path and enclosing folders")
-                    .rail_hint(self, || "Show path and enclosing folders"),
-            );
-        }
-        tab.child(self.close_button(front, tone, cx))
+        tab.child(title).child(self.close_button(front, tone, cx))
     }
 
     pub(super) fn tab_field(
@@ -250,7 +231,7 @@ impl Desktop {
             .when(width >= 120., |t| t.child(glyph(icon, tone.ink)))
             .child(Reveal::Hint.show(("tab-editor", side.0), editor.text_color(tone.ink)))
             .child(
-                end_button(Icon::Close, tone)
+                close_face(tone)
                     .tap(("close-field", side.0), cx, move |d: &mut Self| {
                         if d.view.rail == Some((side, RailField::Filter)) {
                             d.clear_filter(side)

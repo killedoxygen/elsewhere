@@ -15,7 +15,7 @@ The desktop interface uses GPUI. For a Linux source build on Debian or Ubuntu, i
 
 Elsewhere starts with one tab showing **Home**, or the local folder you opened. On a fresh install the sidebar shows your usual places when the window is wide enough. Click the sidebar button to hide or show it. Elsewhere remembers your choice. **Reopen tabs on launch** restores your previous layout when enabled.
 
-Click **+** on the right of the toolbar for another tab. In a wide window, click **Split view** to open a folder beside the first one. Select a location from the list or use **Choose a folder…**. You can also type an absolute path or `~/Documents`.
+Click **+** beside the last tab for another tab. In a wide window, click **Split view** to open a folder beside the first one. Select a location from the list or use **Choose a folder…**. You can also type an absolute path or `~/Documents`.
 
 Click **×** on any visible tab to close it, even in the background. Closing the last tab in a pane returns its space to its neighbor. Closing the last tab in the window brings back **Where to?**
 
@@ -83,11 +83,11 @@ Simple SSH aliases with a literal `HostName` and optional `User` and `Port` can 
 
 ## Work with files
 
-Use **Back**, **Forward** and **Up** to the left of the tabs. Going up highlights the folder you left. Click the tab name to edit its path. Open the tab’s chevron menu to copy the path or jump to any enclosing folder. Right-click a folder to open it in a background tab or another pane.
+Click **Back** to return to the last folder you visited. Open the dropdown beside it for **Up**, **Forward**, enclosing folders and **Copy path**. In narrow panes, **Back** moves into the dropdown too. Going up highlights the folder you left. Click a tab’s name to edit its path. Right-click a folder to open it in a background tab or another pane.
 
 Elsewhere watches visible local folders for changes from other apps. While you type a new name, use a menu or drag a file, it waits to update the rows. It checks visible remote folders every 30 seconds while the window is active. Use **Refresh** for an immediate check.
 
-Use **New folder** and **Search subfolders** on the right. In narrow panes those commands move to **More**. If the tab is too narrow for its chevron, press **F10** and choose **Path**.
+Use **New folder** and **Search subfolders** on the right. In narrow panes those commands move to **More**. Press **F10** and choose **Path** to open the navigation menu with the keyboard.
 
 On the right, **View** switches between List, Icons, Tree and Columns. Choose **More → Both folders** to compare, pair or swap the two most recently focused panes.
 

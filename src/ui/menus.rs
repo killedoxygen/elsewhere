@@ -275,7 +275,7 @@ fn width_of(menu: Menu) -> f32 {
         Menu::Trash(_) => 370.,
         Menu::Protocols => 174.,
         Menu::Placement => 212.,
-        Menu::Tabs(_) | Menu::Beside(..) | Menu::Past(_) | Menu::Order(_) | Menu::View(_) => 232.,
+        Menu::Tabs(_) | Menu::Beside(_) | Menu::Past(_) | Menu::Order(_) | Menu::View(_) => 232.,
         _ => 262.,
     }
 }
@@ -308,9 +308,11 @@ impl Desktop {
             }
             Menu::Tab(id) => self.tab_menu(&mut m, id),
             Menu::Tabs(side) => self.tabs_menu(&mut m, side),
-            Menu::Ancestors(side) => self.ancestors_menu(&mut m, side),
+            Menu::Navigate { side, include_back } => {
+                self.navigation_menu(&mut m, side, include_back)
+            }
             Menu::SavedEdit(id) => self.saved_edit_menu(&mut m, id),
-            Menu::Beside(side, step) => self.beside_menu(&mut m, side, step),
+            Menu::Beside(side) => self.beside_menu(&mut m, side),
             Menu::Past(side) => {
                 let pane = app.pane(side);
                 m.heading("Where this folder has been");
@@ -446,7 +448,7 @@ impl Desktop {
                         Menu::Destination(_) => "Send to",
                         Menu::Review(_) => "Review transfer",
                         Menu::SavedEdit(_) => "Review saved edit",
-                        Menu::Ancestors(_) => "Enclosing folders",
+                        Menu::Navigate { .. } => "Folder navigation",
                         Menu::Transfers => "Transfers",
                         Menu::Protocols => "Protocol",
                         Menu::Tab(_) => "Tab",
@@ -458,7 +460,7 @@ impl Desktop {
                         Menu::Pair => "Both folders",
                         Menu::Pin(_) => "Pinned folder",
                         Menu::RemovePair(_) => "Remove folder pair",
-                        Menu::Beside(..) => "Nearby folders",
+                        Menu::Beside(_) => "Nearby folders",
                         Menu::Past(_) => "History",
                         Menu::Order(_) => "Sort by",
                     })

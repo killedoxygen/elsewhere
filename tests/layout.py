@@ -42,11 +42,11 @@ def inspect(frame):
         # Two narrow panes on the right. The first can fit a background
         # folder and its own close button before the New tab label.
         assert ink(600, 108, 9, 124, 26) > 10, name
-        for offset, title, close in ((600, 138, 208), (920, 76, 206)):
+        for offset, title, close in ((600, 138, 208), (920, 76, 186)):
             assert ink(offset, title, 8, title + 55, 28) > 95, (name, offset)
             assert ink(offset, close - 8, 9, close + 8, 26) > 10, (name, offset)
-            # New tab is anchored before View and More in both panes.
-            assert ink(offset, 232, 6, 252, 29) > 12, (name, offset)
+            # New tab sits immediately after the final close button.
+            assert ink(offset, close + 18, 6, close + 38, 29) > 12, (name, offset)
             assert ink(offset, 14, 53, 35, 75) > 15, (name, offset)
         # A slow server takes only the field. Escape restores the original
         # partial query, without expanding it to the matched destination.
@@ -65,10 +65,11 @@ def inspect(frame):
 
         # In a draft, folder commands dim in their usual positions.
         # New tab and More remain available throughout.
-        for center in (22, 50, 78, 486, 514, 542, 570, 598):
+        add = 400 if state == "picker" else 238
+        for center in (22, 48, add, 514, 542, 570, 598):
             slot = part(center - 11, 6, center + 11, 30)
             high = slot.getextrema()[0][1]
-            if center in (486, 598):
+            if center in (add, 598):
                 assert high > 120, (name, center, high)
             elif state != "embedded":
                 assert 55 < high < 120, (name, center, high)
@@ -202,7 +203,7 @@ def inspect(frame):
     if state in ("idle", "selection", "long"):
         # Both location marks stay the same size and sit on a common
         # baseline, even when the name is long or the focus changes.
-        for x, local in [(136, True), (w / (2 * scale) + 102, False)]:
+        for x, local in [(104, True), (w / (2 * scale) + 70, False)]:
             region = frame.crop(tuple(round(v * scale) for v in (x - 3, 0, x + 26, 36)))
             def mark(rgb):
                 return min(rgb) > 210 if local else rgb[0] > 210 and rgb[1] < 130
@@ -212,15 +213,15 @@ def inspect(frame):
             xs, ys = zip(*points)
             assert 20 <= (max(xs) - min(xs) + 1) / scale <= 25, (name, local, min(xs), max(xs))
             assert abs((max(ys) + min(ys) + 1) / (2 * scale) - 18) <= 1.5, (name, local)
-        # New tab, New folder, Search, View and More hold their positions. The leading
-        # Up arrow is tested by actually navigating with it in layout-smoke.
+        # New tab follows the tab strip. Folder commands stay at the right.
         def rail_ink(start, end):
             crop = frame.crop(tuple(round(v * scale) for v in (start, 4, end, 32)))
             return sum(n for n, rgb in crop.getcolors(crop.width * crop.height)
                        if max(rgb) > 102)
 
-        for right in (620, 1240):
-            assert rail_ink(right - 148, right - 120) > 12 * scale ** 2, name
+        for add, right in ((272, 620), (858, 1240)):
+            assert rail_ink(add - 12, add + 12) > 12 * scale ** 2, name
+            assert rail_ink(right - 148, right - 120) == 0, name
             assert rail_ink(right - 120, right - 92) > 12 * scale ** 2, name
             assert rail_ink(right - 92, right - 64) > 12 * scale ** 2, name
             assert rail_ink(right - 64, right - 36) > 12 * scale ** 2, name

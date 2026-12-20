@@ -87,8 +87,9 @@ key End
 capture dark 1240 preview-end
 key Escape
 test ! -e "$local_dir/server.txt"
-# Use the actual Up control in this pane, then re-enter the selected folder.
-click "$(pixels 698)" "$(pixels 18)"
+# Up is the first command in the right pane's navigation menu.
+click "$(pixels 668)" "$(pixels 18)"
+key Home Return
 sleep .35
 key Return
 sleep .35

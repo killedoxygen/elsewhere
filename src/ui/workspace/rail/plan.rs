@@ -5,7 +5,7 @@ use kit::metric;
 pub(super) const MORE: f32 = metric::CONTROL + 2.;
 pub(super) const BETWEEN: f32 = 2.;
 const END: f32 = 6.;
-const TAB: f32 = 180.;
+const TAB: f32 = 160.;
 const MIN: f32 = 90.;
 
 #[derive(Debug)]
@@ -67,10 +67,10 @@ mod tests {
                 if width < 390. && compact {
                     continue;
                 }
-                let mut fixed = chrome + 3. * metric::CONTROL + tools::UP_GAP;
-                if !compact && width >= tools::EXPAND_FROM {
-                    fixed += 4. * metric::CONTROL;
-                }
+                let expanded = !compact && width >= tools::EXPAND_FROM;
+                let mut fixed = chrome
+                    + tools::navigation_width(expanded)
+                    + if expanded { 4. } else { 2. } * metric::CONTROL;
                 if !compact && width >= metric::COMPACT_BELOW {
                     fixed += tools::SPLIT;
                 }

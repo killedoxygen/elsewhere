@@ -3,7 +3,7 @@
 use super::*;
 use explorer::folder::{Mode, Nav};
 
-pub(super) const UP_GAP: f32 = 4.;
+const DISCLOSURE: f32 = 24.;
 pub(super) const EXPAND_FROM: f32 = 480.;
 pub(super) const SPLIT: f32 = 96.;
 const ACTIVITY_GAP: f32 = 8.;
@@ -50,14 +50,7 @@ impl Tools {
             + if self.buttons { BUTTONS } else { 0. }
     }
 
-    pub fn finish(
-        &self,
-        d: &Desktop,
-        mut bar: Div,
-        free: f32,
-        add: bool,
-        cx: &Context<Desktop>,
-    ) -> Div {
+    pub fn finish(&self, d: &Desktop, mut bar: Div, free: f32, cx: &Context<Desktop>) -> Div {
         let p = d.palette;
         let side = self.side;
         let grip = ("grip", side.0);
@@ -74,9 +67,6 @@ impl Tools {
         let activity = activity(jobs, free);
         if activity == Activity::Button {
             bar = bar.child(d.queue_button(jobs, cx));
-        }
-        if add {
-            bar = bar.child(d.add_tab(side, cx));
         }
         if self.split {
             let panes = row().gap(px(2.)).children((0..2).map(|_| {
@@ -200,48 +190,53 @@ fn disabled(face: impl IntoElement) -> Div {
         .child(face)
 }
 
+pub(super) fn navigation_width(expanded: bool) -> f32 {
+    FACE + if expanded { DISCLOSURE } else { 0. } + 4.
+}
+
 impl Desktop {
+    /// Back always retraces history. The adjacent menu reaches the parent
+    /// even when the previous location was somewhere else entirely.
     pub(super) fn navigation(&self, tools: &Tools, cx: &Context<Self>) -> Piece {
         let side = tools.side;
-        let expanded = tools.expanded;
         let p = self.palette;
         let pane = self.app.pane(side);
-        let width = FACE * if expanded { 3. } else { 1. } + UP_GAP;
+        let width = navigation_width(tools.expanded);
         let mut group = row().flex_none().w(px(width)).mb(px(LIFT));
-        let parent = pane.path.parent();
-        let controls = [
-            (Icon::Back, Cmd::Back, Nav::Back, pane.back.last()),
-            (
-                Icon::Forward,
-                Cmd::Forward,
-                Nav::Forward,
-                pane.forward.last(),
-            ),
-            (Icon::Up, Cmd::Parent, Nav::Go, parent.as_ref()),
-        ];
-        for (icon, cmd, nav, destination) in controls {
-            if !expanded && cmd != Cmd::Parent {
-                continue;
-            }
-            let Some(to) = destination.filter(|_| tools.browsing) else {
-                group = group.child(disabled(glyph(icon, p.ink_2)));
-                continue;
+        if tools.expanded {
+            group = if let Some(to) = pane.back.last().filter(|_| tools.browsing) {
+                group.child(
+                    control(Icon::ArrowLeft, p)
+                        .action(("back", side.0), cx, Action::History(side, Nav::Back))
+                        .button_label(Cmd::Back.title())
+                        .rail_hint(self, || {
+                            let name = words::crumbs::name(to, &pane.home);
+                            self.keys(&format!("Back to {name}"), Cmd::Back)
+                        }),
+                )
+            } else {
+                group.child(disabled(glyph(Icon::ArrowLeft, p.ink_2)))
             };
-            group = group.child(
-                control(icon, p)
-                    .action((cmd.title(), side.0), cx, Action::History(side, nav))
-                    .button_label(cmd.title())
-                    .rail_hint(self, || {
-                        let name = words::crumbs::name(to, &pane.home);
-                        let title = if cmd == Cmd::Parent {
-                            "Up"
-                        } else {
-                            cmd.title()
-                        };
-                        self.keys(&format!("{title} to {name}"), cmd)
-                    }),
-            );
         }
+        let menu = glyph(Icon::ChevronDown, p.ink_2);
+        let size = if tools.expanded { DISCLOSURE } else { FACE };
+        group = if tools.browsing {
+            group.child(
+                self.menu_button(
+                    kit::control_face(menu, p).w(px(size)),
+                    ("navigate", side.0),
+                    Menu::Navigate {
+                        side,
+                        include_back: !tools.expanded,
+                    },
+                    cx,
+                )
+                .button_label("Folder navigation")
+                .rail_hint(self, || "Folder navigation and path"),
+            )
+        } else {
+            group.child(disabled(menu).w(px(size)))
+        };
         Piece::new(width, group)
     }
 

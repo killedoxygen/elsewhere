@@ -194,7 +194,7 @@ impl Desktop {
             .items_end()
             .children(start.into_iter().map(|piece| piece.element));
         let Some(at) = app.folders.front_index(side) else {
-            return tools.finish(self, bar, room, false, cx);
+            return tools.finish(self, bar, room, cx);
         };
 
         let first = self.first_tab.entry(side).or_default();
@@ -245,7 +245,10 @@ impl Desktop {
         if let Some(peer) = trailing_peer {
             bar = bar.child(peer.element);
         }
-        tools.finish(self, bar, plan.free, plan.add, cx)
+        if plan.add {
+            bar = bar.child(self.add_tab(side, cx));
+        }
+        tools.finish(self, bar, plan.free, cx)
     }
 
     /// One tab standing behind the front one.

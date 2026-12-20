@@ -1,31 +1,43 @@
-//! The menus about where a folder is: its tab, the folders beside a part of its path,
+//! The menus about where a folder is: its tab, the folders beside it,
 //! and the pair the two in front make.
 use super::*;
 
 impl Desktop {
-    /// Resolve the full trail only on demand. Put the nearest parent first.
-    pub(super) fn ancestors_menu(&self, m: &mut MenuList, side: PaneId) {
+    /// Keep Up first, even when history leads to another folder.
+    pub(super) fn navigation_menu(&self, m: &mut MenuList, side: PaneId, include_back: bool) {
         let pane = self.app.pane(side);
-        if !pane.back.is_empty() {
-            m.pane(side, Cmd::Back, Icon::Back);
+        let mut parents = words::crumbs::parents(&pane.path);
+        if let Some(parent) = parents.next() {
+            let name = words::crumbs::name(&parent, &pane.home);
+            m.bound_action(
+                Icon::Up,
+                format!("Up to {name}"),
+                Cmd::Parent,
+                Action::Navigate(side, parent),
+            );
         }
-        if !pane.forward.is_empty() {
-            m.pane(side, Cmd::Forward, Icon::Forward);
+        for (cmd, icon, to) in [
+            (
+                Cmd::Back,
+                Icon::ArrowLeft,
+                pane.back.last().filter(|_| include_back),
+            ),
+            (Cmd::Forward, Icon::ArrowRight, pane.forward.last()),
+        ] {
+            if let Some(to) = to {
+                let name = words::crumbs::name(to, &pane.home);
+                m.named_pane(side, cmd, icon, format!("{} to {name}", cmd.title()));
+            }
         }
         m.named_pane(side, Cmd::GoTo, Icon::GoTo, "Edit path");
         m.copy("Copy path", None, pane.path.label());
-        let parents = words::crumbs::trail(&pane.path, &pane.home);
-        if parents.len() > 1 {
-            m.gap();
-            m.heading("Enclosing folders");
-            for (i, parent) in parents.into_iter().rev().skip(1).enumerate() {
-                let action = Action::Navigate(side, parent.location);
-                if i == 0 {
-                    m.bound_action(Icon::Up, parent.name, Cmd::Parent, action);
-                } else {
-                    m.action(Icon::Folder, parent.name, action);
-                }
+        for (i, parent) in parents.enumerate() {
+            if i == 0 {
+                m.gap();
+                m.heading("Enclosing folders");
             }
+            let name = words::crumbs::name(&parent, &pane.home);
+            m.action(Icon::Folder, name, Action::Navigate(side, parent));
         }
     }
 
@@ -61,19 +73,15 @@ impl Desktop {
 
     /// Open the menu of folders beside the current one, reading them if need be.
     pub(in crate::ui) fn open_beside(&mut self, side: PaneId, at: Point<Pixels>) {
-        let pane = self.app.pane(side);
-        let steps = words::crumbs::trail(&pane.path, &pane.home);
-        self.open_menu(Menu::Beside(side, steps.len().saturating_sub(1)), at);
-        if let Some(parent) = steps.last().and_then(|s| s.location.parent()) {
+        self.open_menu(Menu::Beside(side), at);
+        if let Some(parent) = self.app.pane(side).path.parent() {
             self.app.read_beside(side, parent);
         }
     }
 
-    pub(super) fn beside_menu(&self, m: &mut MenuList, side: PaneId, step: usize) {
+    pub(super) fn beside_menu(&self, m: &mut MenuList, side: PaneId) {
         let pane = self.app.pane(side);
-        let steps = words::crumbs::trail(&pane.path, &pane.home);
-        let Some(crumb) = steps.get(step) else { return };
-        let Some(parent) = crumb.location.parent() else {
+        let Some(parent) = pane.path.parent() else {
             m.say("Nothing is beside the top.");
             return;
         };
@@ -83,7 +91,7 @@ impl Desktop {
         ));
         match pane.branch(&parent) {
             Some(explorer::folder::Branch::Ready(list)) => {
-                let current = crumb.location.leaf();
+                let current = pane.path.leaf();
                 for &index in list.order.iter() {
                     let entry = &list.entries[index];
                     if entry.kind != Kind::Folder {

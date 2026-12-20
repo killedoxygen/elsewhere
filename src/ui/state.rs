@@ -146,7 +146,10 @@ pub enum Menu {
     Destination(TabId),
     Review(u64),
     SavedEdit(u64),
-    Ancestors(PaneId),
+    Navigate {
+        side: PaneId,
+        include_back: bool,
+    },
     /// What to do with everything that is crossing.
     Transfers,
     Protocols,
@@ -166,8 +169,8 @@ pub enum Menu {
     Pair,
     RemovePair(usize),
     Pin(usize),
-    /// The folders beside one part of a path.
-    Beside(PaneId, usize),
+    /// Siblings of the current folder.
+    Beside(PaneId),
     /// Where the folder on one side has been.
     Past(PaneId),
     /// The ways to order the folder on one side.
