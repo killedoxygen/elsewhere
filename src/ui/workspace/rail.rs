@@ -117,12 +117,11 @@ impl Desktop {
             pieces.push(Piece::space(EDGE));
         } else if l.shelf > 0. {
             // Reserve the rest of the toggle's space while the shelf is narrower
-            // than the button (and the system window controls on macOS).
+            // than the button (and the system window controls on macOS). Once it is
+            // wider, keep the same inset from its edge as beside any divider.
             let lead = if mac { LIGHTS } else { 8. };
             let rest = lead + metric::CONTROL + 6. - l.shelf;
-            if rest > 0. {
-                pieces.push(Piece::space(rest));
-            }
+            pieces.push(Piece::space(rest.max(EDGE)));
         } else {
             if mac {
                 pieces.push(Piece::space(LIGHTS));
