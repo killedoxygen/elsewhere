@@ -261,7 +261,7 @@ impl Desktop {
                 let key = host.clone();
                 let action = if expanded { "Hide" } else { "Show" };
                 item = item.trail(
-                    kit::control_face(kit::opener(expanded, p.ink_2), p)
+                    kit::end_button(kit::opener(expanded, p.ink))
                         .tap("disclose", cx, move |d: &mut Self| {
                             d.view.expanded.insert(key.clone(), !expanded);
                         })

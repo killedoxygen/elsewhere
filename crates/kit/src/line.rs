@@ -488,6 +488,25 @@ pub fn opener(open: bool, ink: Rgba) -> impl IntoElement {
     )
 }
 
+/// A button at the end of a line. The line under the pointer is already filled, so only
+/// the glyph answers. The whole end of the line can be pressed, with the glyph as far in
+/// as the icon at its start.
+pub fn end_button(face: impl IntoElement) -> Div {
+    row()
+        .group("line-end")
+        .w(px(EDGE * 2. + ICON))
+        .h_full()
+        .mr(px(-GAP))
+        .flex_none()
+        .justify_center()
+        .child(
+            row()
+                .opacity(0.6)
+                .group_hover("line-end", |face| face.opacity(1.))
+                .child(face),
+        )
+}
+
 /// What a group of lines is, said above it in the quietest tone. More can be put at
 /// its end.
 pub fn heading(title: impl Into<SharedString>, p: Palette) -> Div {

@@ -37,6 +37,7 @@ fn close_face(tone: Tone) -> Div {
 
 /// Keep the host identifiable even when both names are long. A very short
 /// secondary label leaves all its unused space to the host, and vice versa.
+/// Space neither needs stays after both, so the folder always follows its host.
 fn split(width: f32, name: f32, leaf: f32) -> (f32, f32, f32) {
     // Tighten the gap before abbreviating either name in a compact pane.
     let gap = (width - name - leaf).clamp(6., NAME_GAP);
@@ -44,7 +45,7 @@ fn split(width: f32, name: f32, leaf: f32) -> (f32, f32, f32) {
     if leaf == 0. || available < name.min(36.) + leaf.min(36.) {
         return (width, 0., 0.);
     }
-    let first = (available * 0.52).round().min(name).max(available - leaf);
+    let first = (available * 0.52).round().max(available - leaf).min(name);
     (first, gap, available - first)
 }
 
@@ -256,7 +257,7 @@ mod tests {
                     assert_eq!(a + gap + b, width as f32);
                     assert!(gap <= NAME_GAP);
                     if leaf > 0. && width as f32 >= name + leaf + 6. {
-                        assert!(a >= name && b >= leaf);
+                        assert!(a == name && b >= leaf);
                     }
                 }
             }

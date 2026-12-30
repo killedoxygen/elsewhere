@@ -27,7 +27,7 @@ pub use halftone::halftone_corner;
 pub use icons::{Icon, glyph, image_frame, object};
 pub use input::Input;
 pub use layout::{base, col, row};
-pub use line::{Align, Line, answer, heading, line, opener, slot};
+pub use line::{Align, Line, answer, end_button, heading, line, opener, slot};
 pub use progress::progress_fill;
 pub use text::{PLAIN, STRONG, caption, detail, label, measure, word};
 pub use theme::{Palette, metric, mix, radius};

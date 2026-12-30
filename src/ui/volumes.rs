@@ -205,7 +205,7 @@ impl Desktop {
             .clone();
         let action = format!("Eject {}", drive.name());
         Some(
-            control(Icon::Eject, self.palette)
+            kit::end_button(glyph(Icon::Eject, self.palette.ink))
                 .id("eject")
                 .cursor_pointer()
                 .on_click(cx.listener(move |d, _, _, cx| {
