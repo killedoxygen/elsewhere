@@ -78,7 +78,7 @@ pub(super) fn compact(item: &Shown<'_>, look: &Look) -> kit::Line {
         Some(said) => {
             line.trail(detail(said, if mark.moving { p.accent } else { p.ink_3 }).flex_none())
         }
-        None if item.entry.kind == Kind::Folder => line.trail(opens(look)),
+        None if item.entry.leads_inside(look.local) => line.trail(opens(look)),
         None => line,
     }
 }
@@ -141,7 +141,8 @@ fn branch_rows<H: Host>(
         .filter_map(|index| Some((index, &list.entries[*list.order.get(index)?])))
         .map(|(index, entry)| {
             let here = on_path == Some(entry.name.as_str());
-            let (to, reveal) = if entry.kind == Kind::Folder {
+            let inside = entry.leads_inside(look.local);
+            let (to, reveal) = if inside {
                 (at.child(&entry.name), None)
             } else {
                 (at.clone(), Some(entry.name.clone()))
@@ -151,7 +152,7 @@ fn branch_rows<H: Host>(
                 .name(entry.name.clone())
                 .quiet(entry.hidden)
                 .marked(here);
-            if entry.kind == Kind::Folder {
+            if inside {
                 shape = shape.trail(opens(&look));
             }
             // Navigate on release. A drag must leave the visible column in place.
@@ -198,7 +199,7 @@ fn about(folder: &Folder, look: &Look, host: &impl Host, key: Key) -> Option<Div
     let p = look.palette;
     let index = folder.selected.iter().next()?;
     let entry = folder.at(index);
-    let mut facts = vec![entry.kind_label()];
+    let mut facts = vec![entry.kind_label(look.local)];
     if entry.kind == Kind::File {
         facts.push(format::bytes(entry.size));
     }

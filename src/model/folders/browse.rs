@@ -1,5 +1,5 @@
 //! Reading folders: going somewhere, coming back, opening what is listed.
-use super::{Stage, Tab, TabId};
+use super::{Stage, Tab, TabId, launch};
 use crate::model::PaneId;
 use crate::model::{Event, Model, events::Listed, sessions::home_folders};
 use anyhow::Context;
@@ -160,6 +160,12 @@ impl Model {
         match (entry.kind, path) {
             (Kind::File, Location::Remote(_)) => return self.preview(side, row),
             (Kind::File, Location::Local(file)) => self.open_local(file),
+            (Kind::Folder, Location::Local(app)) if entry.is_application(true) => {
+                self.open_local(app)
+            }
+            (Kind::Link, Location::Local(link)) if launch::leads_to_file(&link) => {
+                self.open_local(link)
+            }
             (Kind::Folder | Kind::Link, path) => self.navigate(side, Nav::Go, path),
             _ => self.notice("This file type cannot be opened."),
         }
@@ -175,18 +181,12 @@ impl Model {
     }
 
     pub fn open_local(&self, path: std::path::PathBuf) {
-        self.open_using(path, |path| {
-            #[cfg(target_os = "linux")]
-            if path.is_file()
-                && let Some(kind) = Self::file_type(path)
-                && let Some(app) = gio::AppInfo::default_for_type(&kind, false)
-            {
-                use gio::prelude::AppInfoExt;
-                app.launch(&[gio::File::for_path(path)], gio::AppLaunchContext::NONE)?;
-                return Ok(());
-            }
-            Ok(open::that(path)?)
-        })
+        self.open_using(path, launch::open)
+    }
+
+    #[cfg(unix)]
+    pub fn run_in_terminal(&self, path: std::path::PathBuf) {
+        self.open_using(path, launch::in_terminal)
     }
 
     /// Wait for the launcher's exit status off the UI thread. A detached

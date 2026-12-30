@@ -216,9 +216,22 @@ impl Desktop {
             m.add(m.bound(Icon::Open, open, Cmd::Open), move |d| {
                 d.app.open_local(target.clone())
             });
-            self.open_with_item(m, file);
+            self.open_with_item(m, file.clone());
+            #[cfg(unix)]
+            if entry.permissions.is_some_and(|bits| bits & 0o111 != 0) {
+                m.run(Icon::Host, "Run in Terminal", move |d| {
+                    d.app.run_in_terminal(file.clone())
+                });
+            }
         } else if !several {
             m.bound_action(Icon::Open, "Open", Cmd::Open, Action::Open(side, row));
+            if entry.is_application(here) {
+                m.action(
+                    Icon::Folder,
+                    "Show package contents",
+                    Action::Navigate(side, pane.location(row)),
+                );
+            }
         }
         if app.folders.pane_count() > 2 {
             m.bound_action(Icon::Transfers, "Send to…", Cmd::Send, Action::Send(side));

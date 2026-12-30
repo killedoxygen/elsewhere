@@ -795,13 +795,19 @@ impl Folder {
         above
     }
 
+    /// Whether opening a row goes into it.
+    pub fn steps_into(&self, row: usize) -> bool {
+        self.at(row)
+            .leads_inside(matches!(self.path, Location::Local(_)))
+    }
+
     /// The one selected folder, which the columns layout shows the inside of.
     pub fn peek(&self) -> Option<Location> {
         if self.mode != Mode::Columns || self.selected.len() != 1 {
             return None;
         }
         let row = self.selected.iter().next()?;
-        (self.at(row).kind == Kind::Folder).then(|| self.location(row))
+        self.steps_into(row).then(|| self.location(row))
     }
 
     /// Other folders whose contents this layout shows.

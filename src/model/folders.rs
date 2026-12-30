@@ -8,6 +8,7 @@ mod wayland;
 #[cfg(target_os = "linux")]
 pub(super) use wayland::Wayland;
 mod find;
+mod launch;
 mod permissions;
 mod pictures;
 pub use permissions::Review;

@@ -1,9 +1,6 @@
 //! Moving through a folder with the keyboard, in whichever layout it is drawn.
 use super::{Host, Intent, Key};
-use crate::{
-    Kind,
-    folder::{Folder, Mode},
-};
+use crate::folder::{Folder, Mode};
 use gpui::{Context, KeyDownEvent, Window};
 use std::time::{Duration, Instant};
 
@@ -68,7 +65,7 @@ fn step(folder: &Folder, key: &str, across: usize, page: usize) -> Option<Intent
         }
         "right" if mode == Mode::Columns => {
             let row = focus?;
-            (folder.at(row).kind == Kind::Folder).then_some(Intent::Open(row))
+            folder.steps_into(row).then_some(Intent::Open(row))
         }
         "left" if mode == Mode::Columns => Some(Intent::Up),
         _ => None,
@@ -143,7 +140,7 @@ pub fn key<H: Host>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Entry, Location, folder::Nav};
+    use crate::{Entry, Kind, Location, folder::Nav};
 
     fn folder(mode: Mode) -> Folder {
         let path = Location::Remote("/".into());

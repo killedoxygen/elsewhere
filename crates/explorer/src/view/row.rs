@@ -51,7 +51,7 @@ fn cells(mut line: Line, entry: &Entry, mark: &Mark, details: Details, look: &Lo
     for edge in details.edges() {
         let width = details.widths.get(edge);
         line = match edge {
-            Edge::Kind => line.cell(entry.kind_label(), width, Align::Start),
+            Edge::Kind => line.cell(entry.kind_label(look.local), width, Align::Start),
             Edge::Size => {
                 // Without a date column, show the transfer status in Size.
                 let amount = mark
@@ -183,10 +183,13 @@ pub(super) fn react<H: Host>(
         .aria_label(name)
         .aria_selected(selected)
         .when_some(item.mark.application.as_ref(), |r, app| {
-            r.aria_description(format!("{}. Opens in {app}", item.entry.kind_label()))
-                .when(look.name_hints, |r| {
-                    r.hint(format!("{}\nOpens in {app}", item.entry.name), look.palette)
-                })
+            r.aria_description(format!(
+                "{}. Opens in {app}",
+                item.entry.kind_label(look.local)
+            ))
+            .when(look.name_hints, |r| {
+                r.hint(format!("{}\nOpens in {app}", item.entry.name), look.palette)
+            })
         })
         .when(look.focused_row == Some(row), |r| {
             r.aria_active_descendant()

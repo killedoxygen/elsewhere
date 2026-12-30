@@ -63,9 +63,27 @@ impl Entry {
         }
     }
 
+    /// An application on this Mac: a folder on disk, but one thing to open. Anywhere
+    /// else it cannot run, and `local` says whether it is here.
+    pub fn is_application(&self, local: bool) -> bool {
+        cfg!(target_os = "macos")
+            && local
+            && self.kind == Kind::Folder
+            && self
+                .name
+                .rsplit_once('.')
+                .is_some_and(|(stem, end)| !stem.is_empty() && end.eq_ignore_ascii_case("app"))
+    }
+
+    /// Whether opening this goes into it. An application is run instead.
+    pub fn leads_inside(&self, local: bool) -> bool {
+        self.kind == Kind::Folder && !self.is_application(local)
+    }
+
     /// What kind of thing this is, in a word or two.
-    pub fn kind_label(&self) -> String {
+    pub fn kind_label(&self, local: bool) -> String {
         match self.kind {
+            Kind::Folder if self.is_application(local) => return "Application".into(),
             Kind::Folder => return "Folder".into(),
             Kind::Link => return "Link".into(),
             Kind::Other => return "Special file".into(),
@@ -132,11 +150,27 @@ mod tests {
             permissions: Some(0o644),
             ..Entry::new("main.ts", Kind::File)
         };
-        assert_eq!(entry.kind_label(), "TypeScript");
+        assert_eq!(entry.kind_label(true), "TypeScript");
         assert_eq!(entry.permission_text().as_deref(), Some("rw-r--r--"));
         entry.name = ".env".into();
         assert_eq!(entry.extension(), "");
         entry.name = "data.xyz".into();
-        assert_eq!(entry.kind_label(), "XYZ file");
+        assert_eq!(entry.kind_label(true), "XYZ file");
+    }
+
+    #[test]
+    fn only_a_mac_opens_its_own_applications_as_one_thing() {
+        let mac = cfg!(target_os = "macos");
+        let app = Entry::new("Safari.app", Kind::Folder);
+        assert_eq!(app.is_application(true), mac);
+        assert_eq!(app.kind_label(true) == "Application", mac);
+        assert_eq!(app.kind_label(false), "Folder");
+        for entry in [
+            Entry::new("Safari.app", Kind::File),
+            Entry::new(".app", Kind::Folder),
+            Entry::new("app", Kind::Folder),
+        ] {
+            assert!(!entry.is_application(true));
+        }
     }
 }

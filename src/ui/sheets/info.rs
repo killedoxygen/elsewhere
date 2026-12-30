@@ -51,7 +51,7 @@ impl Desktop {
         };
         let single = (entries.len() == 1).then_some(first);
         let (name, facts) = if let Some(entry) = single {
-            let mut facts = entry.kind_label();
+            let mut facts = entry.kind_label(items.root.host().is_none());
             if entry.kind == Kind::File {
                 facts.push_str(&format!(", {}", format::bytes(entry.size)));
             }

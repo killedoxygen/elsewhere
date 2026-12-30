@@ -137,7 +137,7 @@ impl Desktop {
             let size = image.size(0);
             facts.push(format!("{} by {}", size.width.0, size.height.0));
         } else if let Some(entry) = entry {
-            facts.push(entry.kind_label());
+            facts.push(entry.kind_label(tab.is_here()));
         }
         if let Some(entry) = entry {
             facts.push(format::bytes(entry.size));
