@@ -1,5 +1,15 @@
 # Elsewhere changelog
 
+## 0.1.0 (2026-12-30)
+
+### Open apps and run programs
+
+On a Mac, opening an app now launches it instead of showing the files inside. To browse those files, right-click the app and choose Show package contents.
+
+On Linux, AppImages start directly and other programs run in a terminal. If a file isn’t allowed to run, Elsewhere says so and points you to its permissions. On both systems, right-click an executable file and choose Run in Terminal.
+
+Links to local files now open the file. In tabs, the folder name sits right beside its host.
+
 ## 0.0.1-rc.3 (2026-12-19)
 
 ### Live sidebar search and steadier tabs
